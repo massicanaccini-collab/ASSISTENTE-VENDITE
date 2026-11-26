@@ -1,0 +1,6 @@
+{
+  "name": "Gruppo Palmucci F&I — Portale Finanziamenti Multi-Brand",
+  "description": "Assistente vendite F&I multi-brand per Gruppo Palmucci Spa con aggiornamento mensile tramite file Excel, filtri rapidi e legenda pacchetti assicurativi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,320 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Hardened Primitives
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isEmailVerified() && request.auth.token.email == 'massi.canaccini@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+        (isEmailVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // =========================================================================
+    // Validation Blueprints (Anti-Update-Gap)
+    // =========================================================================
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'dealershipId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'dealershipId', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.role in ['seller', 'manager']
+        && data.dealershipId == 'gruppo-palmucci'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminGrant(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && isValidId(data.grantedBy)
+        && data.grantedBy == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRowCounts(rc) {
+      return rc is map
+        && rc.keys().hasAll(['L', 'V', 'D', 'E'])
+        && rc.keys().hasOnly(['L', 'V', 'D', 'E'])
+        && rc.L is int && rc.L >= 0 && rc.L <= 1500
+        && rc.V is int && rc.V >= 0 && rc.V <= 1500
+        && rc.D is int && rc.D >= 0 && rc.D <= 1500
+        && rc.E is int && rc.E >= 0 && rc.E <= 1500;
+    }
+
+    function isValidBrand(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'accentColor', 'periodLabel', 'dealershipId',
+          'sortOrder', 'active', 'rowCounts', 'updatedBy', 'updatedByEmail',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'accentColor', 'periodLabel', 'dealershipId',
+          'sortOrder', 'active', 'rowCounts', 'updatedBy', 'updatedByEmail',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id.size() <= 64
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.accentColor is string && data.accentColor.size() >= 4 && data.accentColor.size() <= 20
+        && data.accentColor.matches('^#[0-9a-fA-F]{6}$')
+        && data.periodLabel is string && data.periodLabel.size() >= 1 && data.periodLabel.size() <= 60
+        && data.dealershipId == 'gruppo-palmucci'
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000
+        && data.active is bool
+        && isValidRowCounts(data.rowCounts)
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.updatedByEmail is string && data.updatedByEmail.size() >= 3 && data.updatedByEmail.size() <= 254
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFinancingTable(data) {
+      return data.keys().hasAll([
+          'brandId', 'formula', 'dealershipId', 'periodLabel', 'headers',
+          'rows', 'rowCount', 'sourceFileName', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'brandId', 'formula', 'dealershipId', 'periodLabel', 'headers',
+          'rows', 'rowCount', 'sourceFileName', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.brandId)
+        && data.brandId.size() <= 64
+        && data.formula in ['L', 'V', 'D', 'E']
+        && data.dealershipId == 'gruppo-palmucci'
+        && data.periodLabel is string && data.periodLabel.size() >= 1 && data.periodLabel.size() <= 60
+        && data.headers is list
+        && data.headers.size() >= 1 && data.headers.size() <= 30
+        && data.headers[0] is string
+        && data.rows is list
+        && data.rows.size() <= 1500
+        && (data.rows.size() == 0 || data.rows[0] is map)
+        && data.rowCount is int && data.rowCount == data.rows.size()
+        && data.sourceFileName is string && data.sourceFileName.size() <= 160
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDealershipSettings(data) {
+      return data.keys().hasAll([
+          'dealershipName', 'stellantisUrl', 'deutscheBankUrl',
+          'insideaUrl', 'insuranceDriveUrl', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'dealershipName', 'stellantisUrl', 'deutscheBankUrl',
+          'insideaUrl', 'insuranceDriveUrl', 'updatedBy', 'updatedAt'
+        ])
+        && data.dealershipName is string && data.dealershipName.size() >= 1 && data.dealershipName.size() <= 100
+        && data.stellantisUrl is string && data.stellantisUrl.size() <= 300
+        && data.deutscheBankUrl is string && data.deutscheBankUrl.size() <= 300
+        && data.insideaUrl is string && data.insideaUrl.size() <= 300
+        && data.insuranceDriveUrl is string && data.insuranceDriveUrl.size() <= 400
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection: /users/{userId} (PII Isolated)
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isBootstrappedAdmin());
+
+      allow create: if isEmailVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().email == request.auth.token.email && incoming().role == 'seller') ||
+          (isOwner(userId) && incoming().email == request.auth.token.email && incoming().role == 'manager' && isAdmin()) ||
+          isAdmin()
+        );
+
+      allow update: if isEmailVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().dealershipId == existing().dealershipId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Admin can update role or displayName
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'updatedAt'])) ||
+          // Tier 2: Owner can update only displayName (cannot escalate role)
+          (isOwner(userId) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+        );
+
+      allow delete: if isEmailVerified() && isValidId(userId) && isAdmin();
+    }
+
+    // =========================================================================
+    // Collection: /admins/{adminUid} (Trusted RBAC)
+    // =========================================================================
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isBootstrappedAdmin() && resource.data.uid is string;
+
+      allow create: if isEmailVerified()
+        && isValidId(adminUid)
+        && isValidAdminGrant(incoming())
+        && incoming().uid == adminUid
+        && incoming().createdAt == request.time
+        && isAdmin();
+
+      allow update: if false;
+      allow delete: if isEmailVerified() && isValidId(adminUid) && isAdmin();
+    }
+
+    // =========================================================================
+    // Collection: /brands/{brandId}
+    // =========================================================================
+    match /brands/{brandId} {
+      allow get: if isSignedIn() && isValidId(brandId);
+      allow list: if isSignedIn() && resource.data.dealershipId == 'gruppo-palmucci';
+
+      allow create: if isEmailVerified()
+        && isValidId(brandId)
+        && isValidBrand(incoming())
+        && incoming().id == brandId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isEmailVerified()
+        && isValidId(brandId)
+        && isValidBrand(incoming())
+        && incoming().id == existing().id
+        && incoming().dealershipId == existing().dealershipId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'accentColor', 'periodLabel', 'sortOrder', 'active',
+            'rowCounts', 'updatedBy', 'updatedByEmail', 'updatedAt'
+          ]))
+        );
+
+      allow delete: if isEmailVerified() && isValidId(brandId) && isAdmin();
+
+      // =======================================================================
+      // Subcollection: /brands/{brandId}/tables/{formulaId}
+      // Master Gate: Requires existing parent /brands/{brandId}
+      // =======================================================================
+      match /tables/{formulaId} {
+        allow get: if isSignedIn()
+          && isValidId(brandId)
+          && formulaId in ['L', 'V', 'D', 'E']
+          && exists(/databases/$(database)/documents/brands/$(brandId));
+
+        allow list: if isSignedIn()
+          && resource.data.dealershipId == 'gruppo-palmucci'
+          && resource.data.brandId == brandId;
+
+        allow create: if isEmailVerified()
+          && isValidId(brandId)
+          && formulaId in ['L', 'V', 'D', 'E']
+          && isValidFinancingTable(incoming())
+          && incoming().brandId == brandId
+          && incoming().formula == formulaId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isAdmin()
+          && exists(/databases/$(database)/documents/brands/$(brandId));
+
+        allow update: if isEmailVerified()
+          && isValidId(brandId)
+          && formulaId in ['L', 'V', 'D', 'E']
+          && isValidFinancingTable(incoming())
+          && incoming().brandId == existing().brandId
+          && incoming().formula == existing().formula
+          && incoming().dealershipId == existing().dealershipId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/brands/$(brandId))
+          && (
+            (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+              'periodLabel', 'headers', 'rows', 'rowCount',
+              'sourceFileName', 'updatedBy', 'updatedAt'
+            ]))
+          );
+
+        allow delete: if isEmailVerified()
+          && isValidId(brandId)
+          && formulaId in ['L', 'V', 'D', 'E']
+          && isAdmin();
+      }
+    }
+
+    // =========================================================================
+    // Collection: /settings/{settingId}
+    // =========================================================================
+    match /settings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId) && settingId == 'dealership';
+      allow list: if false;
+
+      allow create: if isEmailVerified()
+        && isValidId(settingId)
+        && settingId == 'dealership'
+        && isValidDealershipSettings(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isEmailVerified()
+        && isValidId(settingId)
+        && settingId == 'dealership'
+        && isValidDealershipSettings(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'dealershipName', 'stellantisUrl', 'deutscheBankUrl',
+            'insideaUrl', 'insuranceDriveUrl', 'updatedBy', 'updatedAt'
+          ]))
+        );
+
+      allow delete: if false;
+    }
+  }
+}

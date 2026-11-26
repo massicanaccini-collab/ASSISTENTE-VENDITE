@@ -1,0 +1,512 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import type { User } from 'firebase/auth';
+import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  DEALERSHIP_ID,
+  DEFAULT_SETTINGS,
+  FORMULA_ORDER,
+} from '../constants/packages';
+import fiatSeedData from '../data/fiatNovember2026.json';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import type {
+  BrandDoc,
+  DealershipSettingsDoc,
+  FinancingTableDoc,
+  FormulaCode,
+  RowCounts,
+  TableRowMap,
+  UserProfileDoc,
+  UserRole,
+} from '../types';
+
+const ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
+const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
+
+export function slugifyBrandId(rawName: string): string {
+  const cleaned = rawName
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+  return cleaned || `brand-${Date.now()}`;
+}
+
+function sanitizeColor(hex: string): string {
+  return HEX_COLOR_PATTERN.test(hex.trim()) ? hex.trim().toUpperCase() : '#B00014';
+}
+
+function sanitizeTablePayload(headers: string[], rows: TableRowMap[]): {
+  headers: string[];
+  rows: TableRowMap[];
+} {
+  const safeHeaders = headers
+    .slice(0, 30)
+    .map((h, i) => String(h ?? '').trim().slice(0, 100) || `COLONNA ${i + 1}`);
+  if (safeHeaders.length === 0) {
+    safeHeaders.push('MODELLO');
+  }
+  const safeRows = rows.slice(0, 1500).map((row) => {
+    const out: TableRowMap = {};
+    safeHeaders.forEach((_, idx) => {
+      out[String(idx)] = String(row[String(idx)] ?? '').trim().slice(0, 300);
+    });
+    return out;
+  });
+  return { headers: safeHeaders, rows: safeRows };
+}
+
+export async function checkIsAdmin(user: User): Promise<boolean> {
+  if (!user.emailVerified) return false;
+  if (user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
+    return true;
+  }
+  const path = `admins/${user.uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'admins', user.uid));
+    return snap.exists();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function syncUserProfile(user: User, isManager: boolean): Promise<UserProfileDoc | null> {
+  if (!user.emailVerified || !user.email) {
+    return null;
+  }
+  const path = `users/${user.uid}`;
+  const ref = doc(db, 'users', user.uid);
+  try {
+    const snap = await getDoc(ref);
+    const displayName = (user.displayName || user.email.split('@')[0] || 'Utente').trim().slice(0, 100);
+    if (!snap.exists()) {
+      const role: UserRole = isManager ? 'manager' : 'seller';
+      await setDoc(ref, {
+        uid: user.uid,
+        email: user.email.slice(0, 254),
+        displayName,
+        role,
+        dealershipId: DEALERSHIP_ID,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return {
+        uid: user.uid,
+        email: user.email,
+        displayName,
+        role,
+        dealershipId: DEALERSHIP_ID,
+      };
+    }
+    return snap.data() as UserProfileDoc;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeBrands(
+  onData: (brands: BrandDoc[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'brands';
+  const q = query(collection(db, 'brands'), where('dealershipId', '==', DEALERSHIP_ID));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items = snapshot.docs
+        .map((d) => d.data() as BrandDoc)
+        .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999) || a.name.localeCompare(b.name));
+      onData(items);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+export function subscribeBrandTables(
+  brandId: string,
+  onData: (tables: Partial<Record<FormulaCode, FinancingTableDoc>>) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = `brands/${brandId}/tables`;
+  const q = query(
+    collection(db, 'brands', brandId, 'tables'),
+    where('dealershipId', '==', DEALERSHIP_ID),
+    where('brandId', '==', brandId)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const map: Partial<Record<FormulaCode, FinancingTableDoc>> = {};
+      snapshot.docs.forEach((d) => {
+        const data = d.data() as FinancingTableDoc;
+        map[data.formula] = data;
+      });
+      onData(map);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+export function subscribeDealershipSettings(
+  onData: (settings: DealershipSettingsDoc) => void
+): Unsubscribe {
+  const path = 'settings/dealership';
+  const ref = doc(db, 'settings', 'dealership');
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (snap.exists()) {
+        onData(snap.data() as DealershipSettingsDoc);
+      } else {
+        onData(DEFAULT_SETTINGS);
+      }
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch {
+        onData(DEFAULT_SETTINGS);
+      }
+    }
+  );
+}
+
+export async function saveDealershipSettings(
+  settings: Omit<DealershipSettingsDoc, 'updatedBy' | 'updatedAt'>
+): Promise<void> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) throw new Error('Utente non autenticato.');
+  const path = 'settings/dealership';
+  const ref = doc(db, 'settings', 'dealership');
+  const payload = {
+    dealershipName: settings.dealershipName.trim().slice(0, 100) || DEFAULT_SETTINGS.dealershipName,
+    stellantisUrl: settings.stellantisUrl.trim().slice(0, 300),
+    deutscheBankUrl: settings.deutscheBankUrl.trim().slice(0, 300),
+    insideaUrl: settings.insideaUrl.trim().slice(0, 300),
+    insuranceDriveUrl: settings.insuranceDriveUrl.trim().slice(0, 400),
+    updatedBy: currentUser.uid,
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    const existing = await getDoc(ref);
+    if (existing.exists()) {
+      await updateDoc(ref, payload);
+    } else {
+      await setDoc(ref, payload);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function upsertBrand(input: {
+  id?: string;
+  name: string;
+  accentColor: string;
+  periodLabel: string;
+  sortOrder: number;
+  active?: boolean;
+}): Promise<string> {
+  const currentUser = auth.currentUser;
+  if (!currentUser || !currentUser.email) throw new Error('Utente non autenticato.');
+
+  const brandId = input.id && ID_PATTERN.test(input.id) ? input.id : slugifyBrandId(input.name);
+  const path = `brands/${brandId}`;
+  const ref = doc(db, 'brands', brandId);
+
+  try {
+    const snap = await getDoc(ref);
+    const name = input.name.trim().toUpperCase().slice(0, 60);
+    const accentColor = sanitizeColor(input.accentColor);
+    const periodLabel = input.periodLabel.trim().slice(0, 60) || 'Listino Attivo';
+    const sortOrder = Math.max(0, Math.min(1000, Number(input.sortOrder) || 0));
+    const active = input.active ?? true;
+
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        name,
+        accentColor,
+        periodLabel,
+        sortOrder,
+        active,
+        updatedBy: currentUser.uid,
+        updatedByEmail: currentUser.email.slice(0, 254),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        id: brandId,
+        name,
+        accentColor,
+        periodLabel,
+        dealershipId: DEALERSHIP_ID,
+        sortOrder,
+        active,
+        rowCounts: { L: 0, V: 0, D: 0, E: 0 },
+        updatedBy: currentUser.uid,
+        updatedByEmail: currentUser.email.slice(0, 254),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return brandId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteBrandAndTables(brandId: string): Promise<void> {
+  const path = `brands/${brandId}`;
+  try {
+    for (const formula of FORMULA_ORDER) {
+      const tRef = doc(db, 'brands', brandId, 'tables', formula);
+      const tSnap = await getDoc(tRef);
+      if (tSnap.exists()) {
+        await deleteDoc(tRef);
+      }
+    }
+    await deleteDoc(doc(db, 'brands', brandId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function saveFormulaTables(params: {
+  brandId: string;
+  periodLabel: string;
+  sourceFileName: string;
+  tables: Partial<Record<FormulaCode, { headers: string[]; rows: TableRowMap[] }>>;
+}): Promise<RowCounts> {
+  const currentUser = auth.currentUser;
+  if (!currentUser || !currentUser.email) throw new Error('Utente non autenticato.');
+
+  const brandRef = doc(db, 'brands', params.brandId);
+  const path = `brands/${params.brandId}/tables`;
+
+  try {
+    const brandSnap = await getDoc(brandRef);
+    if (!brandSnap.exists()) {
+      throw new Error('Brand non trovato. Crea prima il brand.');
+    }
+    const existingBrand = brandSnap.data() as BrandDoc;
+    const nextRowCounts: RowCounts = {
+      L: existingBrand.rowCounts?.L ?? 0,
+      V: existingBrand.rowCounts?.V ?? 0,
+      D: existingBrand.rowCounts?.D ?? 0,
+      E: existingBrand.rowCounts?.E ?? 0,
+    };
+
+    const safePeriod = params.periodLabel.trim().slice(0, 60) || existingBrand.periodLabel;
+    const safeFile = params.sourceFileName.trim().slice(0, 160) || 'Importazione Excel';
+
+    const formulasToWrite = (Object.keys(params.tables) as FormulaCode[]).filter((code) => {
+      const entry = params.tables[code];
+      return entry && entry.headers.length > 0;
+    });
+
+    for (const formula of formulasToWrite) {
+      const ref = doc(db, 'brands', params.brandId, 'tables', formula);
+      const snap = await getDoc(ref);
+      const raw = params.tables[formula]!;
+      const { headers, rows } = sanitizeTablePayload(raw.headers, raw.rows);
+      nextRowCounts[formula] = rows.length;
+
+      if (snap.exists()) {
+        await updateDoc(ref, {
+          periodLabel: safePeriod,
+          headers,
+          rows,
+          rowCount: rows.length,
+          sourceFileName: safeFile,
+          updatedBy: currentUser.uid,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(ref, {
+          brandId: params.brandId,
+          formula,
+          dealershipId: DEALERSHIP_ID,
+          periodLabel: safePeriod,
+          headers,
+          rows,
+          rowCount: rows.length,
+          sourceFileName: safeFile,
+          updatedBy: currentUser.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+
+    await updateDoc(brandRef, {
+      periodLabel: safePeriod,
+      rowCounts: nextRowCounts,
+      updatedBy: currentUser.uid,
+      updatedByEmail: currentUser.email.slice(0, 254),
+      updatedAt: serverTimestamp(),
+    });
+
+    return nextRowCounts;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function seedFiatNovember2026(): Promise<void> {
+  const currentUser = auth.currentUser;
+  if (!currentUser || !currentUser.email) throw new Error('Utente non autenticato.');
+
+  const brandId = 'fiat';
+  const brandRef = doc(db, 'brands', brandId);
+  const path = 'brands/fiat';
+
+  try {
+    const seed = fiatSeedData as Record<FormulaCode, { headers: string[]; rows: TableRowMap[] }>;
+    const rowCounts: RowCounts = {
+      L: seed.L.rows.length,
+      V: seed.V.rows.length,
+      D: seed.D.rows.length,
+      E: seed.E.rows.length,
+    };
+
+    const brandSnap = await getDoc(brandRef);
+    const brandAlreadyExists = brandSnap.exists();
+
+    // Ensure parent brand document exists BEFORE reading or writing subcollection tables
+    if (brandAlreadyExists) {
+      await updateDoc(brandRef, {
+        name: 'FIAT',
+        accentColor: '#B00014',
+        periodLabel: 'Novembre 2026',
+        sortOrder: 0,
+        active: true,
+        rowCounts,
+        updatedBy: currentUser.uid,
+        updatedByEmail: currentUser.email.slice(0, 254),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(brandRef, {
+        id: brandId,
+        name: 'FIAT',
+        accentColor: '#B00014',
+        periodLabel: 'Novembre 2026',
+        dealershipId: DEALERSHIP_ID,
+        sortOrder: 0,
+        active: true,
+        rowCounts,
+        updatedBy: currentUser.uid,
+        updatedByEmail: currentUser.email.slice(0, 254),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    for (const formula of FORMULA_ORDER) {
+      const ref = doc(db, 'brands', brandId, 'tables', formula);
+      const { headers, rows } = sanitizeTablePayload(seed[formula].headers, seed[formula].rows);
+      const tableExists = brandAlreadyExists ? (await getDoc(ref)).exists() : false;
+
+      if (tableExists) {
+        await updateDoc(ref, {
+          periodLabel: 'Novembre 2026',
+          headers,
+          rows,
+          rowCount: rows.length,
+          sourceFileName: '11_TABELLE_FIAT_NOVEMBRE_2026.html',
+          updatedBy: currentUser.uid,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(ref, {
+          brandId,
+          formula,
+          dealershipId: DEALERSHIP_ID,
+          periodLabel: 'Novembre 2026',
+          headers,
+          rows,
+          rowCount: rows.length,
+          sourceFileName: '11_TABELLE_FIAT_NOVEMBRE_2026.html',
+          updatedBy: currentUser.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function listTeamUsers(): Promise<UserProfileDoc[]> {
+  const path = 'users';
+  try {
+    const snap = await getDocs(collection(db, 'users'));
+    return snap.docs
+      .map((d) => d.data() as UserProfileDoc)
+      .sort((a, b) => a.email.localeCompare(b.email));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function setTeamUserRole(targetUser: UserProfileDoc, makeManager: boolean): Promise<void> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) throw new Error('Utente non autenticato.');
+
+  const path = `users/${targetUser.uid}`;
+  try {
+    const userRef = doc(db, 'users', targetUser.uid);
+    const adminRef = doc(db, 'admins', targetUser.uid);
+    const adminSnap = await getDoc(adminRef);
+
+    const batch = writeBatch(db);
+    batch.update(userRef, {
+      role: makeManager ? 'manager' : 'seller',
+      updatedAt: serverTimestamp(),
+    });
+
+    if (makeManager && !adminSnap.exists()) {
+      batch.set(adminRef, {
+        uid: targetUser.uid,
+        email: targetUser.email.slice(0, 254),
+        grantedBy: currentUser.uid,
+        createdAt: serverTimestamp(),
+      });
+    } else if (!makeManager && adminSnap.exists()) {
+      batch.delete(adminRef);
+    }
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}

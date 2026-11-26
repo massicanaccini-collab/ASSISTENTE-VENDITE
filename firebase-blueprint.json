@@ -1,0 +1,277 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profile of an authenticated dealership user (seller or F&I manager). Contains PII isolated to owner and admin.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["seller", "manager"]
+        },
+        "dealershipId": {
+          "type": "string",
+          "enum": ["gruppo-palmucci"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "role", "dealershipId", "createdAt", "updatedAt"]
+    },
+    "AdminGrant": {
+      "title": "AdminGrant",
+      "description": "Trusted RBAC document granting F&I Manager administrative permissions.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "grantedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "Brand": {
+      "title": "Brand",
+      "description": "Automotive brand configured for the dealership (e.g., FIAT, JEEP, ALFA ROMEO) with active monthly period metadata.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "accentColor": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "periodLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "dealershipId": {
+          "type": "string",
+          "enum": ["gruppo-palmucci"]
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "rowCounts": {
+          "type": "object"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedByEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "accentColor",
+        "periodLabel",
+        "dealershipId",
+        "sortOrder",
+        "active",
+        "rowCounts",
+        "updatedBy",
+        "updatedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FinancingTable": {
+      "title": "FinancingTable",
+      "description": "Monthly financing matrix for one formula (L=Lineare, V=Valore VGF, D=Flex Steps, E=Leasing) under a brand.",
+      "type": "object",
+      "properties": {
+        "brandId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "formula": {
+          "type": "string",
+          "enum": ["L", "V", "D", "E"]
+        },
+        "dealershipId": {
+          "type": "string",
+          "enum": ["gruppo-palmucci"]
+        },
+        "periodLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "headers": {
+          "type": "array"
+        },
+        "rows": {
+          "type": "array"
+        },
+        "rowCount": {
+          "type": "number"
+        },
+        "sourceFileName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "brandId",
+        "formula",
+        "dealershipId",
+        "periodLabel",
+        "headers",
+        "rows",
+        "rowCount",
+        "sourceFileName",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DealershipSettings": {
+      "title": "DealershipSettings",
+      "description": "Dealership external links (Stellantis, Deutsche Bank, Insidea, Google Drive insurance sheets) and notes.",
+      "type": "object",
+      "properties": {
+        "dealershipName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "stellantisUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "deutscheBankUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "insideaUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "insuranceDriveUrl": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "dealershipName",
+        "stellantisUrl",
+        "deutscheBankUrl",
+        "insideaUrl",
+        "insuranceDriveUrl",
+        "updatedBy",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Dealership user profiles (PII restricted to owner and admin)."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminGrant" },
+      "description": "Trusted admin role records for F&I Managers."
+    },
+    "/brands/{brandId}": {
+      "schema": { "$ref": "#/entities/Brand" },
+      "description": "Automotive brands managed by the dealership."
+    },
+    "/brands/{brandId}/tables/{formulaId}": {
+      "schema": { "$ref": "#/entities/FinancingTable" },
+      "description": "Monthly financing tables (L, V, D, E) belonging to a brand."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/DealershipSettings" },
+      "description": "Global dealership external quotator links and configuration."
+    }
+  }
+}
