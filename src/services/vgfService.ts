@@ -1,0 +1,691 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType } from '../firebase';
+import { isBootstrappedAdminEmail } from './firestoreService';
+import type {
+  ApprovalSignatureDoc,
+  ApproverWhatsAppContactDoc,
+  SignatureMode,
+  StaffDirectoryEntryDoc,
+  SuiteRole,
+  UserProfileDoc,
+  VgfAuditAction,
+  VgfAuditLogDoc,
+  VgfDurationMonths,
+  VgfFuelType,
+  VgfGearboxType,
+  VgfRequestDoc,
+  VgfSaleType,
+  VgfStatus,
+  VgfType,
+} from '../types';
+
+const REVIEWER_ROLES: SuiteRole[] = ['admin', 'titolare', 'resp_nuovo', 'resp_usato', 'back_office'];
+
+export function createPendingSignature(): ApprovalSignatureDoc {
+  return {
+    stato: 'IN_ATTESA',
+    validazioneFlag: false,
+    modalitaFirma: 'NONE',
+    firmaSvgPath: '',
+    codiceFirma: '',
+    responsabileUid: '',
+    responsabileNome: '',
+    vgfCertificato: 0,
+    note: '',
+    dataFirma: null,
+  };
+}
+
+export function formatTimestamp(ts: unknown): string {
+  if (!ts) return '-';
+  try {
+    if (ts instanceof Timestamp) {
+      return ts.toDate().toLocaleString('it-IT', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    }
+    if (typeof (ts as { toDate?: () => Date }).toDate === 'function') {
+      return (ts as { toDate: () => Date }).toDate().toLocaleString('it-IT', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    }
+    if (typeof ts === 'string' || typeof ts === 'number') {
+      const d = new Date(ts);
+      if (!Number.isNaN(d.getTime())) {
+        return d.toLocaleString('it-IT', {
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+      }
+    }
+  } catch {
+    return '-';
+  }
+  return '-';
+}
+
+export function timestampToMillis(ts: unknown): number {
+  if (!ts) return 0;
+  if (ts instanceof Timestamp) return ts.toMillis();
+  if (typeof (ts as { toMillis?: () => number }).toMillis === 'function') {
+    return (ts as { toMillis: () => number }).toMillis();
+  }
+  return 0;
+}
+
+function generateProtocollo(): string {
+  const year = new Date().getFullYear();
+  const suffix = Math.random().toString(36).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6).padEnd(6, 'X');
+  return `VGF-${year}-${suffix}`;
+}
+
+function generateSignatureCode(side: 'nuovo' | 'usato'): string {
+  const prefix = side === 'nuovo' ? 'RN' : 'RU';
+  const code = Math.random().toString(36).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8).padEnd(8, '9');
+  return `${prefix}-${code}`;
+}
+
+function buildReviewerUids(staff: StaffDirectoryEntryDoc[], creatorUid: string): string[] {
+  const uids = new Set<string>();
+  staff.forEach((member) => {
+    if (member.active && REVIEWER_ROLES.includes(member.role)) {
+      uids.add(member.uid);
+    }
+  });
+  if (uids.size === 0) {
+    uids.add(creatorUid);
+  }
+  return Array.from(uids).slice(0, 25);
+}
+
+function buildVisibleAuditUids(req: Pick<VgfRequestDoc, 'venditoreUid' | 'reviewerUids'>, actorUid: string): string[] {
+  const uids = new Set<string>([req.venditoreUid, actorUid, ...(req.reviewerUids || [])]);
+  return Array.from(uids).filter(Boolean).slice(0, 30);
+}
+
+export function subscribeActiveStaffDirectory(
+  onData: (staff: StaffDirectoryEntryDoc[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'staff_directory';
+  const q = query(collection(db, 'staff_directory'), where('active', '==', true));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs
+        .map((d) => d.data() as StaffDirectoryEntryDoc)
+        .sort((a, b) => a.displayName.localeCompare(b.displayName));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+/**
+ * RBAC-safe subscription to VGF requests (respects Firestore rules with zero get() calls in list rules).
+ * - Bootstrapped admin reads the full collection.
+ * - All other roles merge `venditoreUid == uid` + `reviewerUids array-contains uid`.
+ */
+export function subscribeVgfRequests(
+  userProfile: UserProfileDoc,
+  onData: (requests: VgfRequestDoc[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'vgf_requests';
+  const isBootstrapped = isBootstrappedAdminEmail(userProfile.email);
+
+  if (isBootstrapped) {
+    return onSnapshot(
+      collection(db, 'vgf_requests'),
+      (snap) => {
+        const rows = snap.docs
+          .map((d) => d.data() as VgfRequestDoc)
+          .sort((a, b) => timestampToMillis(b.updatedAt) - timestampToMillis(a.updatedAt));
+        onData(rows);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, path);
+        } catch (wrapped) {
+          if (onError && wrapped instanceof Error) onError(wrapped);
+        }
+      }
+    );
+  }
+
+  let ownDocs = new Map<string, VgfRequestDoc>();
+  let reviewerDocs = new Map<string, VgfRequestDoc>();
+
+  const emitMerged = () => {
+    const merged = new Map<string, VgfRequestDoc>();
+    ownDocs.forEach((v, k) => merged.set(k, v));
+    reviewerDocs.forEach((v, k) => merged.set(k, v));
+    const sorted = Array.from(merged.values()).sort(
+      (a, b) => timestampToMillis(b.updatedAt) - timestampToMillis(a.updatedAt)
+    );
+    onData(sorted);
+  };
+
+  const qOwn = query(collection(db, 'vgf_requests'), where('venditoreUid', '==', userProfile.uid));
+  const qReviewer = query(
+    collection(db, 'vgf_requests'),
+    where('reviewerUids', 'array-contains', userProfile.uid)
+  );
+
+  const unsubOwn = onSnapshot(
+    qOwn,
+    (snap) => {
+      ownDocs = new Map(snap.docs.map((d) => [d.id, d.data() as VgfRequestDoc]));
+      emitMerged();
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+
+  const unsubReviewer = onSnapshot(
+    qReviewer,
+    (snap) => {
+      reviewerDocs = new Map(snap.docs.map((d) => [d.id, d.data() as VgfRequestDoc]));
+      emitMerged();
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+
+  return () => {
+    unsubOwn();
+    unsubReviewer();
+  };
+}
+
+export function subscribeVgfAuditLogs(
+  requestId: string,
+  userProfile: UserProfileDoc,
+  onData: (logs: VgfAuditLogDoc[]) => void
+): Unsubscribe {
+  const isBootstrapped = isBootstrappedAdminEmail(userProfile.email);
+  const colRef = collection(db, 'vgf_requests', requestId, 'audit_log');
+  const q = isBootstrapped
+    ? colRef
+    : query(colRef, where('visibleToUids', 'array-contains', userProfile.uid));
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const logs = snap.docs
+        .map((d) => d.data() as VgfAuditLogDoc)
+        .sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt));
+      onData(logs);
+    },
+    () => {
+      onData([]);
+    }
+  );
+}
+
+async function appendAuditLog(params: {
+  requestId: string;
+  actor: UserProfileDoc;
+  azione: VgfAuditAction;
+  vgfValore: number;
+  dettagli: string;
+  visibleToUids: string[];
+}): Promise<void> {
+  const logId = `log_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const ref = doc(db, 'vgf_requests', params.requestId, 'audit_log', logId);
+  await setDoc(ref, {
+    id: logId,
+    requestId: params.requestId,
+    actorUid: params.actor.uid,
+    actorNome: params.actor.displayName.slice(0, 120),
+    actorRole: params.actor.role,
+    azione: params.azione,
+    vgfValore: Math.max(0, Math.min(1000000, Number(params.vgfValore) || 0)),
+    dettagli: params.dettagli.trim().slice(0, 600),
+    visibleToUids: params.visibleToUids.slice(0, 30),
+    createdAt: serverTimestamp(),
+  });
+}
+
+export interface VgfRequestFormInput {
+  clienteNomeProp: string;
+  clienteCognome: string;
+  tipoVgf: VgfType;
+  riferimentoPratica: string;
+  tipoVendita: VgfSaleType;
+  marca: string;
+  modello: string;
+  allestimento: string;
+  alimentazione: VgfFuelType;
+  cambio: VgfGearboxType;
+  targaOTelaio: string;
+  kmAttuali: number;
+  prezzoListino: number;
+  prezzoVendita: number;
+  durataMesi: VgfDurationMonths;
+  kmAnnui: number;
+  anticipo: number;
+  rataMensile: number;
+  codiceCampagna: string;
+  vgfProposto: number;
+  valoreRiferimentoEurotax: number;
+  noteVenditore: string;
+}
+
+export async function createVgfRequest(
+  input: VgfRequestFormInput,
+  actor: UserProfileDoc,
+  activeStaff: StaffDirectoryEntryDoc[]
+): Promise<string> {
+  const requestId = `vgf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const protocollo = generateProtocollo();
+  const reviewerUids = buildReviewerUids(activeStaff, actor.uid);
+
+  const clienteNomeProp = input.clienteNomeProp.trim().slice(0, 80);
+  const clienteCognome = input.clienteCognome.trim().slice(0, 80);
+  const clienteNome = `${clienteNomeProp} ${clienteCognome}`.trim().slice(0, 120);
+  const prezzoListino = Math.max(0, Math.min(1000000, Number(input.prezzoListino) || 0));
+  const prezzoVendita = Math.max(1, Math.min(1000000, Number(input.prezzoVendita) || 1));
+  const vgfProposto = Math.max(1, Math.min(1000000, Number(input.vgfProposto) || 1));
+  const baseForPct = prezzoListino > 0 ? prezzoListino : prezzoVendita;
+  const vgfPercentualeListino = Math.min(
+    100,
+    Math.max(0, Math.round((vgfProposto / baseForPct) * 1000) / 10)
+  );
+
+  const payload: VgfRequestDoc = {
+    id: requestId,
+    protocollo,
+    venditoreUid: actor.uid,
+    venditoreNome: actor.displayName.trim().slice(0, 120),
+    sede: actor.sede.trim().slice(0, 80) || 'Prato',
+    reviewerUids,
+    clienteNome,
+    clienteNomeProp,
+    clienteCognome,
+    tipoVgf: input.tipoVgf,
+    riferimentoPratica: input.riferimentoPratica.trim().slice(0, 60),
+    tipoVendita: input.tipoVendita,
+    marca: input.marca.trim().toUpperCase().slice(0, 60),
+    modello: input.modello.trim().slice(0, 80),
+    allestimento: input.allestimento.trim().slice(0, 120),
+    alimentazione: input.alimentazione,
+    cambio: input.cambio,
+    targaOTelaio: input.targaOTelaio.trim().toUpperCase().slice(0, 40),
+    kmAttuali: Math.max(0, Math.min(500000, Number(input.kmAttuali) || 0)),
+    prezzoListino,
+    prezzoVendita,
+    durataMesi: input.durataMesi,
+    kmAnnui: Math.max(5000, Math.min(100000, Number(input.kmAnnui) || 10000)),
+    anticipo: Math.max(0, Math.min(1000000, Number(input.anticipo) || 0)),
+    rataMensile: Math.max(0, Math.min(50000, Number(input.rataMensile) || 0)),
+    codiceCampagna: input.codiceCampagna.trim().slice(0, 60),
+    vgfProposto,
+    vgfPercentualeListino,
+    valoreRiferimentoEurotax: Math.max(
+      0,
+      Math.min(1000000, Number(input.valoreRiferimentoEurotax) || 0)
+    ),
+    noteVenditore: input.noteVenditore.trim().slice(0, 1000),
+    stato: 'IN_ATTESA',
+    isUfficiale: false,
+    approvazioneNuovo: createPendingSignature(),
+    approvazioneUsato: createPendingSignature(),
+    vgfFinaleCertificato: 0,
+    dataCertificazioneFinale: null,
+    congelato: false,
+    motivoBlocco: '',
+    congelatoDaUid: '',
+    congelatoDaNome: '',
+    congelatoIl: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'vgf_requests', requestId), payload);
+    await appendAuditLog({
+      requestId,
+      actor,
+      azione: 'RICHIESTA_CREATA',
+      vgfValore: vgfProposto,
+      dettagli: `Richiesta ${protocollo} creata per ${clienteNome} (${payload.marca} ${payload.modello}).`,
+      visibleToUids: buildVisibleAuditUids(payload, actor.uid),
+    });
+    return requestId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `vgf_requests/${requestId}`);
+  }
+}
+
+export async function updateVgfRequestDetails(
+  existing: VgfRequestDoc,
+  input: VgfRequestFormInput,
+  actor: UserProfileDoc,
+  activeStaff: StaffDirectoryEntryDoc[]
+): Promise<void> {
+  const reviewerUids = buildReviewerUids(activeStaff, existing.venditoreUid);
+  const clienteNomeProp = input.clienteNomeProp.trim().slice(0, 80);
+  const clienteCognome = input.clienteCognome.trim().slice(0, 80);
+  const clienteNome = `${clienteNomeProp} ${clienteCognome}`.trim().slice(0, 120);
+  const prezzoListino = Math.max(0, Math.min(1000000, Number(input.prezzoListino) || 0));
+  const prezzoVendita = Math.max(1, Math.min(1000000, Number(input.prezzoVendita) || 1));
+  const vgfProposto = Math.max(1, Math.min(1000000, Number(input.vgfProposto) || 1));
+  const baseForPct = prezzoListino > 0 ? prezzoListino : prezzoVendita;
+  const vgfPercentualeListino = Math.min(
+    100,
+    Math.max(0, Math.round((vgfProposto / baseForPct) * 1000) / 10)
+  );
+
+  try {
+    await updateDoc(doc(db, 'vgf_requests', existing.id), {
+      reviewerUids,
+      clienteNome,
+      clienteNomeProp,
+      clienteCognome,
+      tipoVgf: input.tipoVgf,
+      riferimentoPratica: input.riferimentoPratica.trim().slice(0, 60),
+      tipoVendita: input.tipoVendita,
+      marca: input.marca.trim().toUpperCase().slice(0, 60),
+      modello: input.modello.trim().slice(0, 80),
+      allestimento: input.allestimento.trim().slice(0, 120),
+      alimentazione: input.alimentazione,
+      cambio: input.cambio,
+      targaOTelaio: input.targaOTelaio.trim().toUpperCase().slice(0, 40),
+      kmAttuali: Math.max(0, Math.min(500000, Number(input.kmAttuali) || 0)),
+      prezzoListino,
+      prezzoVendita,
+      durataMesi: input.durataMesi,
+      kmAnnui: Math.max(5000, Math.min(100000, Number(input.kmAnnui) || 10000)),
+      anticipo: Math.max(0, Math.min(1000000, Number(input.anticipo) || 0)),
+      rataMensile: Math.max(0, Math.min(50000, Number(input.rataMensile) || 0)),
+      codiceCampagna: input.codiceCampagna.trim().slice(0, 60),
+      vgfProposto,
+      vgfPercentualeListino,
+      valoreRiferimentoEurotax: Math.max(
+        0,
+        Math.min(1000000, Number(input.valoreRiferimentoEurotax) || 0)
+      ),
+      noteVenditore: input.noteVenditore.trim().slice(0, 1000),
+      stato: 'IN_ATTESA',
+      isUfficiale: false,
+      approvazioneNuovo: createPendingSignature(),
+      approvazioneUsato: createPendingSignature(),
+      vgfFinaleCertificato: 0,
+      dataCertificazioneFinale: null,
+      updatedAt: serverTimestamp(),
+    });
+
+    await appendAuditLog({
+      requestId: existing.id,
+      actor,
+      azione: 'RICHIESTA_AGGIORNATA',
+      vgfValore: vgfProposto,
+      dettagli: `Dati pratica aggiornati (VGF proposto € ${vgfProposto.toLocaleString('it-IT')}). Firme reimpostate in attesa.`,
+      visibleToUids: buildVisibleAuditUids({ venditoreUid: existing.venditoreUid, reviewerUids }, actor.uid),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `vgf_requests/${existing.id}`);
+  }
+}
+
+export async function submitVgfApproval(params: {
+  request: VgfRequestDoc;
+  side: 'nuovo' | 'usato';
+  decision: 'APPROVATO' | 'RETTIFICATO' | 'RESPINTO';
+  vgfAmount: number;
+  signatureMode: SignatureMode;
+  firmaSvgPath: string;
+  note: string;
+  actor: UserProfileDoc;
+}): Promise<void> {
+  const { request, side, decision, actor } = params;
+  const nowTs = Timestamp.now();
+  const safeNote = params.note.trim().slice(0, 600);
+  const safeAmount = Math.max(1, Math.min(1000000, Math.round(Number(params.vgfAmount) || 0)));
+
+  let newSig: ApprovalSignatureDoc;
+  if (decision === 'RESPINTO') {
+    newSig = {
+      stato: 'RESPINTO',
+      validazioneFlag: false,
+      modalitaFirma: 'NONE',
+      firmaSvgPath: '',
+      codiceFirma: '',
+      responsabileUid: actor.uid,
+      responsabileNome: actor.displayName.slice(0, 120),
+      vgfCertificato: 0,
+      note: safeNote || 'Pratica respinta.',
+      dataFirma: nowTs,
+    };
+  } else {
+    const mode: SignatureMode =
+      params.signatureMode === 'FIRMA_DIGITALE' && params.firmaSvgPath.trim().length >= 4
+        ? 'FIRMA_DIGITALE'
+        : 'FLAG_VALIDAZIONE';
+    newSig = {
+      stato: decision,
+      validazioneFlag: true,
+      modalitaFirma: mode,
+      firmaSvgPath: mode === 'FIRMA_DIGITALE' ? params.firmaSvgPath.slice(0, 16000) : '',
+      codiceFirma: generateSignatureCode(side),
+      responsabileUid: actor.uid,
+      responsabileNome: actor.displayName.slice(0, 120),
+      vgfCertificato: safeAmount,
+      note: safeNote,
+      dataFirma: nowTs,
+    };
+  }
+
+  let nextNuovo = side === 'nuovo' ? newSig : request.approvazioneNuovo;
+  let nextUsato = side === 'usato' ? newSig : request.approvazioneUsato;
+
+  // If this side rectifies to a value different from the other already-signed side, reset the other side for re-approval
+  if (decision === 'RETTIFICATO') {
+    if (
+      side === 'nuovo' &&
+      nextUsato.validazioneFlag &&
+      nextUsato.vgfCertificato !== safeAmount
+    ) {
+      nextUsato = createPendingSignature();
+    } else if (
+      side === 'usato' &&
+      nextNuovo.validazioneFlag &&
+      nextNuovo.vgfCertificato !== safeAmount
+    ) {
+      nextNuovo = createPendingSignature();
+    }
+  }
+
+  let nextStatus: VgfStatus = 'IN_ATTESA';
+  let isUfficiale = false;
+  let vgfFinaleCertificato = 0;
+  let dataCertificazioneFinale: unknown | null = null;
+
+  if (decision === 'RESPINTO') {
+    nextStatus = 'RESPINTO';
+  } else {
+    const nuovoValid =
+      (nextNuovo.stato === 'APPROVATO' || nextNuovo.stato === 'RETTIFICATO') &&
+      nextNuovo.validazioneFlag;
+    const usatoValid =
+      (nextUsato.stato === 'APPROVATO' || nextUsato.stato === 'RETTIFICATO') &&
+      nextUsato.validazioneFlag;
+
+    if (nuovoValid && usatoValid) {
+      nextStatus = 'CERTIFICATO';
+      isUfficiale = true;
+      vgfFinaleCertificato = Math.min(nextNuovo.vgfCertificato, nextUsato.vgfCertificato);
+      dataCertificazioneFinale = nowTs;
+    } else if (decision === 'RETTIFICATO') {
+      nextStatus = 'RETTIFICA_RICHIESTA';
+    } else {
+      nextStatus = 'PARZIALE';
+    }
+  }
+
+  try {
+    await updateDoc(doc(db, 'vgf_requests', request.id), {
+      approvazioneNuovo: nextNuovo,
+      approvazioneUsato: nextUsato,
+      stato: nextStatus,
+      isUfficiale,
+      vgfFinaleCertificato,
+      dataCertificazioneFinale,
+      updatedAt: serverTimestamp(),
+    });
+
+    const azione: VgfAuditAction =
+      decision === 'RESPINTO'
+        ? 'PRATICA_RESPINTA'
+        : isUfficiale
+          ? 'CERTIFICATO_EMESSO'
+          : decision === 'RETTIFICATO'
+            ? 'RETTIFICA_PROPOSTA'
+            : side === 'nuovo'
+              ? 'FIRMA_RESP_NUOVO'
+              : 'FIRMA_RESP_USATO';
+
+    const sideLabel = side === 'nuovo' ? 'Resp. Nuovo' : 'Resp. Usato';
+    const detailText =
+      decision === 'RESPINTO'
+        ? `${sideLabel} ha respinto la pratica. ${safeNote}`
+        : isUfficiale
+          ? `Doppia firma completata (${sideLabel}, cod. ${newSig.codiceFirma}). Certificato Ufficiale emesso per € ${vgfFinaleCertificato.toLocaleString('it-IT')}.`
+          : decision === 'RETTIFICATO'
+            ? `${sideLabel} ha rettificato il VGF a € ${safeAmount.toLocaleString('it-IT')} (cod. ${newSig.codiceFirma}). ${safeNote}`
+            : `${sideLabel} ha validato € ${safeAmount.toLocaleString('it-IT')} (cod. ${newSig.codiceFirma}). ${safeNote}`;
+
+    await appendAuditLog({
+      requestId: request.id,
+      actor,
+      azione,
+      vgfValore: decision === 'RESPINTO' ? 0 : isUfficiale ? vgfFinaleCertificato : safeAmount,
+      dettagli: detailText,
+      visibleToUids: buildVisibleAuditUids(request, actor.uid),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `vgf_requests/${request.id}`);
+  }
+}
+
+export async function toggleVgfFreeze(params: {
+  request: VgfRequestDoc;
+  freeze: boolean;
+  motivoBlocco: string;
+  actor: UserProfileDoc;
+}): Promise<void> {
+  const { request, freeze, actor } = params;
+  const reason = params.motivoBlocco.trim().slice(0, 600);
+  try {
+    await updateDoc(doc(db, 'vgf_requests', request.id), {
+      congelato: freeze,
+      motivoBlocco: freeze ? reason || 'Blocco amministrativo Direzione' : '',
+      congelatoDaUid: freeze ? actor.uid : '',
+      congelatoDaNome: freeze ? actor.displayName.slice(0, 120) : '',
+      congelatoIl: freeze ? serverTimestamp() : null,
+      updatedAt: serverTimestamp(),
+    });
+
+    await appendAuditLog({
+      requestId: request.id,
+      actor,
+      azione: freeze ? 'CERTIFICATO_CONGELATO' : 'CERTIFICATO_SCONGELATO',
+      vgfValore: request.vgfFinaleCertificato || request.vgfProposto,
+      dettagli: freeze
+        ? `Certificato congelato da ${actor.displayName}. Motivo: ${reason || 'Blocco Direzione'}.`
+        : `Certificato sbloccato da ${actor.displayName}.`,
+      visibleToUids: buildVisibleAuditUids(request, actor.uid),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `vgf_requests/${request.id}`);
+  }
+}
+
+export async function deleteVgfRequest(requestId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'vgf_requests', requestId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `vgf_requests/${requestId}`);
+  }
+}
+
+export async function getWhatsAppContacts(): Promise<{
+  nuovo: ApproverWhatsAppContactDoc | null;
+  usato: ApproverWhatsAppContactDoc | null;
+}> {
+  try {
+    const [nSnap, uSnap] = await Promise.all([
+      getDoc(doc(db, 'whatsapp_confermatori', 'nuovo')),
+      getDoc(doc(db, 'whatsapp_confermatori', 'usato')),
+    ]);
+    return {
+      nuovo: nSnap.exists() ? (nSnap.data() as ApproverWhatsAppContactDoc) : null,
+      usato: uSnap.exists() ? (uSnap.data() as ApproverWhatsAppContactDoc) : null,
+    };
+  } catch {
+    return { nuovo: null, usato: null };
+  }
+}
+
+export async function saveWhatsAppContact(params: {
+  side: 'nuovo' | 'usato';
+  responsabileUid: string;
+  responsabileNome: string;
+  telefono: string;
+  actorUid: string;
+}): Promise<void> {
+  const ref = doc(db, 'whatsapp_confermatori', params.side);
+  try {
+    await setDoc(ref, {
+      side: params.side,
+      responsabileUid: params.responsabileUid.trim().slice(0, 128),
+      responsabileNome: params.responsabileNome.trim().slice(0, 120),
+      telefono: params.telefono.trim().slice(0, 32),
+      updatedByUid: params.actorUid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `whatsapp_confermatori/${params.side}`);
+  }
+}

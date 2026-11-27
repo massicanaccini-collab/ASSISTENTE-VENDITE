@@ -1,0 +1,687 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Download,
+  Eye,
+  FileCheck2,
+  Lock,
+  MessageCircle,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  VGF_STATUS_META,
+  VGF_TYPE_META,
+  VGF_TYPE_ORDER,
+} from '../../constants/packages';
+import {
+  createVgfRequest,
+  deleteVgfRequest,
+  formatTimestamp,
+  getWhatsAppContacts,
+  saveWhatsAppContact,
+  subscribeActiveStaffDirectory,
+  subscribeVgfRequests,
+  updateVgfRequestDetails,
+  type VgfRequestFormInput,
+} from '../../services/vgfService';
+import type {
+  ApproverWhatsAppContactDoc,
+  StaffDirectoryEntryDoc,
+  UserProfileDoc,
+  VgfRequestDoc,
+  VgfStatus,
+  VgfType,
+} from '../../types';
+import { downloadVgfCertificatePdf } from '../../utils/pdfGenerator';
+import { VgfDetailModal } from './VgfDetailModal';
+import { VgfFormModal } from './VgfFormModal';
+
+interface VgfWorkspaceProps {
+  userProfile: UserProfileDoc;
+}
+
+export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
+  const [requests, setRequests] = useState<VgfRequestDoc[]>([]);
+  const [activeStaff, setActiveStaff] = useState<StaffDirectoryEntryDoc[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Filters
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<VgfStatus | 'ALL'>('ALL');
+  const [typeFilter, setTypeFilter] = useState<VgfType | 'ALL'>('ALL');
+
+  // Modals
+  const [formModalOpen, setFormModalOpen] = useState(false);
+  const [editingRequest, setEditingRequest] = useState<VgfRequestDoc | null>(null);
+  const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
+  const [confirmDeleteReq, setConfirmDeleteReq] = useState<VgfRequestDoc | null>(null);
+
+  // WhatsApp contacts
+  const [waContacts, setWaContacts] = useState<{
+    nuovo: ApproverWhatsAppContactDoc | null;
+    usato: ApproverWhatsAppContactDoc | null;
+  }>({ nuovo: null, usato: null });
+  const [waModalOpen, setWaModalOpen] = useState(false);
+  const [waNuovoNome, setWaNuovoNome] = useState('');
+  const [waNuovoTel, setWaNuovoTel] = useState('');
+  const [waUsatoNome, setWaUsatoNome] = useState('');
+  const [waUsatoTel, setWaUsatoTel] = useState('');
+  const [waSaving, setWaSaving] = useState(false);
+  const [waSavedMsg, setWaSavedMsg] = useState<string | null>(null);
+
+  const isAdmin = userProfile.role === 'admin';
+  const canCreate = userProfile.role !== 'titolare' && userProfile.role !== 'back_office';
+  const canEditWaNuovo = isAdmin || userProfile.role === 'resp_nuovo';
+  const canEditWaUsato = isAdmin || userProfile.role === 'resp_usato';
+
+  useEffect(() => {
+    setLoading(true);
+    const unsubReqs = subscribeVgfRequests(
+      userProfile,
+      (items) => {
+        setRequests(items);
+        setLoading(false);
+      },
+      (err) => {
+        setErrorMsg(err.message);
+        setLoading(false);
+      }
+    );
+
+    const unsubStaff = subscribeActiveStaffDirectory(
+      (staff) => setActiveStaff(staff),
+      () => {}
+    );
+
+    getWhatsAppContacts().then((res) => {
+      setWaContacts(res);
+      setWaNuovoNome(res.nuovo?.responsabileNome || '');
+      setWaNuovoTel(res.nuovo?.telefono || '');
+      setWaUsatoNome(res.usato?.responsabileNome || '');
+      setWaUsatoTel(res.usato?.telefono || '');
+    });
+
+    return () => {
+      unsubReqs();
+      unsubStaff();
+    };
+  }, [userProfile]);
+
+  const selectedRequest = useMemo(
+    () => requests.find((r) => r.id === selectedRequestId) ?? null,
+    [requests, selectedRequestId]
+  );
+
+  const filteredRequests = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return requests.filter((r) => {
+      if (statusFilter !== 'ALL' && r.stato !== statusFilter) return false;
+      if (typeFilter !== 'ALL' && r.tipoVgf !== typeFilter) return false;
+      if (!q) return true;
+      return (
+        r.protocollo.toLowerCase().includes(q) ||
+        r.clienteNome.toLowerCase().includes(q) ||
+        r.marca.toLowerCase().includes(q) ||
+        r.modello.toLowerCase().includes(q) ||
+        r.targaOTelaio.toLowerCase().includes(q) ||
+        r.venditoreNome.toLowerCase().includes(q)
+      );
+    });
+  }, [requests, searchQuery, statusFilter, typeFilter]);
+
+  const kpis = useMemo(() => {
+    let pending = 0;
+    let certified = 0;
+    let certifiedTotal = 0;
+    requests.forEach((r) => {
+      if (r.stato === 'IN_ATTESA' || r.stato === 'PARZIALE' || r.stato === 'RETTIFICA_RICHIESTA') {
+        pending += 1;
+      }
+      if (r.isUfficiale && !r.congelato) {
+        certified += 1;
+        certifiedTotal += r.vgfFinaleCertificato || 0;
+      }
+    });
+    return {
+      total: requests.length,
+      pending,
+      certified,
+      certifiedTotal,
+    };
+  }, [requests]);
+
+  const handleCreateOrUpdate = async (input: VgfRequestFormInput) => {
+    if (editingRequest) {
+      await updateVgfRequestDetails(editingRequest, input, userProfile, activeStaff);
+      setEditingRequest(null);
+    } else {
+      const createdId = await createVgfRequest(input, userProfile, activeStaff);
+      setSelectedRequestId(createdId);
+    }
+  };
+
+  const handleSaveWhatsApp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setWaSaving(true);
+    setWaSavedMsg(null);
+    try {
+      if (canEditWaNuovo) {
+        await saveWhatsAppContact({
+          side: 'nuovo',
+          responsabileUid: userProfile.uid,
+          responsabileNome: waNuovoNome || 'Responsabile Nuovo',
+          telefono: waNuovoTel,
+          actorUid: userProfile.uid,
+        });
+      }
+      if (canEditWaUsato) {
+        await saveWhatsAppContact({
+          side: 'usato',
+          responsabileUid: userProfile.uid,
+          responsabileNome: waUsatoNome || 'Responsabile Usato',
+          telefono: waUsatoTel,
+          actorUid: userProfile.uid,
+        });
+      }
+      const updated = await getWhatsAppContacts();
+      setWaContacts(updated);
+      setWaSavedMsg('Numeri WhatsApp salvati correttamente.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Errore salvataggio WhatsApp.');
+    } finally {
+      setWaSaving(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!confirmDeleteReq) return;
+    try {
+      await deleteVgfRequest(confirmDeleteReq.id);
+      if (selectedRequestId === confirmDeleteReq.id) {
+        setSelectedRequestId(null);
+      }
+      setConfirmDeleteReq(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Errore eliminazione pratica.');
+    }
+  };
+
+  return (
+    <div className="max-w-[1600px] mx-auto space-y-5">
+      {/* Executive Header Card */}
+      <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_3px_rgba(11,31,66,0.06)] p-5 sm:p-6">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-slate-200/90">
+          <div>
+            <div className="flex items-center gap-2 text-xs font-bold text-[#B00014] mb-1">
+              <FileCheck2 className="w-4 h-4" />
+              <span>Certificazione Valore Futuro Garantito · Gruppo Palmucci</span>
+            </div>
+            <h1 className="font-display text-2xl font-extrabold text-[#0B1F42] tracking-tight">
+              Registro Certificazioni VGF
+            </h1>
+            <p className="text-xs text-slate-500 mt-1">
+              Operatore attivo: <strong className="text-[#0B1F42]">{userProfile.displayName}</strong>{' '}
+              · {userProfile.sede}. Ogni certificato diventa ufficiale con la doppia validazione
+              Responsabile Nuovo + Responsabile Usato.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {(canEditWaNuovo || canEditWaUsato) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setWaSavedMsg(null);
+                  setWaModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-white border border-slate-300 hover:bg-slate-50 text-[#0B1F42] text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
+              >
+                <MessageCircle className="w-4 h-4 text-emerald-700" />
+                Contatti WhatsApp
+              </button>
+            )}
+
+            {canCreate && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingRequest(null);
+                  setFormModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#B00014] hover:bg-[#930011] text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                Nuova Richiesta VGF
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* KPI Summary Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-5">
+          <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200/80">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Pratiche Totali
+            </div>
+            <div className="font-display text-2xl font-extrabold text-[#0B1F42] tabular-nums mt-0.5">
+              {kpis.total}
+            </div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200/80">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              In Attesa / Parziali
+            </div>
+            <div className="font-display text-2xl font-extrabold text-amber-700 tabular-nums mt-0.5">
+              {kpis.pending}
+            </div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200/80">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Certificati Ufficiali
+            </div>
+            <div className="font-display text-2xl font-extrabold text-emerald-700 tabular-nums mt-0.5">
+              {kpis.certified}
+            </div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200/80">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Valore VGF Certificato
+            </div>
+            <div className="font-display text-2xl font-extrabold text-[#0B1F42] tabular-nums mt-0.5">
+              € {kpis.certifiedTotal.toLocaleString('it-IT')}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {errorMsg && (
+        <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-900 text-xs flex items-start justify-between gap-2">
+          <div className="flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 text-[#B00014] shrink-0 mt-0.5" />
+            <span>{errorMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setErrorMsg(null)}
+            className="text-slate-400 hover:text-slate-700 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Filters & High-Density Requests Table */}
+      <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_3px_rgba(11,31,66,0.06)] overflow-hidden">
+        <div className="p-4 border-b border-slate-200/90 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+          <div className="md:col-span-5 relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cerca protocollo, cliente, marca, modello, targa o venditore..."
+              className="w-full pl-9 pr-3 py-2 text-xs bg-[#F8FAFC] border border-slate-300 rounded-lg focus:outline-none focus:border-[#0B1F42]"
+            />
+          </div>
+
+          <div className="md:col-span-3">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as VgfStatus | 'ALL')}
+              className="w-full px-3 py-2 text-xs font-semibold bg-[#F8FAFC] border border-slate-300 rounded-lg text-slate-700"
+            >
+              <option value="ALL">Tutti gli stati</option>
+              <option value="IN_ATTESA">In attesa doppia firma</option>
+              <option value="PARZIALE">Validazione parziale (1/2)</option>
+              <option value="RETTIFICA_RICHIESTA">Rettifica in verifica</option>
+              <option value="CERTIFICATO">Certificato ufficiale</option>
+              <option value="RESPINTO">Respinto</option>
+            </select>
+          </div>
+
+          <div className="md:col-span-4">
+            <select
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value as VgfType | 'ALL')}
+              className="w-full px-3 py-2 text-xs font-semibold bg-[#F8FAFC] border border-slate-300 rounded-lg text-slate-700"
+            >
+              <option value="ALL">Tutte le formule VGF</option>
+              {VGF_TYPE_ORDER.map((t) => (
+                <option key={t} value={t}>
+                  {VGF_TYPE_META[t].label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs border-collapse text-left">
+            <thead>
+              <tr className="bg-[#0B1F42] text-slate-50">
+                <th className="py-2.5 px-3.5 font-semibold">Protocollo &amp; Data</th>
+                <th className="py-2.5 px-3 font-semibold">Cliente &amp; Consulente</th>
+                <th className="py-2.5 px-3 font-semibold">Veicolo</th>
+                <th className="py-2.5 px-3 font-semibold">Formula &amp; Piano</th>
+                <th className="py-2.5 px-3 font-semibold text-right">Importo VGF</th>
+                <th className="py-2.5 px-3 font-semibold">Firme (N / U)</th>
+                <th className="py-2.5 px-3 font-semibold">Stato</th>
+                <th className="py-2.5 px-3.5 font-semibold text-right">Azioni</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 bg-white">
+              {loading ? (
+                <tr>
+                  <td colSpan={8} className="py-10 text-center text-slate-500">
+                    Caricamento pratiche VGF...
+                  </td>
+                </tr>
+              ) : filteredRequests.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center">
+                    <p className="font-display font-bold text-sm text-[#0B1F42]">
+                      Nessuna pratica VGF trovata
+                    </p>
+                    <p className="text-xs text-slate-500 mt-1">
+                      {canCreate
+                        ? 'Premi "Nuova Richiesta VGF" per aprire la prima certificazione.'
+                        : 'Non sono ancora presenti pratiche visibili per il tuo profilo.'}
+                    </p>
+                  </td>
+                </tr>
+              ) : (
+                filteredRequests.map((req) => {
+                  const statusMeta = VGF_STATUS_META[req.stato];
+                  const nuovoOk = req.approvazioneNuovo.validazioneFlag;
+                  const usatoOk = req.approvazioneUsato.validazioneFlag;
+                  const displayVal = req.isUfficiale ? req.vgfFinaleCertificato : req.vgfProposto;
+
+                  return (
+                    <tr
+                      key={req.id}
+                      onClick={() => setSelectedRequestId(req.id)}
+                      className="hover:bg-slate-50 cursor-pointer transition-colors"
+                    >
+                      <td className="py-3 px-3.5 whitespace-nowrap">
+                        <div className="font-mono font-bold text-[#0B1F42] flex items-center gap-1.5">
+                          {req.congelato && <Lock className="w-3.5 h-3.5 text-[#B00014]" />}
+                          {req.protocollo}
+                        </div>
+                        <div className="text-[11px] text-slate-500 tabular-nums">
+                          {formatTimestamp(req.updatedAt)}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3">
+                        <div className="font-semibold text-slate-900">{req.clienteNome}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {req.venditoreNome} · {req.sede}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3">
+                        <div className="font-semibold text-[#0B1F42]">
+                          {req.marca} {req.modello}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {req.tipoVendita} · {req.targaOTelaio || 'Senza targa'}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3">
+                        <div className="font-semibold text-slate-800">
+                          {VGF_TYPE_META[req.tipoVgf]?.shortLabel || req.tipoVgf}
+                        </div>
+                        <div className="text-[11px] text-slate-500 tabular-nums">
+                          {req.durataMesi} mesi · {req.kmAnnui.toLocaleString('it-IT')} km/anno
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3 text-right whitespace-nowrap">
+                        <div className="font-mono font-bold text-sm text-[#0B1F42] tabular-nums">
+                          € {displayVal.toLocaleString('it-IT')}
+                        </div>
+                        {req.isUfficiale && req.vgfFinaleCertificato !== req.vgfProposto && (
+                          <div className="text-[10px] text-slate-400 line-through tabular-nums">
+                            € {req.vgfProposto.toLocaleString('it-IT')}
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <div className="flex items-center gap-3 text-[11px] font-bold">
+                          <span className={nuovoOk ? 'text-emerald-700' : 'text-slate-400'}>
+                            N: {nuovoOk ? 'OK' : '—'}
+                          </span>
+                          <span className={usatoOk ? 'text-emerald-700' : 'text-slate-400'}>
+                            U: {usatoOk ? 'OK' : '—'}
+                          </span>
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        {req.congelato ? (
+                          <span className="inline-flex items-center gap-1.5 font-bold text-[#B00014]">
+                            <span className="w-2 h-2 rounded-full bg-[#B00014]" />
+                            Congelato
+                          </span>
+                        ) : (
+                          <span className={`inline-flex items-center gap-1.5 font-semibold ${statusMeta.textClass}`}>
+                            <span className={`w-2 h-2 rounded-full ${statusMeta.dotClass}`} />
+                            {statusMeta.label}
+                          </span>
+                        )}
+                      </td>
+
+                      <td
+                        className="py-3 px-3.5 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedRequestId(req.id)}
+                            title="Apri pratica"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#0B1F42] hover:bg-[#132E5E] text-white rounded-md text-[11px] font-semibold cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            Apri
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              downloadVgfCertificatePdf(
+                                req,
+                                VGF_TYPE_META[req.tipoVgf]?.label || req.tipoVgf
+                              )
+                            }
+                            title="Scarica PDF"
+                            className="p-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-[#0B1F42] rounded-md cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </button>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteReq(req)}
+                              title="Elimina pratica"
+                              className="p-1.5 text-slate-400 hover:text-[#B00014] rounded-md cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Form Modal (Create / Edit) */}
+      {formModalOpen && (
+        <VgfFormModal
+          userProfile={userProfile}
+          initialRequest={editingRequest}
+          onClose={() => {
+            setFormModalOpen(false);
+            setEditingRequest(null);
+          }}
+          onSubmit={handleCreateOrUpdate}
+        />
+      )}
+
+      {/* Detail & Dual Signature Modal */}
+      {selectedRequest && (
+        <VgfDetailModal
+          request={selectedRequest}
+          userProfile={userProfile}
+          whatsAppContacts={waContacts}
+          onClose={() => setSelectedRequestId(null)}
+          onEditRequest={(req) => {
+            setSelectedRequestId(null);
+            setEditingRequest(req);
+            setFormModalOpen(true);
+          }}
+        />
+      )}
+
+      {/* WhatsApp Approver Contacts Modal */}
+      {waModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
+            <div className="bg-[#0B1F42] px-6 py-4 flex items-center justify-between text-white">
+              <div className="flex items-center gap-2">
+                <MessageCircle className="w-4 h-4 text-emerald-400" />
+                <h3 className="font-display font-bold text-base">
+                  Contatti WhatsApp Confermatori VGF
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWaModalOpen(false)}
+                className="text-slate-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveWhatsApp} className="p-6 space-y-4">
+              {waSavedMsg && (
+                <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                  <span>{waSavedMsg}</span>
+                </div>
+              )}
+
+              {canEditWaNuovo && (
+                <div className="p-4 rounded-xl bg-[#F8FAFC] border border-slate-200 space-y-3">
+                  <div className="text-xs font-bold text-[#0B1F42]">Responsabile Nuovo</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input
+                      type="text"
+                      value={waNuovoNome}
+                      onChange={(e) => setWaNuovoNome(e.target.value)}
+                      placeholder="Nome e Cognome"
+                      maxLength={120}
+                      className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+                    />
+                    <input
+                      type="tel"
+                      value={waNuovoTel}
+                      onChange={(e) => setWaNuovoTel(e.target.value)}
+                      placeholder="+39 333 1234567"
+                      maxLength={32}
+                      className="px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {canEditWaUsato && (
+                <div className="p-4 rounded-xl bg-[#F8FAFC] border border-slate-200 space-y-3">
+                  <div className="text-xs font-bold text-[#0B1F42]">Responsabile Usato</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input
+                      type="text"
+                      value={waUsatoNome}
+                      onChange={(e) => setWaUsatoNome(e.target.value)}
+                      placeholder="Nome e Cognome"
+                      maxLength={120}
+                      className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+                    />
+                    <input
+                      type="tel"
+                      value={waUsatoTel}
+                      onChange={(e) => setWaUsatoTel(e.target.value)}
+                      placeholder="+39 333 7654321"
+                      maxLength={32}
+                      className="px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setWaModalOpen(false)}
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 bg-white border border-slate-300 rounded-lg cursor-pointer"
+                >
+                  Chiudi
+                </button>
+                <button
+                  type="submit"
+                  disabled={waSaving}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-[#0B1F42] hover:bg-[#132E5E] rounded-lg cursor-pointer"
+                >
+                  {waSaving ? 'Salvataggio...' : 'Salva Numeri'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Delete Modal */}
+      {confirmDeleteReq && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md p-6 space-y-4">
+            <h3 className="font-display font-bold text-base text-[#0B1F42]">
+              Elimina Pratica {confirmDeleteReq.protocollo}
+            </h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Confermi di voler eliminare definitivamente la pratica VGF di{' '}
+              <strong>{confirmDeleteReq.clienteNome}</strong> ({confirmDeleteReq.marca}{' '}
+              {confirmDeleteReq.modello})?
+            </p>
+            <div className="flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteReq(null)}
+                className="px-3.5 py-2 text-xs font-semibold text-slate-600 bg-white border border-slate-300 rounded-lg cursor-pointer"
+              >
+                Annulla
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                className="px-3.5 py-2 text-xs font-semibold text-white bg-[#B00014] hover:bg-[#930011] rounded-lg cursor-pointer"
+              >
+                Elimina Pratica
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

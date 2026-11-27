@@ -1,22 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  ArrowRight,
   CheckCircle2,
   ClipboardPaste,
   Download,
   FileSpreadsheet,
   Link2,
-  LogOut,
   Plus,
   RefreshCw,
-  Shield,
   ShieldCheck,
   Trash2,
   Upload,
   Users,
 } from 'lucide-react';
 import {
-  BOOTSTRAPPED_ADMIN_EMAIL,
   BRAND_PRESETS,
   FORMULA_META,
   FORMULA_ORDER,
@@ -25,12 +23,10 @@ import {
 } from '../constants/packages';
 import {
   deleteBrandAndTables,
-  listTeamUsers,
   saveDealershipSettings,
   saveFormulaTables,
   seedFiatNovember2026,
   seedUsedNovember2026,
-  setTeamUserRole,
   upsertBrand,
 } from '../services/firestoreService';
 import type {
@@ -40,7 +36,6 @@ import type {
   FormulaCode,
   ParsedSheetData,
   TableRowMap,
-  UserProfileDoc,
 } from '../types';
 import { exportBrandToExcel, parseExcelFile, parsePastedTsv } from '../utils/excelParser';
 import { BrandLogo } from './BrandLogos';
@@ -54,7 +49,8 @@ interface AdminPanelProps {
   currentBrandTables: Partial<Record<FormulaCode, FinancingTableDoc>>;
   settings: DealershipSettingsDoc;
   currentUserEmail: string;
-  onManagerSignOut: () => void;
+  isSuiteAdmin: boolean;
+  onOpenUserManagement?: () => void;
   onSelectBrand: (brandId: string) => void;
   onDoneNavigateToWorkspace: (brandId: string) => void;
 }
@@ -65,7 +61,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   currentBrandTables,
   settings,
   currentUserEmail,
-  onManagerSignOut,
+  isSuiteAdmin,
+  onOpenUserManagement,
   onSelectBrand,
   onDoneNavigateToWorkspace,
 }) => {
@@ -93,19 +90,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [newBrandPeriod, setNewBrandPeriod] = useState('Novembre 2026');
   const [newBrandSort, setNewBrandSort] = useState<number>(brands.length);
 
-  // Settings & Team state
+  // Settings state
   const [settingsForm, setSettingsForm] = useState<DealershipSettingsDoc>(settings);
-  const [teamUsers, setTeamUsers] = useState<UserProfileDoc[]>([]);
-  const [loadingTeam, setLoadingTeam] = useState(false);
 
   // Feedback state
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
-
-  const isBootstrappedAdmin =
-    currentUserEmail.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
 
   useEffect(() => {
     if (initialBrandId && brands.some((b) => b.id === initialBrandId)) {
@@ -125,16 +117,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   useEffect(() => {
     setSettingsForm(settings);
   }, [settings]);
-
-  useEffect(() => {
-    if (activeTab === 'settings' && isBootstrappedAdmin) {
-      setLoadingTeam(true);
-      listTeamUsers()
-        .then(setTeamUsers)
-        .catch(() => {})
-        .finally(() => setLoadingTeam(false));
-    }
-  }, [activeTab, isBootstrappedAdmin]);
 
   const handleFileChange = async (file: File | null) => {
     if (!file) return;
@@ -371,28 +353,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
-  const handleToggleRole = async (target: UserProfileDoc) => {
-    const makeManager = target.role !== 'manager';
-    setBusy(true);
-    setFeedback(null);
-    try {
-      await setTeamUserRole(target, makeManager);
-      const updated = await listTeamUsers();
-      setTeamUsers(updated);
-      setFeedback({
-        type: 'success',
-        text: `${target.displayName} ora ha ruolo ${makeManager ? 'F&I Manager' : 'Venditore'}.`,
-      });
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Errore aggiornamento permessi.',
-      });
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleExportTemplate = () => {
     const targetBrand = brands.find((b) => b.id === targetBrandId);
     const label = targetBrand?.name || 'BRAND';
@@ -409,14 +369,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <div>
             <div className="flex items-center gap-2 text-xs font-bold text-emerald-700 mb-1">
               <ShieldCheck className="w-4 h-4" />
-              <span>Area Riservata F&amp;I Manager · {currentUserEmail}</span>
+              <span>Area Gestione Listini Excel · {currentUserEmail}</span>
             </div>
             <h1 className="font-display text-2xl font-extrabold text-[#0B1F42] tracking-tight">
               Aggiornamento Excel e Gestione Brand
             </h1>
             <p className="text-xs text-slate-500 mt-1">
-              Solo l’F&amp;I Manager può caricare nuovi file Excel e modificare i marchi. Ogni
-              pubblicazione aggiorna in tempo reale il portale per tutti i venditori.
+              Carica i file Excel mensili e gestisci i marchi della concessionaria. Ogni
+              pubblicazione aggiorna in tempo reale i listini per tutti i venditori abilitati.
             </p>
           </div>
 
@@ -430,14 +390,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 Torna ai listini
               </button>
             )}
-            <button
-              type="button"
-              onClick={onManagerSignOut}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Blocca Area F&amp;I
-            </button>
           </div>
         </div>
 
@@ -1116,89 +1068,28 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </button>
             </form>
 
-            {isBootstrappedAdmin && (
-              <div className="pt-6 border-t border-slate-200 space-y-3">
-                <div className="flex items-center gap-2">
-                  <Users className="w-4 h-4 text-[#0B1F42]" />
-                  <h3 className="font-display font-bold text-sm text-[#0B1F42]">
-                    Account Autorizzati Area F&amp;I Manager
-                  </h3>
+            {isSuiteAdmin && onOpenUserManagement && (
+              <div className="pt-6 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 max-w-2xl">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Users className="w-4 h-4 text-[#0B1F42]" />
+                    <h3 className="font-display font-bold text-sm text-[#0B1F42]">
+                      Gestione Utenze, Ruoli e Permessi Excel
+                    </h3>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Tutti gli account, i ruoli aziendali e i permessi di caricamento Excel vengono
+                    gestiti centralmente dalla sezione Utenze &amp; Ruoli della Suite Madre.
+                  </p>
                 </div>
-                <p className="text-xs text-slate-500">
-                  Puoi eventualmente abilitare un secondo collaboratore F&amp;I all’aggiornamento
-                  dei listini Excel.
-                </p>
-
-                <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                  <table className="w-full text-xs border-collapse text-left">
-                    <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                        <th className="py-2.5 px-3 font-semibold">Nome</th>
-                        <th className="py-2.5 px-3 font-semibold">Email</th>
-                        <th className="py-2.5 px-3 font-semibold">Ruolo</th>
-                        <th className="py-2.5 px-3 font-semibold text-right">Permessi</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 bg-white">
-                      {loadingTeam ? (
-                        <tr>
-                          <td colSpan={4} className="py-4 px-3 text-slate-500">
-                            Caricamento utenti...
-                          </td>
-                        </tr>
-                      ) : teamUsers.length === 0 ? (
-                        <tr>
-                          <td colSpan={4} className="py-4 px-3 text-slate-500">
-                            Nessun altro account registrato.
-                          </td>
-                        </tr>
-                      ) : (
-                        teamUsers.map((u) => {
-                          const isOwnerAdmin =
-                            u.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
-                          return (
-                            <tr key={u.uid}>
-                              <td className="py-2.5 px-3 font-semibold text-slate-900">
-                                {u.displayName}
-                              </td>
-                              <td className="py-2.5 px-3 font-mono text-slate-600">{u.email}</td>
-                              <td className="py-2.5 px-3">
-                                <span
-                                  className={`font-semibold ${
-                                    u.role === 'manager' || isOwnerAdmin
-                                      ? 'text-[#B00014]'
-                                      : 'text-slate-600'
-                                  }`}
-                                >
-                                  {isOwnerAdmin
-                                    ? 'F&I Manager (Principale)'
-                                    : u.role === 'manager'
-                                    ? 'F&I Manager'
-                                    : 'Solo consultazione'}
-                                </span>
-                              </td>
-                              <td className="py-2.5 px-3 text-right">
-                                {!isOwnerAdmin && (
-                                  <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() => handleToggleRole(u)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 border border-slate-300 rounded text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                                  >
-                                    <Shield className="w-3 h-3" />
-                                    {u.role === 'manager'
-                                      ? 'Revoca F&I Manager'
-                                      : 'Abilita F&I Manager'}
-                                  </button>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                <button
+                  type="button"
+                  onClick={onOpenUserManagement}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0B1F42] hover:bg-[#132E5E] text-white text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Apri Gestione Utenze
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
               </div>
             )}
           </div>

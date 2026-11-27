@@ -1,0 +1,237 @@
+import React from 'react';
+import {
+  ArrowRight,
+  Calculator,
+  FileCheck2,
+  Layers,
+  ShieldCheck,
+  Users,
+} from 'lucide-react';
+import { SUITE_ROLE_META } from '../constants/packages';
+import type { SuiteModuleView, UserProfileDoc } from '../types';
+import { PalmucciLogo } from './BrandLogos';
+
+interface SuiteHubProps {
+  userProfile: UserProfileDoc;
+  onSelectModule: (module: SuiteModuleView) => void;
+  pendingUsersCount?: number;
+}
+
+export const SuiteHub: React.FC<SuiteHubProps> = ({
+  userProfile,
+  onSelectModule,
+  pendingUsersCount = 0,
+}) => {
+  const isAdmin = userProfile.role === 'admin';
+  const canUseNuovo = isAdmin || userProfile.allowedApps.includes('assistente_nuovo');
+  const canUseUsato = isAdmin || userProfile.allowedApps.includes('assistente_usato');
+  const canUseAssistente = canUseNuovo || canUseUsato;
+  const canUseVgf = isAdmin || userProfile.allowedApps.includes('certificazione_vgf');
+
+  const roleMeta = SUITE_ROLE_META[userProfile.role];
+  const assistenteScopeLabel =
+    canUseNuovo && canUseUsato
+      ? 'Nuovi, Km Zero & Veicoli d’Occasione'
+      : canUseNuovo
+        ? 'Reparto Veicoli Nuovi e Km Zero'
+        : 'Reparto Veicoli d’Occasione';
+
+  return (
+    <div className="max-w-6xl mx-auto py-4 sm:py-8 space-y-8">
+      {/* Executive Welcome Plate */}
+      <section className="bg-[#0B1F42] rounded-2xl p-7 sm:p-9 text-white shadow-[0_10px_30px_rgba(11,31,66,0.14)] border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-6">
+        <div className="space-y-3">
+          <PalmucciLogo variant="dark" />
+          <div className="pt-1">
+            <p className="text-xs font-semibold text-slate-300">
+              {userProfile.displayName} <span className="text-slate-500">·</span>{' '}
+              <span className="text-white">{roleMeta?.label || userProfile.role}</span>{' '}
+              <span className="text-slate-500">·</span> {userProfile.sede}
+            </p>
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white mt-1.5">
+              Suite Operativa Gruppo Palmucci
+            </h1>
+            <p className="text-sm text-slate-300 mt-1.5 max-w-2xl leading-relaxed">
+              Seleziona l’applicativo abilitato per il tuo profilo. Il tuo nominativo e i tuoi
+              permessi sono già attivi automaticamente in ogni modulo senza ulteriori accessi.
+            </p>
+          </div>
+        </div>
+
+        <div className="shrink-0 hidden md:flex flex-col items-end text-right border-l border-white/15 pl-6">
+          <span className="font-mono text-xs font-bold tracking-widest text-slate-300 uppercase">
+            PRATO · PISTOIA · FIRENZE
+          </span>
+          <span className="text-xs text-slate-400 mt-1">
+            Sessione unica attiva · {userProfile.email}
+          </span>
+        </div>
+      </section>
+
+      {/* Authorized Software Modules Grid */}
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="font-display text-base font-extrabold text-[#0B1F42] tracking-tight">
+              Applicativi Abilitati
+            </h2>
+            <p className="text-xs text-slate-500">
+              Accedi direttamente agli strumenti configurati per il tuo profilo operativo.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* Module 1: Assistente Vendite */}
+          {canUseAssistente && (
+            <button
+              type="button"
+              onClick={() => onSelectModule('assistente')}
+              className="group text-left bg-white border border-slate-200/90 hover:border-[#0B1F42] rounded-2xl p-7 shadow-[0_2px_8px_rgba(11,31,66,0.05)] hover:shadow-[0_12px_28px_rgba(11,31,66,0.10)] transition-all duration-200 cursor-pointer flex flex-col justify-between"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-4">
+                  <div className="w-12 h-12 rounded-xl bg-[#0B1F42] text-white flex items-center justify-center shrink-0">
+                    <Calculator className="w-6 h-6" />
+                  </div>
+                  <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Modulo 01 · Finanziamenti
+                  </span>
+                </div>
+
+                <h3 className="font-display text-xl sm:text-2xl font-extrabold text-[#0B1F42] tracking-tight mt-5">
+                  Assistente Vendite
+                </h3>
+                <p className="text-xs font-semibold text-[#B00014] mt-1">{assistenteScopeLabel}</p>
+                <p className="text-sm text-slate-600 mt-2.5 leading-relaxed">
+                  Consultazione istantanea delle tabelle finanziarie mensili, calcolo anzianità
+                  usato, pacchetti assicurativi, generazione PDF tariffa e quotatori convenzionati.
+                </p>
+              </div>
+
+              <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between">
+                <span className="font-display font-bold text-sm text-[#0B1F42] group-hover:text-[#B00014] transition-colors">
+                  Apri Assistente Vendite
+                </span>
+                <span className="w-9 h-9 rounded-lg bg-slate-100 group-hover:bg-[#B00014] text-[#0B1F42] group-hover:text-white flex items-center justify-center transition-colors">
+                  <ArrowRight className="w-4 h-4" />
+                </span>
+              </div>
+            </button>
+          )}
+
+          {/* Module 2: Certificazione Valore VGF */}
+          {canUseVgf && (
+            <button
+              type="button"
+              onClick={() => onSelectModule('vgf')}
+              className="group text-left bg-white border border-slate-200/90 hover:border-[#B00014] rounded-2xl p-7 shadow-[0_2px_8px_rgba(11,31,66,0.05)] hover:shadow-[0_12px_28px_rgba(176,0,20,0.10)] transition-all duration-200 cursor-pointer flex flex-col justify-between"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-4">
+                  <div className="w-12 h-12 rounded-xl bg-[#B00014] text-white flex items-center justify-center shrink-0">
+                    <FileCheck2 className="w-6 h-6" />
+                  </div>
+                  <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Modulo 02 · Valore Futuro
+                  </span>
+                </div>
+
+                <h3 className="font-display text-xl sm:text-2xl font-extrabold text-[#0B1F42] tracking-tight mt-5">
+                  Certificazione Valore VGF
+                </h3>
+                <p className="text-xs font-semibold text-emerald-700 mt-1">
+                  Doppia Firma Digitale · Resp. Nuovo &amp; Resp. Usato
+                </p>
+                <p className="text-sm text-slate-600 mt-2.5 leading-relaxed">
+                  Apertura pratiche VGF, verifica e rettifica importi, doppia validazione con firma
+                  digitale, sollecito WhatsApp, congelamento Direzione e scarico certificato PDF.
+                </p>
+              </div>
+
+              <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between">
+                <span className="font-display font-bold text-sm text-[#0B1F42] group-hover:text-[#B00014] transition-colors">
+                  Apri Certificazione VGF
+                </span>
+                <span className="w-9 h-9 rounded-lg bg-slate-100 group-hover:bg-[#B00014] text-[#0B1F42] group-hover:text-white flex items-center justify-center transition-colors">
+                  <ArrowRight className="w-4 h-4" />
+                </span>
+              </div>
+            </button>
+          )}
+        </div>
+
+        {!canUseAssistente && !canUseVgf && (
+          <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center">
+            <p className="font-display font-bold text-base text-[#0B1F42]">
+              Nessun modulo ancora assegnato al tuo profilo
+            </p>
+            <p className="text-xs text-slate-500 mt-1">
+              Richiedi all’Amministratore della Suite l’abilitazione ai moduli di tua competenza.
+            </p>
+          </div>
+        )}
+      </section>
+
+      {/* Admin-Only Governance Section */}
+      {isAdmin && (
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+          <button
+            type="button"
+            onClick={() => onSelectModule('users')}
+            className="group text-left bg-white border border-slate-200/90 hover:border-[#0B1F42] rounded-2xl p-6 shadow-[0_2px_8px_rgba(11,31,66,0.04)] hover:shadow-[0_10px_24px_rgba(11,31,66,0.08)] transition-all cursor-pointer flex items-center justify-between gap-4"
+          >
+            <div className="flex items-start gap-4 min-w-0">
+              <div className="w-11 h-11 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
+                <Users className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Area Riservata Amministratore</span>
+                </div>
+                <h3 className="font-display text-lg font-extrabold text-[#0B1F42] mt-0.5">
+                  Gestione Utenze &amp; Ruoli
+                </h3>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  Autorizza email, assegna ruoli (Venditore, Resp. Nuovo/Usato, Titolare, Back
+                  Office) e scegli quali moduli può aprire ciascun collaboratore.
+                </p>
+                {pendingUsersCount > 0 && (
+                  <p className="text-xs font-bold text-[#B00014] mt-2">
+                    {pendingUsersCount}{' '}
+                    {pendingUsersCount === 1
+                      ? 'nuova richiesta in attesa di abilitazione'
+                      : 'nuove richieste in attesa di abilitazione'}
+                  </p>
+                )}
+              </div>
+            </div>
+            <span className="w-9 h-9 rounded-lg bg-slate-100 group-hover:bg-[#0B1F42] text-[#0B1F42] group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+              <ArrowRight className="w-4 h-4" />
+            </span>
+          </button>
+
+          <div className="bg-slate-50/90 border border-dashed border-slate-300 rounded-2xl p-6 flex items-start gap-4">
+            <div className="w-11 h-11 rounded-xl bg-white border border-slate-200 text-slate-400 flex items-center justify-center shrink-0">
+              <Layers className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Architettura Modulare Pronta
+              </div>
+              <h3 className="font-display text-lg font-bold text-slate-700 mt-0.5">
+                Spazio Futuri Applicativi
+              </h3>
+              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                La Suite Madre è predisposta per integrare direttamente nuovi programmi interni
+                (come la Certificazione Valore Permuta) condividendo la stessa anagrafica utenze e
+                gli stessi ruoli.
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+};

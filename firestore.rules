@@ -38,22 +38,163 @@ service cloud.firestore {
       return isEmailVerified() && request.auth.token.email == 'massi.canaccini@gmail.com';
     }
 
+    function hasUserDoc() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function getUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
     function isAdmin() {
-      return isBootstrappedAdmin() ||
-        (isEmailVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+      return isBootstrappedAdmin()
+        || (isEmailVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
+        || (isEmailVerified() && hasUserDoc() && getUserDoc().role == 'admin' && getUserDoc().active == true);
+    }
+
+    function canManageExcelCatalog() {
+      return isAdmin()
+        || (isEmailVerified() && hasUserDoc() && getUserDoc().active == true && getUserDoc().canManageExcel == true);
+    }
+
+    function isActiveSuiteUser() {
+      return isBootstrappedAdmin()
+        || (isEmailVerified() && hasUserDoc() && getUserDoc().active == true);
+    }
+
+    function isRespNuovo() {
+      return isActiveSuiteUser() && hasUserDoc() && getUserDoc().role == 'resp_nuovo';
+    }
+
+    function isRespUsato() {
+      return isActiveSuiteUser() && hasUserDoc() && getUserDoc().role == 'resp_usato';
+    }
+
+    function isTitolare() {
+      return isActiveSuiteUser() && hasUserDoc() && getUserDoc().role == 'titolare';
+    }
+
+    function isBackOffice() {
+      return isActiveSuiteUser() && hasUserDoc() && getUserDoc().role == 'back_office';
+    }
+
+    function canCreateVgfRole() {
+      return isBootstrappedAdmin()
+        || (isActiveSuiteUser() && hasUserDoc() && !(getUserDoc().role in ['titolare', 'back_office']));
+    }
+
+    function isStaffActive() {
+      return isBootstrappedAdmin()
+        || (
+          isEmailVerified()
+          && exists(/databases/$(database)/documents/staff_directory/$(request.auth.uid))
+          && get(/databases/$(database)/documents/staff_directory/$(request.auth.uid)).data.active == true
+        );
+    }
+
+    function isNotFrozen(data) {
+      return !('congelato' in data) || data.congelato == false;
+    }
+
+    function isValidRole(role) {
+      return role in [
+        'venditore',
+        'venditore_nuovo',
+        'venditore_usato',
+        'resp_nuovo',
+        'resp_usato',
+        'back_office',
+        'titolare',
+        'admin'
+      ];
+    }
+
+    function isValidAllowedApps(apps) {
+      return apps is list
+        && apps.size() <= 10
+        && apps.hasOnly(['assistente_nuovo', 'assistente_usato', 'certificazione_vgf']);
+    }
+
+    function hasMatchingRoleInvite(inviteId, claimedRole, claimedApps, claimedExcel) {
+      return isEmailVerified()
+        && request.auth.token.email is string
+        && inviteId is string
+        && isValidId(inviteId)
+        && exists(/databases/$(database)/documents/role_invites/$(inviteId))
+        && get(/databases/$(database)/documents/role_invites/$(inviteId)).data.email == request.auth.token.email
+        && get(/databases/$(database)/documents/role_invites/$(inviteId)).data.role == claimedRole
+        && get(/databases/$(database)/documents/role_invites/$(inviteId)).data.allowedApps == claimedApps
+        && get(/databases/$(database)/documents/role_invites/$(inviteId)).data.canManageExcel == claimedExcel;
+    }
+
+    function hasMatchingStaffInvite(inviteId, claimedRole) {
+      return isEmailVerified()
+        && request.auth.token.email is string
+        && inviteId is string
+        && isValidId(inviteId)
+        && exists(/databases/$(database)/documents/role_invites/$(inviteId))
+        && get(/databases/$(database)/documents/role_invites/$(inviteId)).data.email == request.auth.token.email
+        && get(/databases/$(database)/documents/role_invites/$(inviteId)).data.role == claimedRole;
     }
 
     // =========================================================================
     // Validation Blueprints (Anti-Update-Gap)
     // =========================================================================
     function isValidUserProfile(data) {
-      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'dealershipId', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'dealershipId', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'role', 'sede', 'dealershipId',
+          'allowedApps', 'canManageExcel', 'active', 'inviteId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'sede', 'dealershipId',
+          'allowedApps', 'canManageExcel', 'active', 'inviteId', 'telefono', 'createdAt', 'updatedAt'
+        ])
         && isValidId(data.uid)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
-        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
-        && data.role in ['seller', 'manager']
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && isValidRole(data.role)
+        && data.sede is string && data.sede.size() >= 1 && data.sede.size() <= 80
         && data.dealershipId == 'gruppo-palmucci'
+        && isValidAllowedApps(data.allowedApps)
+        && data.canManageExcel is bool
+        && data.active is bool
+        && data.inviteId is string && data.inviteId.size() <= 128
+        && (!('telefono' in data) || (data.telefono is string && data.telefono.size() <= 32))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStaffEntry(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'sede', 'inviteId', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'sede', 'inviteId', 'active', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && isValidRole(data.role)
+        && data.sede is string && data.sede.size() >= 1 && data.sede.size() <= 80
+        && data.inviteId is string && data.inviteId.size() <= 128
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoleInvite(data) {
+      return data.keys().hasAll([
+          'id', 'email', 'displayName', 'role', 'sede',
+          'allowedApps', 'canManageExcel', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'email', 'displayName', 'role', 'sede',
+          'allowedApps', 'canManageExcel', 'telefono', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && isValidRole(data.role)
+        && data.sede is string && data.sede.size() >= 1 && data.sede.size() <= 80
+        && isValidAllowedApps(data.allowedApps)
+        && data.canManageExcel is bool
+        && (!('telefono' in data) || (data.telefono is string && data.telefono.size() <= 32))
+        && isValidId(data.createdByUid)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -153,23 +294,358 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPendingSignature(sig) {
+      return sig is map
+        && sig.size() == 10
+        && sig.stato == 'IN_ATTESA'
+        && sig.validazioneFlag == false
+        && sig.modalitaFirma == 'NONE'
+        && sig.firmaSvgPath == ''
+        && sig.codiceFirma == ''
+        && sig.responsabileUid == ''
+        && sig.responsabileNome == ''
+        && sig.vgfCertificato == 0
+        && sig.note == ''
+        && sig.dataFirma == null;
+    }
+
+    function isValidApprovalSignature(sig) {
+      return isValidPendingSignature(sig)
+        || (
+          sig is map
+          && sig.size() == 10
+          && sig.keys().hasOnly([
+            'stato', 'validazioneFlag', 'modalitaFirma', 'firmaSvgPath',
+            'codiceFirma', 'responsabileUid', 'responsabileNome',
+            'vgfCertificato', 'note', 'dataFirma'
+          ])
+          && (
+            (
+              sig.stato == 'RESPINTO'
+              && sig.validazioneFlag == false
+              && sig.modalitaFirma == 'NONE'
+              && sig.firmaSvgPath == ''
+              && sig.codiceFirma == ''
+              && sig.responsabileUid is string && sig.responsabileUid.size() <= 128
+              && sig.responsabileNome is string && sig.responsabileNome.size() <= 120
+              && sig.vgfCertificato == 0
+              && sig.note is string && sig.note.size() <= 600
+              && (sig.dataFirma == null || sig.dataFirma is timestamp)
+            )
+            || (
+              sig.stato in ['APPROVATO', 'RETTIFICATO']
+              && sig.validazioneFlag == true
+              && sig.responsabileUid is string && sig.responsabileUid.size() > 0 && sig.responsabileUid.size() <= 128
+              && sig.responsabileNome is string && sig.responsabileNome.size() > 0 && sig.responsabileNome.size() <= 120
+              && sig.vgfCertificato is number && sig.vgfCertificato > 0 && sig.vgfCertificato <= 1000000
+              && sig.note is string && sig.note.size() <= 600
+              && sig.dataFirma is timestamp
+              && sig.codiceFirma is string && sig.codiceFirma.size() >= 4 && sig.codiceFirma.size() <= 40
+              && sig.firmaSvgPath is string && sig.firmaSvgPath.size() <= 16000
+              && (
+                sig.modalitaFirma == 'FLAG_VALIDAZIONE'
+                || (sig.modalitaFirma == 'FIRMA_DIGITALE' && sig.firmaSvgPath.size() >= 4)
+              )
+            )
+          )
+        );
+    }
+
+    function isDualValidatedOfficial(data) {
+      return data.approvazioneNuovo.stato in ['APPROVATO', 'RETTIFICATO']
+        && data.approvazioneNuovo.validazioneFlag == true
+        && data.approvazioneUsato.stato in ['APPROVATO', 'RETTIFICATO']
+        && data.approvazioneUsato.validazioneFlag == true
+        && data.vgfFinaleCertificato > 0
+        && data.dataCertificazioneFinale is timestamp;
+    }
+
+    function isValidVgfApprovalFields(data) {
+      return data.stato in ['IN_ATTESA', 'PARZIALE', 'CERTIFICATO', 'RETTIFICA_RICHIESTA', 'RESPINTO']
+        && data.isUfficiale is bool
+        && isValidApprovalSignature(data.approvazioneNuovo)
+        && isValidApprovalSignature(data.approvazioneUsato)
+        && data.vgfFinaleCertificato is number && data.vgfFinaleCertificato >= 0 && data.vgfFinaleCertificato <= 1000000
+        && (data.dataCertificazioneFinale == null || data.dataCertificazioneFinale is timestamp)
+        && (
+          (!data.isUfficiale && data.stato != 'CERTIFICATO')
+          || (data.isUfficiale && data.stato == 'CERTIFICATO' && isDualValidatedOfficial(data))
+        );
+    }
+
+    function isValidVgfFreezeFields(data) {
+      return (!('congelato' in data) || data.congelato is bool)
+        && (!('motivoBlocco' in data) || (data.motivoBlocco is string && data.motivoBlocco.size() <= 600))
+        && (!('congelatoDaUid' in data) || (data.congelatoDaUid is string && data.congelatoDaUid.size() <= 128))
+        && (!('congelatoDaNome' in data) || (data.congelatoDaNome is string && data.congelatoDaNome.size() <= 120))
+        && (!('congelatoIl' in data) || data.congelatoIl == null || data.congelatoIl is timestamp);
+    }
+
+    function isValidVgfCore(data) {
+      return data.keys().hasOnly([
+          'id', 'protocollo', 'venditoreUid', 'venditoreNome', 'sede', 'reviewerUids',
+          'clienteNome', 'clienteNomeProp', 'clienteCognome', 'tipoVgf',
+          'riferimentoPratica', 'tipoVendita', 'marca', 'modello',
+          'allestimento', 'alimentazione', 'cambio', 'targaOTelaio', 'kmAttuali',
+          'prezzoListino', 'prezzoVendita', 'durataMesi', 'kmAnnui', 'anticipo',
+          'rataMensile', 'codiceCampagna', 'vgfProposto', 'vgfPercentualeListino',
+          'valoreRiferimentoEurotax', 'noteVenditore', 'stato', 'isUfficiale',
+          'approvazioneNuovo', 'approvazioneUsato', 'vgfFinaleCertificato',
+          'dataCertificazioneFinale', 'congelato', 'motivoBlocco', 'congelatoDaUid',
+          'congelatoDaNome', 'congelatoIl', 'createdAt', 'updatedAt'
+        ])
+        && data.protocollo is string && data.protocollo.size() <= 40 && data.protocollo.matches('^VGF-[0-9]{4}-[A-Z0-9]+$')
+        && data.venditoreNome is string && data.venditoreNome.size() > 0 && data.venditoreNome.size() <= 120
+        && data.sede is string && data.sede.size() > 0 && data.sede.size() <= 80
+        && data.reviewerUids is list && data.reviewerUids.size() > 0 && data.reviewerUids.size() <= 25
+        && data.reviewerUids[0] is string && data.reviewerUids[0].size() <= 128
+        && data.clienteNome is string && data.clienteNome.size() > 0 && data.clienteNome.size() <= 120
+        && (!('clienteNomeProp' in data) || (data.clienteNomeProp is string && data.clienteNomeProp.size() <= 80))
+        && (!('clienteCognome' in data) || (data.clienteCognome is string && data.clienteCognome.size() <= 80))
+        && (!('tipoVgf' in data) || data.tipoVgf in [
+          'FREE_VALUE', 'RATEALE_FIDELIZZANTE', 'FIAT_PIU_PROMO', 'LANCIA_PIU_PROMO',
+          'JEEP_EXCELLENCE_PROMO', 'LIBERAMENTE_ALFA_PROMO', 'LEAP_VALUE_PROMO', 'SAFE_AND_FREE'
+        ])
+        && data.tipoVendita in ['NUOVO', 'USATO', 'KM0']
+        && data.marca is string && data.marca.size() > 0 && data.marca.size() <= 60
+        && data.modello is string && data.modello.size() > 0 && data.modello.size() <= 80
+        && data.allestimento is string && data.allestimento.size() > 0 && data.allestimento.size() <= 120
+        && data.alimentazione in ['Benzina', 'Diesel', 'Mild Hybrid', 'Full Hybrid', 'Plug-in Hybrid', 'Elettrica', 'GPL/Metano']
+        && data.cambio in ['Manuale', 'Automatico']
+        && data.targaOTelaio is string && data.targaOTelaio.size() <= 40
+        && data.kmAttuali is number && data.kmAttuali >= 0 && data.kmAttuali <= 500000
+        && data.prezzoVendita is number && data.prezzoVendita > 0 && data.prezzoVendita <= 1000000
+        && (data.durataMesi == 24 || data.durataMesi == 36 || data.durataMesi == 48 || data.durataMesi == 60)
+        && data.kmAnnui is number && data.kmAnnui >= 5000 && data.kmAnnui <= 100000
+        && data.vgfProposto is number && data.vgfProposto > 0 && data.vgfProposto <= 1000000
+        && data.noteVenditore is string && data.noteVenditore.size() <= 1000
+        && (!('riferimentoPratica' in data) || (data.riferimentoPratica is string && data.riferimentoPratica.size() <= 60))
+        && (!('prezzoListino' in data) || (data.prezzoListino is number && data.prezzoListino >= 0 && data.prezzoListino <= 1000000))
+        && (!('anticipo' in data) || (data.anticipo is number && data.anticipo >= 0 && data.anticipo <= 1000000))
+        && (!('rataMensile' in data) || (data.rataMensile is number && data.rataMensile >= 0 && data.rataMensile <= 50000))
+        && (!('codiceCampagna' in data) || (data.codiceCampagna is string && data.codiceCampagna.size() <= 60))
+        && (!('vgfPercentualeListino' in data) || (data.vgfPercentualeListino is number && data.vgfPercentualeListino >= 0 && data.vgfPercentualeListino <= 100))
+        && (!('valoreRiferimentoEurotax' in data) || (data.valoreRiferimentoEurotax is number && data.valoreRiferimentoEurotax >= 0 && data.valoreRiferimentoEurotax <= 1000000));
+    }
+
+    function isValidVgfRequest(data) {
+      return isValidId(data.id)
+        && isValidId(data.venditoreUid)
+        && isValidVgfCore(data)
+        && isValidVgfApprovalFields(data)
+        && isValidVgfFreezeFields(data)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVgfCreate(requestId, d) {
+      return isValidId(requestId)
+        && d.id == requestId
+        && d.venditoreUid == request.auth.uid
+        && d.stato == 'IN_ATTESA'
+        && d.isUfficiale == false
+        && d.vgfFinaleCertificato == 0
+        && d.dataCertificazioneFinale == null
+        && d.createdAt == request.time
+        && d.updatedAt == request.time
+        && isNotFrozen(d)
+        && isValidVgfCore(d)
+        && isValidPendingSignature(d.approvazioneNuovo)
+        && isValidPendingSignature(d.approvazioneUsato);
+    }
+
+    function canUpdateVgfRequest(requestId, d, e) {
+      return isValidId(requestId)
+        && isValidVgfRequest(d)
+        && d.id == e.id
+        && d.protocollo == e.protocollo
+        && d.venditoreUid == e.venditoreUid
+        && d.venditoreNome == e.venditoreNome
+        && d.createdAt == e.createdAt
+        && d.updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isTitolare()
+            && d.diff(e).affectedKeys().hasOnly([
+              'congelato', 'motivoBlocco', 'congelatoDaUid', 'congelatoDaNome', 'congelatoIl', 'updatedAt'
+            ])
+            && (
+              (
+                d.congelato == true
+                && d.congelatoDaUid == request.auth.uid
+                && d.congelatoIl == request.time
+              )
+              || (
+                d.congelato == false
+                && d.congelatoDaUid == ''
+                && d.congelatoDaNome == ''
+                && d.congelatoIl == null
+              )
+            )
+          )
+          || (
+            isNotFrozen(e)
+            && !(e.stato in ['CERTIFICATO', 'RESPINTO'])
+            && (
+              (
+                isRespNuovo()
+                && request.auth.uid in e.reviewerUids
+                && d.diff(e).affectedKeys().hasOnly([
+                  'approvazioneNuovo', 'approvazioneUsato', 'stato', 'isUfficiale',
+                  'vgfFinaleCertificato', 'dataCertificazioneFinale', 'updatedAt'
+                ])
+                && d.approvazioneNuovo.responsabileUid == request.auth.uid
+                && (
+                  d.approvazioneUsato == e.approvazioneUsato
+                  || (
+                    d.approvazioneNuovo.stato == 'RETTIFICATO'
+                    && d.approvazioneUsato.stato == 'IN_ATTESA'
+                  )
+                )
+              )
+              || (
+                isRespUsato()
+                && request.auth.uid in e.reviewerUids
+                && d.diff(e).affectedKeys().hasOnly([
+                  'approvazioneNuovo', 'approvazioneUsato', 'stato', 'isUfficiale',
+                  'vgfFinaleCertificato', 'dataCertificazioneFinale', 'updatedAt'
+                ])
+                && d.approvazioneUsato.responsabileUid == request.auth.uid
+                && (
+                  d.approvazioneNuovo == e.approvazioneNuovo
+                  || (
+                    d.approvazioneUsato.stato == 'RETTIFICATO'
+                    && d.approvazioneNuovo.stato == 'IN_ATTESA'
+                  )
+                )
+              )
+              || (
+                (
+                  (isRespNuovo() || isRespUsato())
+                  || (!isTitolare() && !isBackOffice() && e.venditoreUid == request.auth.uid && e.stato in ['IN_ATTESA', 'RETTIFICA_RICHIESTA'])
+                )
+                && d.diff(e).affectedKeys().hasOnly([
+                  'clienteNome', 'clienteNomeProp', 'clienteCognome', 'tipoVgf',
+                  'riferimentoPratica', 'tipoVendita', 'marca', 'modello',
+                  'allestimento', 'alimentazione', 'cambio', 'targaOTelaio', 'kmAttuali',
+                  'prezzoListino', 'prezzoVendita', 'durataMesi', 'kmAnnui', 'anticipo',
+                  'rataMensile', 'codiceCampagna', 'vgfProposto', 'vgfPercentualeListino',
+                  'valoreRiferimentoEurotax', 'noteVenditore', 'reviewerUids', 'stato',
+                  'isUfficiale', 'approvazioneNuovo', 'approvazioneUsato', 'vgfFinaleCertificato',
+                  'dataCertificazioneFinale', 'updatedAt'
+                ])
+                && d.stato == 'IN_ATTESA'
+                && d.isUfficiale == false
+                && isValidPendingSignature(d.approvazioneNuovo)
+                && isValidPendingSignature(d.approvazioneUsato)
+                && d.vgfFinaleCertificato == 0
+                && d.dataCertificazioneFinale == null
+              )
+            )
+          )
+        );
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'requestId', 'actorUid', 'actorNome', 'actorRole', 'azione', 'vgfValore', 'dettagli', 'visibleToUids', 'createdAt'])
+        && data.keys().hasOnly(['id', 'requestId', 'actorUid', 'actorNome', 'actorRole', 'azione', 'vgfValore', 'dettagli', 'visibleToUids', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.requestId)
+        && isValidId(data.actorUid)
+        && data.actorNome is string && data.actorNome.size() >= 1 && data.actorNome.size() <= 120
+        && isValidRole(data.actorRole)
+        && data.azione in [
+          'RICHIESTA_CREATA', 'RICHIESTA_AGGIORNATA', 'FIRMA_RESP_NUOVO',
+          'FIRMA_RESP_USATO', 'RETTIFICA_PROPOSTA', 'CERTIFICATO_EMESSO',
+          'PRATICA_RESPINTA', 'CERTIFICATO_CONGELATO', 'CERTIFICATO_SCONGELATO'
+        ]
+        && data.vgfValore is number && data.vgfValore >= 0 && data.vgfValore <= 1000000
+        && data.dettagli is string && data.dettagli.size() <= 600
+        && data.visibleToUids is list && data.visibleToUids.size() >= 1 && data.visibleToUids.size() <= 30
+        && data.visibleToUids[0] is string && data.visibleToUids[0].size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidApproverWhatsAppContact(data, side) {
+      return data.keys().hasAll(['side', 'responsabileUid', 'responsabileNome', 'telefono', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['side', 'responsabileUid', 'responsabileNome', 'telefono', 'updatedByUid', 'updatedAt'])
+        && data.side in ['nuovo', 'usato']
+        && data.side == side
+        && data.responsabileUid is string && data.responsabileUid.size() <= 128
+        && data.responsabileNome is string && data.responsabileNome.size() <= 120
+        && data.telefono is string && data.telefono.size() <= 32
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
     // =========================================================================
-    // Collection: /users/{userId} (PII Isolated)
+    // Collection: /role_invites/{inviteId} (Admin-managed user pre-registration)
+    // =========================================================================
+    match /role_invites/{inviteId} {
+      allow get: if isEmailVerified() && isValidId(inviteId) && (
+        isAdmin() || (request.auth.token.email is string && (resource == null || resource.data.email == request.auth.token.email))
+      );
+      allow list: if isEmailVerified() && (
+        isBootstrappedAdmin() || (request.auth.token.email is string && resource.data.email == request.auth.token.email)
+      );
+
+      allow create: if isEmailVerified()
+        && isValidId(inviteId)
+        && isValidRoleInvite(incoming())
+        && incoming().id == inviteId
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isEmailVerified()
+        && isValidId(inviteId)
+        && isValidRoleInvite(incoming())
+        && incoming().id == existing().id
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'role', 'sede', 'allowedApps', 'canManageExcel', 'telefono', 'updatedAt'
+        ]);
+
+      allow delete: if isEmailVerified() && isValidId(inviteId) && isAdmin();
+    }
+
+    // =========================================================================
+    // Collection: /users/{userId} (PII Isolated, RBAC Source of Truth)
     // =========================================================================
     match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isBootstrappedAdmin());
+      allow get: if isEmailVerified() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isEmailVerified() && (resource.data.uid == request.auth.uid || isBootstrappedAdmin());
 
       allow create: if isEmailVerified()
         && isValidId(userId)
         && isValidUserProfile(incoming())
-        && incoming().uid == userId
+        && isOwner(userId)
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
-          (isOwner(userId) && incoming().email == request.auth.token.email && incoming().role == 'seller') ||
-          (isOwner(userId) && incoming().email == request.auth.token.email && incoming().role == 'manager' && isAdmin()) ||
-          isAdmin()
+          (
+            isBootstrappedAdmin()
+            && incoming().role == 'admin'
+            && incoming().active == true
+            && incoming().canManageExcel == true
+          )
+          || (
+            incoming().active == true
+            && hasMatchingRoleInvite(incoming().inviteId, incoming().role, incoming().allowedApps, incoming().canManageExcel)
+          )
+          || (
+            incoming().role == 'venditore'
+            && incoming().active == false
+            && incoming().canManageExcel == false
+            && incoming().allowedApps.size() == 0
+          )
         );
 
       allow update: if isEmailVerified()
@@ -181,8 +657,72 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'updatedAt'])) ||
-          (isOwner(userId) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+          (
+            isBootstrappedAdmin()
+            && isOwner(userId)
+          )
+          || (
+            isAdmin()
+            && (isBootstrappedAdmin() || existing().email != 'massi.canaccini@gmail.com')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'role', 'sede', 'allowedApps', 'canManageExcel', 'active', 'telefono', 'inviteId', 'updatedAt'
+            ])
+          )
+          || (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().allowedApps == existing().allowedApps
+            && incoming().canManageExcel == existing().canManageExcel
+            && incoming().active == existing().active
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'sede', 'telefono', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isEmailVerified()
+        && isValidId(userId)
+        && isAdmin()
+        && existing().email != 'massi.canaccini@gmail.com';
+    }
+
+    // =========================================================================
+    // Collection: /staff_directory/{userId} (Non-PII operational roster)
+    // =========================================================================
+    match /staff_directory/{userId} {
+      allow get: if isEmailVerified() && isValidId(userId);
+      allow list: if isEmailVerified() && (resource.data.active == true || resource.data.uid == request.auth.uid || isBootstrappedAdmin());
+
+      allow create: if isEmailVerified()
+        && isValidId(userId)
+        && isValidStaffEntry(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(userId)
+            && (
+              (isBootstrappedAdmin() && incoming().role == 'admin' && incoming().active == true)
+              || (incoming().active == true && hasMatchingStaffInvite(incoming().inviteId, incoming().role))
+              || (incoming().role == 'venditore' && incoming().active == false)
+            )
+          )
+        );
+
+      allow update: if isEmailVerified()
+        && isValidId(userId)
+        && isValidStaffEntry(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'sede', 'active', 'inviteId', 'updatedAt']))
+          || (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().active == existing().active
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'sede', 'updatedAt'])
+          )
         );
 
       allow delete: if isEmailVerified() && isValidId(userId) && isAdmin();
@@ -192,7 +732,7 @@ service cloud.firestore {
     // Collection: /admins/{adminUid} (Trusted RBAC)
     // =========================================================================
     match /admins/{adminUid} {
-      allow get: if isSignedIn() && isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow get: if isEmailVerified() && isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
       allow list: if isBootstrappedAdmin() && resource.data.uid is string;
 
       allow create: if isEmailVerified()
@@ -207,11 +747,11 @@ service cloud.firestore {
     }
 
     // =========================================================================
-    // Collection: /brands/{brandId} (Public Read Catalog, Admin-Only Write)
+    // Collection: /brands/{brandId} (Assistente Vendite Catalog)
     // =========================================================================
     match /brands/{brandId} {
-      allow get: if isValidId(brandId);
-      allow list: if resource.data.dealershipId == 'gruppo-palmucci';
+      allow get: if isEmailVerified() && isValidId(brandId);
+      allow list: if isEmailVerified() && resource.data.dealershipId == 'gruppo-palmucci';
 
       allow create: if isEmailVerified()
         && isValidId(brandId)
@@ -219,7 +759,7 @@ service cloud.firestore {
         && incoming().id == brandId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && isAdmin();
+        && canManageExcelCatalog();
 
       allow update: if isEmailVerified()
         && isValidId(brandId)
@@ -229,24 +769,23 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+          canManageExcelCatalog()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'accentColor', 'periodLabel', 'sortOrder', 'active',
             'rowCounts', 'updatedBy', 'updatedByEmail', 'updatedAt'
-          ]))
+          ])
         );
 
-      allow delete: if isEmailVerified() && isValidId(brandId) && isAdmin();
+      allow delete: if isEmailVerified() && isValidId(brandId) && canManageExcelCatalog();
 
-      // =======================================================================
-      // Subcollection: /brands/{brandId}/tables/{formulaId}
-      // Public Read Financing Matrices (No PII), Admin-Only Write
-      // =======================================================================
       match /tables/{formulaId} {
-        allow get: if isValidId(brandId)
+        allow get: if isEmailVerified()
+          && isValidId(brandId)
           && formulaId in ['L', 'V', 'D', 'E']
           && exists(/databases/$(database)/documents/brands/$(brandId));
 
-        allow list: if resource.data.dealershipId == 'gruppo-palmucci'
+        allow list: if isEmailVerified()
+          && resource.data.dealershipId == 'gruppo-palmucci'
           && resource.data.brandId == brandId;
 
         allow create: if isEmailVerified()
@@ -257,7 +796,7 @@ service cloud.firestore {
           && incoming().formula == formulaId
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && isAdmin()
+          && canManageExcelCatalog()
           && exists(/databases/$(database)/documents/brands/$(brandId));
 
         allow update: if isEmailVerified()
@@ -271,24 +810,25 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && exists(/databases/$(database)/documents/brands/$(brandId))
           && (
-            (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            canManageExcelCatalog()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
               'periodLabel', 'headers', 'rows', 'rowCount',
               'sourceFileName', 'updatedBy', 'updatedAt'
-            ]))
+            ])
           );
 
         allow delete: if isEmailVerified()
           && isValidId(brandId)
           && formulaId in ['L', 'V', 'D', 'E']
-          && isAdmin();
+          && canManageExcelCatalog();
       }
     }
 
     // =========================================================================
-    // Collection: /settings/{settingId} (Public Read Links, Admin-Only Write)
+    // Collection: /settings/{settingId}
     // =========================================================================
     match /settings/{settingId} {
-      allow get: if isValidId(settingId) && settingId == 'dealership';
+      allow get: if isEmailVerified() && isValidId(settingId) && settingId == 'dealership';
       allow list: if false;
 
       allow create: if isEmailVerified()
@@ -304,13 +844,107 @@ service cloud.firestore {
         && isValidDealershipSettings(incoming())
         && incoming().updatedAt == request.time
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+          isAdmin()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
             'dealershipName', 'stellantisUrl', 'deutscheBankUrl',
             'insideaUrl', 'avveraUrl', 'insuranceDriveUrl', 'updatedBy', 'updatedAt'
-          ]))
+          ])
         );
 
       allow delete: if false;
+    }
+
+    // =========================================================================
+    // Collection: /whatsapp_confermatori/{side}
+    // =========================================================================
+    match /whatsapp_confermatori/{side} {
+      allow get: if isEmailVerified()
+        && side in ['nuovo', 'usato']
+        && (isAdmin() || isStaffActive());
+      allow list: if false;
+
+      allow create, update: if isEmailVerified()
+        && side in ['nuovo', 'usato']
+        && isValidApproverWhatsAppContact(incoming(), side)
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (side == 'nuovo' && isRespNuovo())
+          || (side == 'usato' && isRespUsato())
+        );
+
+      allow delete: if isEmailVerified() && isAdmin() && side in ['nuovo', 'usato'];
+    }
+
+    // =========================================================================
+    // Collection: /vgf_requests/{requestId}
+    // =========================================================================
+    match /vgf_requests/{requestId} {
+      allow get: if isEmailVerified()
+        && isValidId(requestId)
+        && (
+          isAdmin()
+          || isTitolare()
+          || isBackOffice()
+          || existing().venditoreUid == request.auth.uid
+          || request.auth.uid in existing().reviewerUids
+        );
+
+      allow list: if isEmailVerified()
+        && (
+          isBootstrappedAdmin()
+          || resource.data.venditoreUid == request.auth.uid
+          || request.auth.uid in resource.data.reviewerUids
+        );
+
+      allow create: if isEmailVerified()
+        && isValidVgfCreate(requestId, request.resource.data)
+        && canCreateVgfRole();
+
+      allow update: if isEmailVerified()
+        && canUpdateVgfRequest(requestId, request.resource.data, resource.data);
+
+      allow delete: if isEmailVerified() && isValidId(requestId) && isAdmin();
+
+      match /audit_log/{logId} {
+        allow get: if isEmailVerified()
+          && isValidId(requestId)
+          && isValidId(logId)
+          && exists(/databases/$(database)/documents/vgf_requests/$(requestId))
+          && (
+            isAdmin()
+            || isTitolare()
+            || isBackOffice()
+            || get(/databases/$(database)/documents/vgf_requests/$(requestId)).data.venditoreUid == request.auth.uid
+            || request.auth.uid in get(/databases/$(database)/documents/vgf_requests/$(requestId)).data.reviewerUids
+          );
+
+        allow list: if isEmailVerified()
+          && (isBootstrappedAdmin() || request.auth.uid in resource.data.visibleToUids);
+
+        allow create: if isEmailVerified()
+          && isValidId(requestId)
+          && isValidId(logId)
+          && isValidAuditLog(incoming())
+          && incoming().id == logId
+          && incoming().requestId == requestId
+          && incoming().actorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && (
+            canCreateVgfRole()
+            || (isTitolare() && incoming().azione in ['CERTIFICATO_CONGELATO', 'CERTIFICATO_SCONGELATO'])
+          )
+          && exists(/databases/$(database)/documents/vgf_requests/$(requestId))
+          && (
+            isAdmin()
+            || isTitolare()
+            || get(/databases/$(database)/documents/vgf_requests/$(requestId)).data.venditoreUid == request.auth.uid
+            || request.auth.uid in get(/databases/$(database)/documents/vgf_requests/$(requestId)).data.reviewerUids
+          );
+
+        allow update, delete: if false;
+      }
     }
   }
 }

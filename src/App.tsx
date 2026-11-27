@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, sendEmailVerification, signOut, type User } from 'firebase/auth';
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
   AlertTriangle,
   ArrowLeftRight,
   ArrowUpRight,
   FileSpreadsheet,
   Lock,
+  LogOut,
   Menu,
   Plus,
   RefreshCw,
@@ -27,10 +28,14 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { FinancingWorkspace } from './components/FinancingWorkspace';
 import { InsuranceLegend } from './components/InsuranceLegend';
 import { PortalFooter } from './components/PortalFooter';
+import { SuiteHub } from './components/SuiteHub';
 import { UsedFinancingWorkspace } from './components/UsedFinancingWorkspace';
+import { UserManagementPanel } from './components/UserManagementPanel';
+import { VgfWorkspace } from './components/vgf/VgfWorkspace';
 import {
   DEALERSHIP_ID,
   DEFAULT_SETTINGS,
+  SUITE_ROLE_META,
   USED_BRAND_IDS,
   USED_PARTNER_URLS,
   USED_TIER_META,
@@ -39,38 +44,51 @@ import {
 } from './constants/packages';
 import { auth } from './firebase';
 import {
-  checkIsAdmin,
   seedFiatNovember2026,
-  subscribeBrands,
+  subscribeAllUsers,
   subscribeBrandTables,
+  subscribeBrands,
   subscribeDealershipSettings,
-  syncUserProfile,
+  subscribeOwnUserProfile,
+  subscribeRoleInvites,
+  syncSuiteUserProfile,
   upsertBrand,
 } from './services/firestoreService';
 import { getBuiltinFiatBundle, getBuiltinUsedBundle } from './services/localStore';
-import { classifyUsedVehicleAge } from './utils/usedVehicleAge';
 import type {
   BrandDoc,
   DealershipSettingsDoc,
   DepartmentMode,
   FinancingTableDoc,
   FormulaCode,
+  RoleInviteDoc,
+  SuiteModuleView,
   UsedAgeTier,
+  UserProfileDoc,
 } from './types';
+import { classifyUsedVehicleAge } from './utils/usedVehicleAge';
 
-type ActiveView = 'workspace' | 'packages' | 'quotatori' | 'admin';
+type AssistenteSubView = 'workspace' | 'packages' | 'quotatori' | 'admin';
 
-function PortalShell() {
-  // Top-level department switcher: null -> shows startup gateway (Nuovi e Km Zero vs Veicoli d'Occasione)
-  const [department, setDepartment] = useState<DepartmentMode | null>(null);
-
-  // F&I Manager Authentication state (required ONLY to enter Aggiorna Excel)
+function SuiteMadreShell() {
+  // 1. Suite Madre Authentication & Profile State (Single Sign-On)
   const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [emailVerified, setEmailVerified] = useState(false);
-  const [isManager, setIsManager] = useState(false);
-  const [verifySent, setVerifySent] = useState(false);
+  const [userProfile, setUserProfile] = useState<UserProfileDoc | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
 
-  // Public real-time Cloud Firestore data (zero login required to read)
+  // Suite Madre top-level module router
+  const [activeModule, setActiveModule] = useState<SuiteModuleView>('hub');
+
+  // Admin-only centralized users & invites state
+  const [managedUsers, setManagedUsers] = useState<UserProfileDoc[]>([]);
+  const [roleInvites, setRoleInvites] = useState<RoleInviteDoc[]>([]);
+
+  // Assistente Vendite state
+  const [department, setDepartment] = useState<DepartmentMode | null>(null);
+  const [assistenteView, setAssistenteView] = useState<AssistenteSubView>('workspace');
   const [cloudBrands, setCloudBrands] = useState<BrandDoc[]>([]);
   const [cloudLoaded, setCloudLoaded] = useState(false);
   const [cloudTables, setCloudTables] = useState<Partial<Record<FormulaCode, FinancingTableDoc>>>(
@@ -85,17 +103,15 @@ function PortalShell() {
   const [settings, setSettings] = useState<DealershipSettingsDoc>(DEFAULT_SETTINGS);
   const [loadingCloudTables, setLoadingCloudTables] = useState(false);
   const [loadingUsedTables, setLoadingUsedTables] = useState(false);
-
-  // Navigation & UI state
   const [selectedBrandId, setSelectedBrandId] = useState<string>('fiat');
   const [selectedUsedTier, setSelectedUsedTier] = useState<UsedAgeTier>('EVOLUTION');
   const [usedPlate, setUsedPlate] = useState<string>('');
   const [usedRegDate, setUsedRegDate] = useState<string>('');
   const usedClassification = useMemo(() => classifyUsedVehicleAge(usedRegDate), [usedRegDate]);
-  const [activeView, setActiveView] = useState<ActiveView>('workspace');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [seedingFiat, setSeedingFiat] = useState(false);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
+
   const autoSeedAttemptedRef = useRef(false);
   const fawAutoEnsureRef = useRef(false);
 
@@ -116,34 +132,122 @@ function PortalShell() {
     []
   );
 
-  // 1. Firebase Auth listener (unlocks Area F&I Manager for Excel uploads)
+  // Derived permissions
+  const isSuiteAdmin = Boolean(userProfile?.active && userProfile.role === 'admin');
+  const canManageExcel = Boolean(
+    userProfile?.active && (userProfile.role === 'admin' || userProfile.canManageExcel)
+  );
+  const canUseNuovo = Boolean(
+    userProfile?.active &&
+      (userProfile.role === 'admin' || userProfile.allowedApps.includes('assistente_nuovo'))
+  );
+  const canUseUsato = Boolean(
+    userProfile?.active &&
+      (userProfile.role === 'admin' || userProfile.allowedApps.includes('assistente_usato'))
+  );
+  const canUseAssistente = canUseNuovo || canUseUsato;
+  const canUseVgf = Boolean(
+    userProfile?.active &&
+      (userProfile.role === 'admin' || userProfile.allowedApps.includes('certificazione_vgf'))
+  );
+
+  // 1. Firebase Auth listener + Suite Profile Sync
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+    let unsubOwnProfile: (() => void) | null = null;
+
+    const unsubAuth = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (unsubOwnProfile) {
+        unsubOwnProfile();
+        unsubOwnProfile = null;
+      }
+
       setUser(firebaseUser);
       setEmailVerified(Boolean(firebaseUser?.emailVerified));
+      setProfileError(null);
+
       if (!firebaseUser) {
-        setIsManager(false);
+        setUserProfile(null);
+        setProfileLoading(false);
+        setActiveModule('hub');
+        setDepartment(null);
+        setAuthReady(true);
         return;
       }
 
+      if (!firebaseUser.emailVerified) {
+        setUserProfile(null);
+        setProfileLoading(false);
+        setAuthReady(true);
+        return;
+      }
+
+      setProfileLoading(true);
+      setAuthReady(true);
       try {
-        if (firebaseUser.emailVerified) {
-          await firebaseUser.getIdToken(true);
-        }
-        const adminFlag = await checkIsAdmin(firebaseUser);
-        setIsManager(adminFlag);
-        if (firebaseUser.emailVerified) {
-          await syncUserProfile(firebaseUser, adminFlag);
-        }
+        await firebaseUser.getIdToken(true);
+        const synced = await syncSuiteUserProfile(firebaseUser);
+        setUserProfile(synced);
+        unsubOwnProfile = subscribeOwnUserProfile(
+          firebaseUser.uid,
+          (liveProfile) => {
+            if (liveProfile) setUserProfile(liveProfile);
+          },
+          () => {}
+        );
       } catch (err) {
-        console.error(err);
+        setProfileError(
+          err instanceof Error ? err.message : 'Errore nel caricamento del profilo Suite.'
+        );
+      } finally {
+        setProfileLoading(false);
       }
     });
-    return () => unsub();
+
+    return () => {
+      unsubAuth();
+      if (unsubOwnProfile) unsubOwnProfile();
+    };
   }, []);
 
-  // 2. Public real-time Firestore subscription (immediately active for all salespeople)
+  const handleReloadUserVerification = async () => {
+    const activeUser = auth.currentUser;
+    if (!activeUser) return;
+    await activeUser.reload();
+    const refreshed = auth.currentUser;
+    if (refreshed?.emailVerified) {
+      await refreshed.getIdToken(true);
+      setEmailVerified(true);
+      setUser(refreshed);
+      setProfileLoading(true);
+      try {
+        const synced = await syncSuiteUserProfile(refreshed);
+        setUserProfile(synced);
+      } finally {
+        setProfileLoading(false);
+      }
+    }
+  };
+
+  // 2. Admin-only real-time subscriptions for User Management & Pending Count
   useEffect(() => {
+    if (!isSuiteAdmin) {
+      setManagedUsers([]);
+      setRoleInvites([]);
+      return;
+    }
+
+    const unsubUsers = subscribeAllUsers(setManagedUsers, () => {});
+    const unsubInvites = subscribeRoleInvites(setRoleInvites, () => {});
+    return () => {
+      unsubUsers();
+      unsubInvites();
+    };
+  }, [isSuiteAdmin]);
+
+  // 3. Real-time Firestore brands & settings subscription (active for authenticated verified Suite users)
+  useEffect(() => {
+    if (!userProfile?.active || !canUseAssistente) return;
+
     const unsubBrands = subscribeBrands(
       (items) => {
         setCloudBrands(items);
@@ -162,23 +266,27 @@ function PortalShell() {
       unsubBrands();
       unsubSettings();
     };
-  }, []);
+  }, [userProfile?.active, canUseAssistente]);
 
-  // 3. Auto-seed FIAT November 2026 to Firestore when F&I Manager signs in and DB is empty
+  // 4. Auto-seed FIAT November 2026 & FAW brand when Excel Manager logs in
   useEffect(() => {
-    if (isManager && cloudLoaded && cloudBrands.length === 0 && !autoSeedAttemptedRef.current) {
+    if (
+      canManageExcel &&
+      cloudLoaded &&
+      cloudBrands.length === 0 &&
+      !autoSeedAttemptedRef.current
+    ) {
       autoSeedAttemptedRef.current = true;
       setSeedingFiat(true);
       seedFiatNovember2026()
         .catch((err) => setRuntimeError(err instanceof Error ? err.message : String(err)))
         .finally(() => setSeedingFiat(false));
     }
-  }, [isManager, cloudLoaded, cloudBrands.length]);
+  }, [canManageExcel, cloudLoaded, cloudBrands.length]);
 
-  // 3b. Automatically ensure FAW brand document exists in Firestore when F&I Manager signs in
   useEffect(() => {
     if (
-      isManager &&
+      canManageExcel &&
       cloudLoaded &&
       !fawAutoEnsureRef.current &&
       !cloudBrands.some((b) => b.id === 'faw' || b.name.toUpperCase() === 'FAW')
@@ -191,13 +299,11 @@ function PortalShell() {
         periodLabel: 'Listino Attivo',
         sortOrder: Math.max(cloudBrands.length, 10),
         active: true,
-      }).catch(() => {
-        // Non-blocking: FAW still displays via builtin fallback until saved
-      });
+      }).catch(() => {});
     }
-  }, [isManager, cloudLoaded, cloudBrands]);
+  }, [canManageExcel, cloudLoaded, cloudBrands]);
 
-  // New / Km Zero brands (exclude internal usato-standard & usato-promo documents)
+  // Assistente Vendite brand lists
   const newBrands = useMemo<BrandDoc[]>(() => {
     const cloudNew = cloudBrands.filter((b) => !isUsedBrandId(b.id));
     const base = cloudNew.length > 0 ? [...cloudNew] : [builtinFiat.brand];
@@ -208,7 +314,6 @@ function PortalShell() {
     return base;
   }, [cloudBrands, builtinFiat, builtinFaw]);
 
-  // Used Cars brand docs (preferring Firestore docs when updated, falling back to built-in November 2026)
   const usedStandardBrand = useMemo<BrandDoc>(() => {
     return (
       cloudBrands.find((b) => b.id === USED_BRAND_IDS.STANDARD) ?? builtinUsed.standard.brand
@@ -219,29 +324,28 @@ function PortalShell() {
     return cloudBrands.find((b) => b.id === USED_BRAND_IDS.PROMO) ?? builtinUsed.promo.brand;
   }, [cloudBrands, builtinUsed]);
 
-  // Full list for AdminPanel (all New brands + both Used Cars lists)
   const adminBrands = useMemo<BrandDoc[]>(() => {
     return [...newBrands, usedStandardBrand, usedPromoBrand];
   }, [newBrands, usedStandardBrand, usedPromoBrand]);
 
   useEffect(() => {
     if (
-      activeView !== 'admin' &&
+      assistenteView !== 'admin' &&
       newBrands.length > 0 &&
       !newBrands.some((b) => b.id === selectedBrandId)
     ) {
       setSelectedBrandId(newBrands[0].id);
     }
-  }, [newBrands, selectedBrandId, activeView]);
+  }, [newBrands, selectedBrandId, assistenteView]);
 
   const selectedExistsInCloud = useMemo(
     () => cloudBrands.some((b) => b.id === selectedBrandId),
     [cloudBrands, selectedBrandId]
   );
 
-  // 4. Public real-time tables subscription for the active New brand (or selected admin brand)
+  // Tables subscription for active New brand
   useEffect(() => {
-    if (!selectedBrandId || !selectedExistsInCloud) {
+    if (!userProfile?.active || !selectedBrandId || !selectedExistsInCloud) {
       setCloudTables({});
       setLoadingCloudTables(false);
       return;
@@ -260,9 +364,8 @@ function PortalShell() {
     );
 
     return () => unsub();
-  }, [selectedBrandId, selectedExistsInCloud]);
+  }, [userProfile?.active, selectedBrandId, selectedExistsInCloud]);
 
-  // 5. Real-time tables subscription for Used Cars (Standard + Promo)
   const usedStandardInCloud = useMemo(
     () => cloudBrands.some((b) => b.id === USED_BRAND_IDS.STANDARD),
     [cloudBrands]
@@ -273,7 +376,7 @@ function PortalShell() {
   );
 
   useEffect(() => {
-    if (department !== 'used') return;
+    if (!userProfile?.active || department !== 'used') return;
     if (!usedStandardInCloud && !usedPromoInCloud) {
       setCloudUsedStandardTables({});
       setCloudUsedPromoTables({});
@@ -317,7 +420,7 @@ function PortalShell() {
     return () => {
       unsubs.forEach((fn) => fn());
     };
-  }, [department, usedStandardInCloud, usedPromoInCloud]);
+  }, [userProfile?.active, department, usedStandardInCloud, usedPromoInCloud]);
 
   const brandTables = useMemo<Partial<Record<FormulaCode, FinancingTableDoc>>>(() => {
     if (selectedExistsInCloud) return cloudTables;
@@ -343,52 +446,109 @@ function PortalShell() {
     [cloudUsedPromoTables, builtinUsed]
   );
 
-  const handleResendVerification = async () => {
-    if (!user) return;
-    try {
-      await sendEmailVerification(user);
-      setVerifySent(true);
-    } catch {
-      // Ignore rate limit
-    }
-  };
+  const pendingUsersCount = useMemo(
+    () => managedUsers.filter((u) => !u.active).length,
+    [managedUsers]
+  );
 
-  const handleReloadUserVerification = async () => {
-    const activeUser = auth.currentUser;
-    if (!activeUser) return;
-    await activeUser.reload();
-    const refreshed = auth.currentUser;
-    if (refreshed?.emailVerified) {
-      await refreshed.getIdToken(true);
-      setEmailVerified(true);
-      setUser(refreshed);
-      const adminFlag = await checkIsAdmin(refreshed);
-      setIsManager(adminFlag);
-      await syncUserProfile(refreshed, adminFlag);
-    }
-  };
+  // ========================================================================
+  // Suite Madre Entry Gates (Mandatory Login -> Email Verified -> Active)
+  // ========================================================================
 
-  // Startup Department Selector Gateway
-  if (department === null && activeView !== 'admin') {
+  if (!authReady || profileLoading) {
     return (
-      <DepartmentSelector
-        onSelectDepartment={(mode) => {
-          setDepartment(mode);
-          setActiveView('workspace');
-        }}
-        onOpenAdmin={() => {
-          setDepartment('new');
-          setActiveView('admin');
-        }}
-        isManagerAuthenticated={isManager}
+      <div className="min-h-screen bg-[#F3F5F9] flex flex-col items-center justify-center p-6">
+        <div className="bg-white border border-slate-200 rounded-2xl p-8 shadow-sm text-center max-w-sm w-full space-y-4">
+          <div className="flex justify-center">
+            <PalmucciLogo variant="compact" />
+          </div>
+          <RefreshCw className="w-6 h-6 animate-spin text-[#B00014] mx-auto" />
+          <p className="text-xs font-semibold text-slate-600">
+            Accesso alla Suite Operativa Gruppo Palmucci...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthScreen />;
+  }
+
+  if (!emailVerified) {
+    return (
+      <AuthScreen
+        currentUser={user}
+        needsVerification
+        onReloadVerification={handleReloadUserVerification}
       />
     );
   }
 
-  const effectiveDepartment: DepartmentMode = department ?? 'new';
+  if (profileError) {
+    return (
+      <div className="min-h-screen bg-[#F3F5F9] flex flex-col">
+        <div className="flex-1 flex items-center justify-center p-6">
+          <div className="bg-white border border-red-200 rounded-2xl p-7 max-w-md w-full space-y-4">
+            <div className="flex items-start gap-2.5 text-red-900">
+              <AlertTriangle className="w-5 h-5 text-[#B00014] shrink-0 mt-0.5" />
+              <div>
+                <h2 className="font-display font-bold text-base text-[#0B1F42]">
+                  Errore di sincronizzazione profilo
+                </h2>
+                <p className="text-xs text-slate-600 mt-1 break-words">{profileError}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="px-4 py-2 bg-[#0B1F42] text-white text-xs font-semibold rounded-lg cursor-pointer"
+              >
+                Riprova
+              </button>
+              <button
+                type="button"
+                onClick={() => signOut(auth)}
+                className="px-4 py-2 bg-white border border-slate-300 text-slate-700 text-xs font-semibold rounded-lg cursor-pointer"
+              >
+                Esci
+              </button>
+            </div>
+          </div>
+        </div>
+        <PortalFooter />
+      </div>
+    );
+  }
+
+  if (!userProfile || !userProfile.active) {
+    return <AuthScreen currentUser={user} isPendingApproval />;
+  }
+
+  // ========================================================================
+  // Authenticated & Active Suite Madre Shell
+  // ========================================================================
+
+  const openModule = (nextModule: SuiteModuleView) => {
+    setActiveModule(nextModule);
+    setMobileSidebarOpen(false);
+    if (nextModule === 'assistente') {
+      setAssistenteView('workspace');
+      if (canUseNuovo && !canUseUsato) {
+        setDepartment('new');
+      } else if (!canUseNuovo && canUseUsato) {
+        setDepartment('used');
+      } else {
+        setDepartment(null);
+      }
+    }
+  };
+
+  const effectiveDepartment: DepartmentMode =
+    department ?? (canUseNuovo ? 'new' : 'used');
   const activeBrand = newBrands.find((b) => b.id === selectedBrandId) ?? newBrands[0] ?? null;
 
-  // Quotatori Rapidi — Financial Partners with Official Corporate Logos
   const basePartners: Array<{ key: FinanziariaKey; label: string; url: string }> = [
     { key: 'stellantis', label: 'Stellantis Financial Services', url: settings.stellantisUrl },
     { key: 'deutsche-bank', label: 'Deutsche Bank (db easy)', url: settings.deutscheBankUrl },
@@ -415,16 +575,17 @@ function PortalShell() {
   ).filter((item) => Boolean(item.url));
 
   const handleSwitchDepartment = (nextMode: DepartmentMode) => {
+    if (nextMode === 'new' && !canUseNuovo) return;
+    if (nextMode === 'used' && !canUseUsato) return;
     setDepartment(nextMode);
-    if (activeView === 'admin') {
-      setActiveView('workspace');
+    if (assistenteView === 'admin') {
+      setAssistenteView('workspace');
     }
     setMobileSidebarOpen(false);
   };
 
-  const renderSidebarContent = () => (
+  const renderAssistenteSidebar = () => (
     <div className="flex flex-col h-full">
-      {/* Prominent Official Dott. M. Palmucci S.p.A. Corporate Emblem Plate */}
       <div className="bg-[#0B1F42] px-4 py-5 border-b border-slate-800">
         <PalmucciLogo variant="dark" />
         <div className="mt-3 pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-300">
@@ -437,7 +598,6 @@ function PortalShell() {
         </div>
       </div>
 
-      {/* Department-specific Sidebar List */}
       {effectiveDepartment === 'used' ? (
         <div className="p-4 flex-1 overflow-y-auto flex flex-col justify-between gap-6">
           <div>
@@ -494,7 +654,7 @@ function PortalShell() {
                       const isSelected =
                         isUsedIdentified &&
                         activeLockedTier === tier &&
-                        activeView === 'workspace';
+                        assistenteView === 'workspace';
                       return (
                         <button
                           key={tier}
@@ -503,7 +663,7 @@ function PortalShell() {
                           onClick={() => {
                             if (isLockedOut) return;
                             setSelectedUsedTier(tier);
-                            setActiveView('workspace');
+                            setAssistenteView('workspace');
                             setMobileSidebarOpen(false);
                           }}
                           title={
@@ -531,11 +691,11 @@ function PortalShell() {
                               >
                                 {meta.label}
                               </span>
-                              {isLockedOut ? (
-                                <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                              ) : (
-                                <Lock className="w-3.5 h-3.5 text-[#B00014] shrink-0" />
-                              )}
+                              <Lock
+                                className={`w-3.5 h-3.5 shrink-0 ${
+                                  isLockedOut ? 'text-slate-400' : 'text-[#B00014]'
+                                }`}
+                              />
                             </div>
                             <div
                               className={`text-[11px] font-medium truncate mt-0.5 ${
@@ -562,16 +722,18 @@ function PortalShell() {
             })()}
           </div>
 
-          <div className="pt-4 border-t border-slate-200">
-            <button
-              type="button"
-              onClick={() => handleSwitchDepartment('new')}
-              className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-[#0B1F42] transition-colors cursor-pointer"
-            >
-              <span>Passa a Nuovi e Km Zero</span>
-              <ArrowLeftRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-            </button>
-          </div>
+          {canUseNuovo && (
+            <div className="pt-4 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => handleSwitchDepartment('new')}
+                className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-[#0B1F42] transition-colors cursor-pointer"
+              >
+                <span>Passa a Nuovi e Km Zero</span>
+                <ArrowLeftRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <div className="p-4 flex-1 overflow-y-auto flex flex-col justify-between gap-6">
@@ -580,30 +742,31 @@ function PortalShell() {
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 Marchi Concessionaria
               </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveView('admin');
-                  setMobileSidebarOpen(false);
-                }}
-                title="Area Riservata · Gestisci marchi ed Excel"
-                className="p-1 text-slate-400 hover:text-[#0B1F42] rounded cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
+              {canManageExcel && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAssistenteView('admin');
+                    setMobileSidebarOpen(false);
+                  }}
+                  title="Gestisci marchi ed Excel"
+                  className="p-1 text-slate-400 hover:text-[#0B1F42] rounded cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
 
             <div className="space-y-2">
               {newBrands.map((b) => {
-                const isSelected = b.id === selectedBrandId && activeView === 'workspace';
-
+                const isSelected = b.id === selectedBrandId && assistenteView === 'workspace';
                 return (
                   <button
                     key={b.id}
                     type="button"
                     onClick={() => {
                       setSelectedBrandId(b.id);
-                      setActiveView('workspace');
+                      setAssistenteView('workspace');
                       setMobileSidebarOpen(false);
                     }}
                     className={`w-full text-left p-2.5 rounded-xl border transition-all duration-150 cursor-pointer flex items-center gap-3 ${
@@ -637,395 +800,472 @@ function PortalShell() {
             </div>
           </div>
 
-          <div className="pt-4 border-t border-slate-200">
-            <button
-              type="button"
-              onClick={() => handleSwitchDepartment('used')}
-              className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-[#0B1F42] transition-colors cursor-pointer"
-            >
-              <span>Passa a Veicoli d&apos;Occasione</span>
-              <ArrowLeftRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-            </button>
-          </div>
+          {canUseUsato && (
+            <div className="pt-4 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => handleSwitchDepartment('used')}
+                className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-[#0B1F42] transition-colors cursor-pointer"
+              >
+                <span>Passa a Veicoli d&apos;Occasione</span>
+                <ArrowLeftRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>
   );
 
+  const showAssistenteWorkspace =
+    activeModule === 'assistente' && (department !== null || assistenteView === 'admin');
+
   return (
     <div className="min-h-screen bg-[#F3F5F9] flex flex-col">
-      {/* Top Bar — Strict 3-Zone Executive Contract */}
+      {/* Unified Suite Madre Executive Header (3-Zone Contract) */}
       <header className="no-print sticky top-0 z-30 bg-white border-b border-slate-200/90 shadow-[0_1px_2px_rgba(11,31,66,0.04)]">
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-6">
-          {/* Zone 1: Brand Mark + Compact Department Switch */}
-          <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+        <div className="max-w-[1920px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          {/* Zone 1: Brand Logo + Mobile Sidebar Drawer Trigger */}
+          <div className="flex items-center gap-3 shrink-0">
+            {showAssistenteWorkspace && (
+              <button
+                type="button"
+                onClick={() => setMobileSidebarOpen((v) => !v)}
+                aria-label="Apri menu marchi"
+                className="lg:hidden p-2 -ml-2 text-slate-600 hover:text-[#0B1F42] rounded-lg cursor-pointer"
+              >
+                {mobileSidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setMobileSidebarOpen((v) => !v)}
-              aria-label="Apri menu"
-              className="lg:hidden p-2 -ml-2 text-slate-600 hover:text-[#0B1F42] rounded-lg cursor-pointer"
-            >
-              {mobileSidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setDepartment(null);
-                setActiveView('workspace');
-              }}
-              title="Torna alla scelta reparto"
+              onClick={() => openModule('hub')}
+              title="Torna alla Scrivania Suite Madre"
               className="cursor-pointer whitespace-nowrap shrink-0"
             >
               <PalmucciLogo variant="compact" />
             </button>
-
-            {/* Quick Department Switcher */}
-            <div className="hidden sm:flex items-center p-1 bg-slate-100 border border-slate-200/90 rounded-lg">
-              <button
-                type="button"
-                onClick={() => handleSwitchDepartment('new')}
-                className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                  effectiveDepartment === 'new'
-                    ? 'bg-white text-[#0B1F42] shadow-xs'
-                    : 'text-slate-600 hover:text-[#0B1F42]'
-                }`}
-              >
-                Nuovi e Km 0
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSwitchDepartment('used')}
-                className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                  effectiveDepartment === 'used'
-                    ? 'bg-white text-[#0B1F42] shadow-xs'
-                    : 'text-slate-600 hover:text-[#0B1F42]'
-                }`}
-              >
-                Occasione
-              </button>
-            </div>
           </div>
 
-          {/* Zone 2: Clean single-line text nav links */}
-          <nav className="hidden md:flex items-center gap-7 text-sm font-semibold text-slate-600">
+          {/* Zone 2: Clean Single-Line Suite Module Navigation */}
+          <nav className="hidden md:flex items-center gap-6 text-sm font-semibold text-slate-600">
             <button
               type="button"
-              onClick={() => setActiveView('workspace')}
+              onClick={() => openModule('hub')}
               className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 ${
-                activeView === 'workspace'
+                activeModule === 'hub'
                   ? 'text-[#0B1F42] border-[#B00014]'
                   : 'border-transparent hover:text-[#0B1F42]'
               }`}
             >
-              {effectiveDepartment === 'used' ? 'Listini Usato' : 'Listini Brand'}
+              Scrivania Suite
             </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('packages')}
-              className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 ${
-                activeView === 'packages'
-                  ? 'text-[#0B1F42] border-[#B00014]'
-                  : 'border-transparent hover:text-[#0B1F42]'
-              }`}
-            >
-              Pacchetti Assicurativi
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('quotatori')}
-              className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 ${
-                activeView === 'quotatori'
-                  ? 'text-[#0B1F42] border-[#B00014]'
-                  : 'border-transparent hover:text-[#0B1F42]'
-              }`}
-            >
-              Quotatori Rapidi
-            </button>
-          </nav>
-
-          {/* Zone 3: 1 Primary Action (Protected F&I Manager Excel Area) */}
-          <div className="shrink-0">
-            {activeView === 'admin' ? (
+            {canUseAssistente && (
               <button
                 type="button"
-                onClick={() => setActiveView('workspace')}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[#0B1F42] bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={() => openModule('assistente')}
+                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 ${
+                  activeModule === 'assistente'
+                    ? 'text-[#0B1F42] border-[#B00014]'
+                    : 'border-transparent hover:text-[#0B1F42]'
+                }`}
               >
-                Torna ai Listini
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setActiveView('admin')}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#0B1F42] hover:bg-[#132E5E] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                {isManager ? (
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                ) : (
-                  <Lock className="w-3.5 h-3.5 text-slate-300" />
-                )}
-                Aggiorna Excel
+                Assistente Vendite
               </button>
             )}
-          </div>
-        </div>
-      </header>
-
-      {/* Email verification banner (only when manager signs in via unverified email/password) */}
-      {user && !emailVerified && activeView === 'admin' && (
-        <div className="no-print bg-amber-50 border-b border-amber-200 px-6 py-2.5">
-          <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
-              <span>
-                Email <strong>{user.email}</strong> non ancora verificata. Conferma il link ricevuto
-                via email per sbloccare l’Area F&amp;I Manager.
-              </span>
-            </div>
-            <div className="flex items-center gap-3">
+            {canUseVgf && (
               <button
                 type="button"
-                onClick={handleResendVerification}
-                className="font-semibold underline cursor-pointer"
+                onClick={() => openModule('vgf')}
+                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 ${
+                  activeModule === 'vgf'
+                    ? 'text-[#0B1F42] border-[#B00014]'
+                    : 'border-transparent hover:text-[#0B1F42]'
+                }`}
               >
-                {verifySent ? 'Email inviata' : 'Invia di nuovo link'}
+                Certificazione VGF
               </button>
+            )}
+            {isSuiteAdmin && (
               <button
                 type="button"
-                onClick={handleReloadUserVerification}
-                className="px-2.5 py-1 bg-amber-900 text-white rounded font-semibold cursor-pointer"
+                onClick={() => openModule('users')}
+                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 inline-flex items-center gap-1.5 ${
+                  activeModule === 'users'
+                    ? 'text-[#0B1F42] border-[#B00014]'
+                    : 'border-transparent hover:text-[#0B1F42]'
+                }`}
               >
-                Ho verificato
+                <span>Utenze &amp; Ruoli</span>
+                {pendingUsersCount > 0 && (
+                  <span className="text-[11px] font-bold text-[#B00014] tabular-nums">
+                    ({pendingUsersCount})
+                  </span>
+                )}
               </button>
+            )}
+          </nav>
+
+          {/* Zone 3: Operator Identity + Logout */}
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="hidden sm:block text-right leading-tight">
+              <div className="text-xs font-bold text-[#0B1F42] truncate max-w-[180px]">
+                {userProfile.displayName}
+              </div>
+              <div className="text-[11px] text-slate-500">
+                {SUITE_ROLE_META[userProfile.role]?.shortLabel || userProfile.role}
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={() => signOut(auth)}
+              title="Disconnetti dalla Suite"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Esci</span>
+            </button>
           </div>
         </div>
-      )}
 
-      {/* Main Workspace Shell */}
-      <div className="flex-1 max-w-[1920px] w-full mx-auto flex relative">
-        {/* Desktop Sidebar */}
-        <aside className="no-print hidden lg:block w-60 shrink-0 bg-white border-r border-slate-200/90">
-          <div className="sticky top-16 h-[calc(100vh-4rem)]">{renderSidebarContent()}</div>
-        </aside>
+        {/* Mobile Suite Module Switcher */}
+        <div className="md:hidden border-t border-slate-200 px-3 py-2 bg-[#F8FAFC] flex items-center gap-1.5 overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => openModule('hub')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+              activeModule === 'hub' ? 'bg-[#0B1F42] text-white' : 'text-slate-600'
+            }`}
+          >
+            Suite
+          </button>
+          {canUseAssistente && (
+            <button
+              type="button"
+              onClick={() => openModule('assistente')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+                activeModule === 'assistente' ? 'bg-[#0B1F42] text-white' : 'text-slate-600'
+              }`}
+            >
+              Assistente Vendite
+            </button>
+          )}
+          {canUseVgf && (
+            <button
+              type="button"
+              onClick={() => openModule('vgf')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+                activeModule === 'vgf' ? 'bg-[#0B1F42] text-white' : 'text-slate-600'
+              }`}
+            >
+              Certificazione VGF
+            </button>
+          )}
+          {isSuiteAdmin && (
+            <button
+              type="button"
+              onClick={() => openModule('users')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+                activeModule === 'users' ? 'bg-[#0B1F42] text-white' : 'text-slate-600'
+              }`}
+            >
+              Utenze {pendingUsersCount > 0 ? `(${pendingUsersCount})` : ''}
+            </button>
+          )}
+        </div>
 
-        {/* Mobile Drawer Sidebar */}
-        {mobileSidebarOpen && (
-          <div className="no-print fixed inset-0 z-40 lg:hidden flex">
-            <div
-              className="fixed inset-0 bg-slate-900/45"
-              onClick={() => setMobileSidebarOpen(false)}
-            />
-            <aside className="relative w-72 max-w-[85vw] bg-white h-full border-r border-slate-200 z-10">
-              {renderSidebarContent()}
-            </aside>
+        {/* Secondary Sub-Bar when inside Assistente Vendite workspace */}
+        {showAssistenteWorkspace && (
+          <div className="border-t border-slate-200/80 bg-[#F8FAFC] px-4 sm:px-6 py-2">
+            <div className="max-w-[1920px] mx-auto flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 flex-wrap">
+                {canUseNuovo && canUseUsato && (
+                  <div className="flex items-center p-0.5 bg-slate-200/75 rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchDepartment('new')}
+                      className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                        effectiveDepartment === 'new'
+                          ? 'bg-white text-[#0B1F42] shadow-xs'
+                          : 'text-slate-600 hover:text-[#0B1F42]'
+                      }`}
+                    >
+                      Nuovi e Km 0
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchDepartment('used')}
+                      className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                        effectiveDepartment === 'used'
+                          ? 'bg-white text-[#0B1F42] shadow-xs'
+                          : 'text-slate-600 hover:text-[#0B1F42]'
+                      }`}
+                    >
+                      Occasione
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-4 text-xs font-semibold text-slate-600">
+                  <button
+                    type="button"
+                    onClick={() => setAssistenteView('workspace')}
+                    className={`cursor-pointer whitespace-nowrap ${
+                      assistenteView === 'workspace'
+                        ? 'text-[#0B1F42] underline underline-offset-4 decoration-[#B00014] decoration-2'
+                        : 'hover:text-[#0B1F42]'
+                    }`}
+                  >
+                    {effectiveDepartment === 'used' ? 'Listini Usato' : 'Listini Brand'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAssistenteView('packages')}
+                    className={`cursor-pointer whitespace-nowrap ${
+                      assistenteView === 'packages'
+                        ? 'text-[#0B1F42] underline underline-offset-4 decoration-[#B00014] decoration-2'
+                        : 'hover:text-[#0B1F42]'
+                    }`}
+                  >
+                    Pacchetti Assicurativi
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAssistenteView('quotatori')}
+                    className={`cursor-pointer whitespace-nowrap ${
+                      assistenteView === 'quotatori'
+                        ? 'text-[#0B1F42] underline underline-offset-4 decoration-[#B00014] decoration-2'
+                        : 'hover:text-[#0B1F42]'
+                    }`}
+                  >
+                    Quotatori Rapidi
+                  </button>
+                </div>
+              </div>
+
+              {canManageExcel && (
+                <div>
+                  {assistenteView === 'admin' ? (
+                    <button
+                      type="button"
+                      onClick={() => setAssistenteView('workspace')}
+                      className="px-3 py-1.5 text-xs font-semibold text-[#0B1F42] bg-slate-200/80 hover:bg-slate-200 rounded-lg cursor-pointer whitespace-nowrap"
+                    >
+                      Torna ai Listini
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setAssistenteView('admin')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0B1F42] hover:bg-[#132E5E] rounded-lg cursor-pointer whitespace-nowrap"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                      Aggiorna Excel
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         )}
+      </header>
 
-        {/* Main Viewport */}
-        <main className="flex-1 min-w-0 p-3 sm:p-4 lg:p-5 print-full-width">
-          {runtimeError && (
-            <div className="no-print mb-5 p-4 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 flex items-start gap-2.5">
-              <AlertTriangle className="w-4 h-4 text-[#B00014] shrink-0 mt-0.5" />
-              <span className="break-words">{runtimeError}</span>
-            </div>
-          )}
-
-          {/* Mobile Department Switcher */}
-          <div className="no-print sm:hidden grid grid-cols-2 gap-1 p-1 bg-slate-200/75 rounded-lg mb-3">
-            <button
-              type="button"
-              onClick={() => handleSwitchDepartment('new')}
-              className={`py-2 text-xs font-bold rounded-md cursor-pointer ${
-                effectiveDepartment === 'new'
-                  ? 'bg-white text-[#0B1F42] shadow-xs'
-                  : 'text-slate-600'
-              }`}
-            >
-              Nuovi e Km Zero
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSwitchDepartment('used')}
-              className={`py-2 text-xs font-bold rounded-md cursor-pointer ${
-                effectiveDepartment === 'used'
-                  ? 'bg-white text-[#0B1F42] shadow-xs'
-                  : 'text-slate-600'
-              }`}
-            >
-              Veicoli d&apos;Occasione
-            </button>
-          </div>
-
-          {/* Mobile View Switcher */}
-          <div className="no-print md:hidden grid grid-cols-4 gap-1 p-1 bg-slate-200/75 rounded-lg mb-5">
-            <button
-              type="button"
-              onClick={() => setActiveView('workspace')}
-              className={`py-2 text-[11px] font-semibold rounded-md cursor-pointer ${
-                activeView === 'workspace' ? 'bg-white text-[#0B1F42] shadow-xs' : 'text-slate-600'
-              }`}
-            >
-              Listini
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('packages')}
-              className={`py-2 text-[11px] font-semibold rounded-md cursor-pointer ${
-                activeView === 'packages' ? 'bg-white text-[#0B1F42] shadow-xs' : 'text-slate-600'
-              }`}
-            >
-              Pacchetti
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('quotatori')}
-              className={`py-2 text-[11px] font-semibold rounded-md cursor-pointer ${
-                activeView === 'quotatori' ? 'bg-white text-[#0B1F42] shadow-xs' : 'text-slate-600'
-              }`}
-            >
-              Quotatori
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('admin')}
-              className={`py-2 text-[11px] font-semibold rounded-md cursor-pointer inline-flex items-center justify-center gap-1 ${
-                activeView === 'admin' ? 'bg-white text-[#0B1F42] shadow-xs' : 'text-slate-600'
-              }`}
-            >
-              <Lock className="w-3 h-3" />
-              Excel
-            </button>
-          </div>
-
-          {activeView === 'admin' ? (
-            isManager ? (
-              <AdminPanel
-                brands={adminBrands}
-                initialBrandId={selectedBrandId}
-                currentBrandTables={brandTables}
-                settings={settings}
-                currentUserEmail={user?.email || ''}
-                onManagerSignOut={() => {
-                  void signOut(auth);
-                  setActiveView('workspace');
-                }}
-                onSelectBrand={setSelectedBrandId}
-                onDoneNavigateToWorkspace={(bId) => {
-                  if (isUsedBrandId(bId)) {
-                    setDepartment('used');
-                  } else {
-                    setDepartment('new');
-                    setSelectedBrandId(bId);
-                  }
-                  setActiveView('workspace');
-                }}
-              />
-            ) : (
-              <div className="py-4">
-                <AuthScreen
-                  currentUser={user}
-                  isManager={isManager}
-                  onBackToListini={() => setActiveView('workspace')}
-                  onAuthenticated={() => setRuntimeError(null)}
-                />
-              </div>
-            )
-          ) : activeView === 'packages' ? (
-            <div className="space-y-6">
-              <InsuranceLegend mode={effectiveDepartment} />
-            </div>
-          ) : activeView === 'quotatori' ? (
-            <section className="no-print bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_3px_rgba(11,31,66,0.06)] p-6 sm:p-7">
-              <div className="pb-5 border-b border-slate-200/90">
-                <h2 className="font-display text-xl font-extrabold text-[#0B1F42] tracking-tight">
-                  Quotatori Rapidi
-                  {effectiveDepartment === 'used' ? ' · Veicoli d’Occasione' : ''}
-                </h2>
-                <p className="text-xs text-slate-500 mt-1">
-                  Seleziona la società finanziaria o assicurativa per accedere direttamente al
-                  portale di configurazione.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-6">
-                {quotatoriPartners.map((partner) => (
-                  <a
-                    key={partner.key}
-                    href={partner.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="group flex items-center justify-between gap-4 p-5 rounded-xl bg-[#F8FAFC] border border-slate-200/90 hover:bg-slate-100 hover:border-slate-400 transition-all"
-                  >
-                    <div className="flex flex-col gap-2 min-w-0">
-                      <FinanziariaLogo provider={partner.key} size="md" />
-                      <span className="text-xs font-semibold text-slate-600 truncate">
-                        {partner.label}
-                      </span>
-                    </div>
-                    <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B1F42] group-hover:bg-[#B00014] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0">
-                      Apri portale
-                      <ArrowUpRight className="w-3.5 h-3.5" />
-                    </span>
-                  </a>
-                ))}
-              </div>
-            </section>
-          ) : effectiveDepartment === 'used' ? (
-            <UsedFinancingWorkspace
-              activeTier={selectedUsedTier}
-              onSelectTier={setSelectedUsedTier}
-              plate={usedPlate}
-              onPlateChange={setUsedPlate}
-              registrationDate={usedRegDate}
-              onRegistrationDateChange={setUsedRegDate}
-              standardTables={effectiveUsedStandardTables}
-              promoTables={effectiveUsedPromoTables}
-              standardPeriodLabel={usedStandardBrand.periodLabel}
-              promoPeriodLabel={usedPromoBrand.periodLabel}
-              loadingTables={loadingUsedTables}
-              settings={settings}
-              isManagerAuthenticated={isManager}
-              onOpenAdminImport={(bId) => {
-                setSelectedBrandId(bId);
-                setActiveView('admin');
-              }}
-            />
-          ) : seedingFiat ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-12 text-center">
-              <RefreshCw className="w-7 h-7 animate-spin text-[#B00014] mx-auto mb-3" />
-              <h2 className="font-display text-lg font-bold text-[#0B1F42]">
-                Sincronizzazione listino FIAT Novembre 2026 in corso...
-              </h2>
-              <p className="text-xs text-slate-500 mt-1">
-                Salvataggio delle 1.025 configurazioni sul database cloud.
-              </p>
-            </div>
-          ) : activeBrand ? (
-            <FinancingWorkspace
-              brand={activeBrand}
-              tables={brandTables}
-              loadingTables={loadingCloudTables && Object.keys(brandTables).length === 0}
-              settings={settings}
-              isManagerAuthenticated={isManager}
-              onOpenAdminImport={(bId) => {
-                setSelectedBrandId(bId);
-                setActiveView('admin');
-              }}
-            />
-          ) : (
-            <div className="bg-white border border-slate-200 rounded-xl p-12 text-center">
-              <FileSpreadsheet className="w-10 h-10 text-slate-400 mx-auto mb-3" />
-              <h2 className="font-display text-xl font-bold text-[#0B1F42]">
-                Nessun listino attivo
-              </h2>
-              <p className="text-sm text-slate-500 mt-1.5 max-w-md mx-auto">
-                L’F&amp;I Manager può accedere all’area riservata per caricare il file Excel mensile.
-              </p>
-            </div>
-          )}
+      {/* Main Content Area */}
+      {activeModule === 'hub' ? (
+        <main className="flex-1 px-4 sm:px-6 py-4">
+          <SuiteHub
+            userProfile={userProfile}
+            onSelectModule={openModule}
+            pendingUsersCount={pendingUsersCount}
+          />
         </main>
-      </div>
+      ) : activeModule === 'users' && isSuiteAdmin ? (
+        <main className="flex-1 px-4 sm:px-6 py-5">
+          <UserManagementPanel
+            users={managedUsers}
+            invites={roleInvites}
+            currentAdminEmail={userProfile.email}
+          />
+        </main>
+      ) : activeModule === 'vgf' && canUseVgf ? (
+        <main className="flex-1 px-4 sm:px-6 py-5">
+          <VgfWorkspace userProfile={userProfile} />
+        </main>
+      ) : activeModule === 'assistente' && canUseAssistente ? (
+        !showAssistenteWorkspace ? (
+          <main className="flex-1 px-4 sm:px-6 py-4">
+            <DepartmentSelector
+              onSelectDepartment={(mode) => {
+                setDepartment(mode);
+                setAssistenteView('workspace');
+              }}
+              onOpenAdmin={() => {
+                setDepartment(canUseNuovo ? 'new' : 'used');
+                setAssistenteView('admin');
+              }}
+              canManageExcel={canManageExcel}
+              canUseNew={canUseNuovo}
+              canUseUsed={canUseUsato}
+            />
+          </main>
+        ) : (
+          <div className="flex-1 max-w-[1920px] w-full mx-auto flex relative">
+            {/* Desktop Sidebar */}
+            <aside className="no-print hidden lg:block w-60 shrink-0 bg-white border-r border-slate-200/90">
+              <div className="sticky top-[108px] h-[calc(100vh-108px)]">
+                {renderAssistenteSidebar()}
+              </div>
+            </aside>
+
+            {/* Mobile Drawer Sidebar */}
+            {mobileSidebarOpen && (
+              <div className="no-print fixed inset-0 z-40 lg:hidden flex">
+                <div
+                  className="fixed inset-0 bg-slate-900/45"
+                  onClick={() => setMobileSidebarOpen(false)}
+                />
+                <aside className="relative w-72 max-w-[85vw] bg-white h-full border-r border-slate-200 z-10">
+                  {renderAssistenteSidebar()}
+                </aside>
+              </div>
+            )}
+
+            <main className="flex-1 min-w-0 p-3 sm:p-4 lg:p-5 print-full-width">
+              {runtimeError && (
+                <div className="no-print mb-5 p-4 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 text-[#B00014] shrink-0 mt-0.5" />
+                  <span className="break-words">{runtimeError}</span>
+                </div>
+              )}
+
+              {assistenteView === 'admin' && canManageExcel ? (
+                <AdminPanel
+                  brands={adminBrands}
+                  initialBrandId={selectedBrandId}
+                  currentBrandTables={brandTables}
+                  settings={settings}
+                  currentUserEmail={userProfile.email}
+                  isSuiteAdmin={isSuiteAdmin}
+                  onOpenUserManagement={isSuiteAdmin ? () => openModule('users') : undefined}
+                  onSelectBrand={setSelectedBrandId}
+                  onDoneNavigateToWorkspace={(bId) => {
+                    if (isUsedBrandId(bId) && canUseUsato) {
+                      setDepartment('used');
+                    } else if (canUseNuovo) {
+                      setDepartment('new');
+                      setSelectedBrandId(bId);
+                    }
+                    setAssistenteView('workspace');
+                  }}
+                />
+              ) : assistenteView === 'packages' ? (
+                <div className="space-y-6">
+                  <InsuranceLegend mode={effectiveDepartment} />
+                </div>
+              ) : assistenteView === 'quotatori' ? (
+                <section className="no-print bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_3px_rgba(11,31,66,0.06)] p-6 sm:p-7">
+                  <div className="pb-5 border-b border-slate-200/90">
+                    <h2 className="font-display text-xl font-extrabold text-[#0B1F42] tracking-tight">
+                      Quotatori Rapidi
+                      {effectiveDepartment === 'used' ? ' · Veicoli d’Occasione' : ''}
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Seleziona la società finanziaria o assicurativa per accedere direttamente al
+                      portale di configurazione.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-6">
+                    {quotatoriPartners.map((partner) => (
+                      <a
+                        key={partner.key}
+                        href={partner.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="group flex items-center justify-between gap-4 p-5 rounded-xl bg-[#F8FAFC] border border-slate-200/90 hover:bg-slate-100 hover:border-slate-400 transition-all"
+                      >
+                        <div className="flex flex-col gap-2 min-w-0">
+                          <FinanziariaLogo provider={partner.key} size="md" />
+                          <span className="text-xs font-semibold text-slate-600 truncate">
+                            {partner.label}
+                          </span>
+                        </div>
+                        <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B1F42] group-hover:bg-[#B00014] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0">
+                          Apri portale
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                        </span>
+                      </a>
+                    ))}
+                  </div>
+                </section>
+              ) : effectiveDepartment === 'used' ? (
+                <UsedFinancingWorkspace
+                  activeTier={selectedUsedTier}
+                  onSelectTier={setSelectedUsedTier}
+                  plate={usedPlate}
+                  onPlateChange={setUsedPlate}
+                  registrationDate={usedRegDate}
+                  onRegistrationDateChange={setUsedRegDate}
+                  standardTables={effectiveUsedStandardTables}
+                  promoTables={effectiveUsedPromoTables}
+                  standardPeriodLabel={usedStandardBrand.periodLabel}
+                  promoPeriodLabel={usedPromoBrand.periodLabel}
+                  loadingTables={loadingUsedTables}
+                  settings={settings}
+                  isManagerAuthenticated={canManageExcel}
+                  onOpenAdminImport={(bId) => {
+                    if (!canManageExcel) return;
+                    setSelectedBrandId(bId);
+                    setAssistenteView('admin');
+                  }}
+                />
+              ) : seedingFiat ? (
+                <div className="bg-white border border-slate-200 rounded-xl p-12 text-center">
+                  <RefreshCw className="w-7 h-7 animate-spin text-[#B00014] mx-auto mb-3" />
+                  <h2 className="font-display text-lg font-bold text-[#0B1F42]">
+                    Sincronizzazione listino FIAT Novembre 2026 in corso...
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Salvataggio delle 1.025 configurazioni sul database cloud.
+                  </p>
+                </div>
+              ) : activeBrand ? (
+                <FinancingWorkspace
+                  brand={activeBrand}
+                  tables={brandTables}
+                  loadingTables={loadingCloudTables && Object.keys(brandTables).length === 0}
+                  settings={settings}
+                  isManagerAuthenticated={canManageExcel}
+                  onOpenAdminImport={(bId) => {
+                    if (!canManageExcel) return;
+                    setSelectedBrandId(bId);
+                    setAssistenteView('admin');
+                  }}
+                />
+              ) : (
+                <div className="bg-white border border-slate-200 rounded-xl p-12 text-center">
+                  <FileSpreadsheet className="w-10 h-10 text-slate-400 mx-auto mb-3" />
+                  <h2 className="font-display text-xl font-bold text-[#0B1F42]">
+                    Nessun listino attivo
+                  </h2>
+                  <p className="text-sm text-slate-500 mt-1.5 max-w-md mx-auto">
+                    L’F&amp;I Manager può caricare il file Excel mensile dalla gestione listini.
+                  </p>
+                </div>
+              )}
+            </main>
+          </div>
+        )
+      ) : (
+        <main className="flex-1 px-4 sm:px-6 py-4">
+          <SuiteHub
+            userProfile={userProfile}
+            onSelectModule={openModule}
+            pendingUsersCount={pendingUsersCount}
+          />
+        </main>
+      )}
+
       <PortalFooter />
     </div>
   );
@@ -1034,7 +1274,7 @@ function PortalShell() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <PortalShell />
+      <SuiteMadreShell />
     </ErrorBoundary>
   );
 }

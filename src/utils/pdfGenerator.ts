@@ -590,3 +590,330 @@ export async function downloadTariffPdf(params: TariffPdfParams): Promise<void> 
   const fileSlug = sanitizeFilenamePart(params.fileNameBase) || 'Tariffa';
   doc.save(`${fileSlug}.pdf`);
 }
+
+function formatPdfCurrency(val: number | undefined | null): string {
+  const num = Number(val) || 0;
+  return `EUR ${num.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function formatPdfTimestamp(ts: unknown): string {
+  if (!ts) return '-';
+  try {
+    if (typeof (ts as { toDate?: () => Date }).toDate === 'function') {
+      return (ts as { toDate: () => Date }).toDate().toLocaleString('it-IT', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    }
+    if (typeof ts === 'string' || typeof ts === 'number') {
+      const d = new Date(ts);
+      if (!Number.isNaN(d.getTime())) {
+        return d.toLocaleString('it-IT', {
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+      }
+    }
+  } catch {
+    return '-';
+  }
+  return '-';
+}
+
+function drawSvgSignatureInBox(
+  doc: jsPDF,
+  svgPath: string,
+  boxX: number,
+  boxY: number,
+  boxW: number,
+  boxH: number
+) {
+  if (!svgPath || svgPath.length < 4) return;
+  // Parse simple M x y L x y polylines emitted by SignaturePad (320x110 canvas)
+  const strokes = svgPath.split('M').filter((s) => s.trim().length > 0);
+  const scaleX = boxW / 320;
+  const scaleY = boxH / 110;
+  doc.setDrawColor(11, 31, 66);
+  doc.setLineWidth(0.45);
+  for (const stroke of strokes) {
+    const tokens = stroke
+      .trim()
+      .split(/[L\s]+/)
+      .map(Number)
+      .filter((n) => !Number.isNaN(n));
+    for (let i = 0; i + 3 < tokens.length; i += 2) {
+      const x1 = boxX + Math.max(0, Math.min(320, tokens[i])) * scaleX;
+      const y1 = boxY + Math.max(0, Math.min(110, tokens[i + 1])) * scaleY;
+      const x2 = boxX + Math.max(0, Math.min(320, tokens[i + 2])) * scaleX;
+      const y2 = boxY + Math.max(0, Math.min(110, tokens[i + 3])) * scaleY;
+      doc.line(x1, y1, x2, y2);
+    }
+  }
+}
+
+export async function downloadVgfCertificatePdf(
+  req: import('../types').VgfRequestDoc,
+  tipoVgfLabel: string
+): Promise<void> {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const margin = 14;
+  const contentWidth = pageWidth - margin * 2;
+  const todayStr = new Date().toLocaleDateString('it-IT', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+
+  const docTitle = req.isUfficiale
+    ? 'CERTIFICATO UFFICIALE VALORE VGF'
+    : 'SCHEDA RICHIESTA VALORE VGF (BOZZA)';
+
+  let y = drawCorporateHeader(
+    doc,
+    docTitle,
+    `Protocollo: ${req.protocollo} | Data: ${todayStr}`
+  );
+
+  // Frozen Alert Banner
+  if (req.congelato) {
+    doc.setFillColor(254, 242, 242);
+    doc.setDrawColor(176, 0, 20);
+    doc.setLineWidth(0.8);
+    doc.roundedRect(margin, y, contentWidth, 16, 2.5, 2.5, 'FD');
+    doc.setTextColor(155, 0, 18);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.text(
+      `CERTIFICATO CONGELATO DALLA DIREZIONE (${safePdfText(req.congelatoDaNome || 'Direzione')})`,
+      margin + 5,
+      y + 6.5
+    );
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2);
+    doc.text(`Motivo: ${safePdfText(req.motivoBlocco || 'Blocco amministrativo')}`, margin + 5, y + 12.2);
+    y += 20;
+  }
+
+  // Certified Value Hero Plate
+  const isOfficial = req.isUfficiale && !req.congelato;
+  if (isOfficial) {
+    doc.setFillColor(236, 253, 245);
+    doc.setDrawColor(5, 150, 105);
+  } else {
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(11, 31, 66);
+  }
+  doc.setLineWidth(0.75);
+  doc.roundedRect(margin, y, contentWidth, 30, 3, 3, 'FD');
+
+  doc.setFillColor(isOfficial ? 5 : 176, isOfficial ? 150 : 0, isOfficial ? 105 : 20);
+  doc.rect(margin, y, 3.5, 30, 'F');
+
+  doc.setTextColor(isOfficial ? 6 : 71, isOfficial ? 95 : 85, isOfficial ? 70 : 105);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.text(
+    isOfficial
+      ? 'VALORE FUTURO GARANTITO CERTIFICATO (DOPPIA FIRMA CONFERMATA)'
+      : 'VALORE FUTURO GARANTITO PROPOSTO (IN ATTESA DI DOPPIA CERTIFICAZIONE)',
+    margin + 8,
+    y + 8
+  );
+
+  const heroAmount = req.isUfficiale ? req.vgfFinaleCertificato : req.vgfProposto;
+  doc.setTextColor(11, 31, 66);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(22);
+  doc.text(formatPdfCurrency(heroAmount), margin + 8, y + 19.5);
+
+  doc.setTextColor(71, 85, 105);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.text(
+    `Formula: ${safePdfText(tipoVgfLabel)} | Durata: ${req.durataMesi} mesi | ${req.kmAnnui.toLocaleString('it-IT')} km/anno`,
+    margin + 8,
+    y + 26
+  );
+
+  // Protocol box on right
+  doc.setTextColor(100, 116, 139);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.text('PROTOCOLLO', margin + contentWidth - 6, y + 9, { align: 'right' });
+  doc.setTextColor(11, 31, 66);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text(safePdfText(req.protocollo), margin + contentWidth - 6, y + 15.5, { align: 'right' });
+  doc.setTextColor(71, 85, 105);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.8);
+  doc.text(`Stato: ${safePdfText(req.stato)}`, margin + contentWidth - 6, y + 22, { align: 'right' });
+
+  y += 35;
+
+  // Section 1: Client & Vehicle Grid
+  doc.setFillColor(11, 31, 66);
+  doc.rect(margin, y, contentWidth, 7.5, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.text('DATI CLIENTE, VEICOLO E PIANO FINANZIARIO', margin + 4, y + 5.1);
+  y += 7.5;
+
+  const fields: Array<{ label: string; value: string }> = [
+    { label: 'CLIENTE', value: req.clienteNome },
+    { label: 'CONSULENTE / SEDE', value: `${req.venditoreNome} (${req.sede})` },
+    { label: 'VEICOLO', value: `${req.marca} ${req.modello}` },
+    { label: 'ALLESTIMENTO', value: req.allestimento },
+    { label: 'TIPOLOGIA VENDITA', value: req.tipoVendita },
+    { label: 'TARGA / TELAIO', value: req.targaOTelaio || 'Non indicato' },
+    { label: 'ALIMENTAZIONE / CAMBIO', value: `${req.alimentazione} | ${req.cambio}` },
+    { label: 'KM ATTUALI', value: `${(req.kmAttuali || 0).toLocaleString('it-IT')} km` },
+    { label: 'PREZZO LISTINO', value: req.prezzoListino ? formatPdfCurrency(req.prezzoListino) : '-' },
+    { label: 'PREZZO VENDITA', value: formatPdfCurrency(req.prezzoVendita) },
+    { label: 'ANTICIPO / RATA MENSILE', value: `${req.anticipo ? formatPdfCurrency(req.anticipo) : '-'} / ${req.rataMensile ? formatPdfCurrency(req.rataMensile) : '-'}` },
+    { label: 'RIF. PRATICA / CAMPAGNA', value: `${req.riferimentoPratica || '-'} | ${req.codiceCampagna || '-'}` },
+    { label: 'VGF PROPOSTO (% LISTINO)', value: `${formatPdfCurrency(req.vgfProposto)} (${req.vgfPercentualeListino ?? 0}%)` },
+    { label: 'VALORE RIF. EUROTAX', value: req.valoreRiferimentoEurotax ? formatPdfCurrency(req.valoreRiferimentoEurotax) : '-' },
+  ];
+
+  const colW = contentWidth / 2;
+  for (let i = 0; i < fields.length; i += 2) {
+    const left = fields[i];
+    const right = fields[i + 1];
+    const rowH = 11.5;
+
+    if (Math.floor(i / 2) % 2 === 1) {
+      doc.setFillColor(248, 250, 252);
+      doc.rect(margin, y, contentWidth, rowH, 'F');
+    }
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.28);
+    doc.rect(margin, y, colW, rowH, 'S');
+    doc.rect(margin + colW, y, colW, rowH, 'S');
+
+    doc.setTextColor(100, 116, 139);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.8);
+    doc.text(safePdfText(left.label), margin + 3.5, y + 4.1);
+    doc.setTextColor(11, 31, 66);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.8);
+    doc.text(safePdfText(left.value).slice(0, 48), margin + 3.5, y + 8.9);
+
+    if (right) {
+      doc.setTextColor(100, 116, 139);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.8);
+      doc.text(safePdfText(right.label), margin + colW + 3.5, y + 4.1);
+      doc.setTextColor(11, 31, 66);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.8);
+      doc.text(safePdfText(right.value).slice(0, 48), margin + colW + 3.5, y + 8.9);
+    }
+
+    y += rowH;
+  }
+
+  if (req.noteVenditore) {
+    y += 3;
+    const noteLines = doc.splitTextToSize(`Note consulente: ${safePdfText(req.noteVenditore)}`, contentWidth - 8);
+    const noteH = Math.max(10, 5 + noteLines.length * 4);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.roundedRect(margin, y, contentWidth, noteH, 2, 2, 'FD');
+    doc.setTextColor(51, 65, 85);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.text(noteLines, margin + 4, y + 5.2);
+    y += noteH + 4;
+  } else {
+    y += 5;
+  }
+
+  // Dual Approval Signatures Section
+  doc.setFillColor(11, 31, 66);
+  doc.rect(margin, y, contentWidth, 7.5, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.text('DOPPIA VALIDAZIONE E FIRME RESPONSABILI (NUOVO + USATO)', margin + 4, y + 5.1);
+  y += 10.5;
+
+  const sigBoxGap = 6;
+  const sigBoxW = (contentWidth - sigBoxGap) / 2;
+  const sigBoxH = 54;
+
+  const signatures = [
+    { title: 'RESPONSABILE NUOVO', sig: req.approvazioneNuovo, x: margin },
+    { title: 'RESPONSABILE USATO', sig: req.approvazioneUsato, x: margin + sigBoxW + sigBoxGap },
+  ];
+
+  signatures.forEach(({ title, sig, x }) => {
+    const isApproved = sig.validazioneFlag && (sig.stato === 'APPROVATO' || sig.stato === 'RETTIFICATO');
+    doc.setFillColor(isApproved ? 248 : 255, isApproved ? 253 : 255, isApproved ? 250 : 255);
+    doc.setDrawColor(isApproved ? 16 : 203, isApproved ? 185 : 213, isApproved ? 129 : 225);
+    doc.setLineWidth(0.45);
+    doc.roundedRect(x, y, sigBoxW, sigBoxH, 2.5, 2.5, 'FD');
+
+    doc.setTextColor(11, 31, 66);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.text(title, x + 4, y + 6.5);
+
+    doc.setTextColor(isApproved ? 6 : 100, isApproved ? 95 : 116, isApproved ? 70 : 139);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.text(safePdfText(sig.stato), x + sigBoxW - 4, y + 6.5, { align: 'right' });
+
+    doc.setTextColor(51, 65, 85);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.8);
+    doc.text(`Firmatario: ${safePdfText(sig.responsabileNome || 'In attesa')}`, x + 4, y + 12.5);
+    doc.text(
+      `VGF confermato: ${sig.vgfCertificato > 0 ? formatPdfCurrency(sig.vgfCertificato) : '-'}`,
+      x + 4,
+      y + 17.5
+    );
+    doc.text(`Codice firma: ${safePdfText(sig.codiceFirma || '-')}`, x + 4, y + 22.5);
+    doc.text(`Data/Ora: ${formatPdfTimestamp(sig.dataFirma)}`, x + 4, y + 27.5);
+
+    // Signature drawing area
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(226, 232, 240);
+    doc.roundedRect(x + 4, y + 30.5, sigBoxW - 8, 16, 1.5, 1.5, 'FD');
+
+    if (sig.modalitaFirma === 'FIRMA_DIGITALE' && sig.firmaSvgPath) {
+      drawSvgSignatureInBox(doc, sig.firmaSvgPath, x + 6, y + 31.5, sigBoxW - 12, 14);
+    } else if (isApproved) {
+      doc.setTextColor(6, 95, 70);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.8);
+      doc.text('VALIDAZIONE DIGITALE CONFERMATA', x + sigBoxW / 2, y + 39.5, { align: 'center' });
+    } else {
+      doc.setTextColor(148, 163, 184);
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(7.5);
+      doc.text('Firma in attesa', x + sigBoxW / 2, y + 39.5, { align: 'center' });
+    }
+
+    if (sig.note) {
+      doc.setTextColor(71, 85, 105);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7);
+      doc.text(`Note: ${safePdfText(sig.note).slice(0, 52)}`, x + 4, y + 51.2);
+    }
+  });
+
+  drawFooter(doc, todayStr);
+
+  const slug = sanitizeFilenamePart(`${req.protocollo}_${req.clienteNome}`) || req.protocollo;
+  doc.save(`Certificato_VGF_${slug}.pdf`);
+}

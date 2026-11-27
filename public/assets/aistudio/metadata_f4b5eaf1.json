@@ -1,0 +1,6 @@
+{
+  "name": "Certificato Valore VGF",
+  "description": "Piattaforma di certificazione e doppia approvazione VGF (Valore Futuro Garantito) tra venditori, responsabile vendite nuovo e responsabile vendite usato.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

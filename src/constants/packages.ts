@@ -2,12 +2,266 @@ import type {
   DealershipSettingsDoc,
   FormulaCode,
   InsurancePackage,
+  SuiteAppId,
+  SuiteRole,
   UsedAgeTier,
   UsedInsurancePackage,
+  VgfDurationMonths,
+  VgfFuelType,
+  VgfGearboxType,
+  VgfSaleType,
+  VgfStatus,
+  VgfType,
 } from '../types';
 
 export const DEALERSHIP_ID = 'gruppo-palmucci' as const;
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'massi.canaccini@gmail.com';
+
+export const SEDI_OPTIONS: string[] = [
+  'Sede Centrale · Prato',
+  'Prato',
+  'Pistoia',
+  'Firenze',
+];
+
+export const SUITE_APP_META: Record<
+  SuiteAppId,
+  {
+    id: SuiteAppId;
+    label: string;
+    shortLabel: string;
+    description: string;
+  }
+> = {
+  assistente_nuovo: {
+    id: 'assistente_nuovo',
+    label: 'Assistente Vendite · Nuovi e Km Zero',
+    shortLabel: 'Finanziamenti Nuovi/Km0',
+    description: 'Listini finanziari multi-brand, pacchetti assicurativi e quotatori nuovi/Km0.',
+  },
+  assistente_usato: {
+    id: 'assistente_usato',
+    label: "Assistente Vendite · Veicoli d'Occasione",
+    shortLabel: 'Finanziamenti Usato',
+    description: 'Classificazione anzianità targa (Evolution/Smart/Vintage), listini Standard e Promo.',
+  },
+  certificazione_vgf: {
+    id: 'certificazione_vgf',
+    label: 'Certificazione Valore VGF',
+    shortLabel: 'Certificazione VGF',
+    description: 'Pratiche VGF, doppia firma digitale Resp. Nuovo/Usato, congelamento e certificati PDF.',
+  },
+};
+
+export const ALL_SUITE_APPS: SuiteAppId[] = [
+  'assistente_nuovo',
+  'assistente_usato',
+  'certificazione_vgf',
+];
+
+export const SUITE_ROLE_META: Record<
+  SuiteRole,
+  {
+    role: SuiteRole;
+    label: string;
+    shortLabel: string;
+    description: string;
+    defaultApps: SuiteAppId[];
+    defaultCanManageExcel: boolean;
+  }
+> = {
+  admin: {
+    role: 'admin',
+    label: 'F&I Manager / Amministratore Suite',
+    shortLabel: 'F&I Manager',
+    description: 'Accesso completo a tutti i moduli, listini Excel, certificazioni VGF e gestione utenze.',
+    defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf'],
+    defaultCanManageExcel: true,
+  },
+  titolare: {
+    role: 'titolare',
+    label: 'Titolare / Direzione',
+    shortLabel: 'Titolare',
+    description: 'Supervisione completa di tutti i moduli e potere di congelamento/sblocco certificati VGF.',
+    defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf'],
+    defaultCanManageExcel: false,
+  },
+  resp_nuovo: {
+    role: 'resp_nuovo',
+    label: 'Responsabile Nuovo',
+    shortLabel: 'Resp. Nuovo',
+    description: 'Gestione reparto Nuovi/Km0 e firma digitale / validazione pratiche VGF lato Nuovo.',
+    defaultApps: ['assistente_nuovo', 'certificazione_vgf'],
+    defaultCanManageExcel: false,
+  },
+  resp_usato: {
+    role: 'resp_usato',
+    label: 'Responsabile Usato',
+    shortLabel: 'Resp. Usato',
+    description: 'Gestione reparto Usato e firma digitale / validazione pratiche VGF lato Usato.',
+    defaultApps: ['assistente_usato', 'certificazione_vgf'],
+    defaultCanManageExcel: false,
+  },
+  venditore_nuovo: {
+    role: 'venditore_nuovo',
+    label: 'Venditore Nuovo',
+    shortLabel: 'Vend. Nuovo',
+    description: 'Consultazione listini Nuovi/Km0 e inserimento richieste di certificazione VGF.',
+    defaultApps: ['assistente_nuovo', 'certificazione_vgf'],
+    defaultCanManageExcel: false,
+  },
+  venditore_usato: {
+    role: 'venditore_usato',
+    label: 'Venditore Usato',
+    shortLabel: 'Vend. Usato',
+    description: "Consultazione listini Veicoli d'Occasione e inserimento richieste VGF.",
+    defaultApps: ['assistente_usato', 'certificazione_vgf'],
+    defaultCanManageExcel: false,
+  },
+  venditore: {
+    role: 'venditore',
+    label: 'Venditore (Nuovo + Usato)',
+    shortLabel: 'Venditore',
+    description: 'Consultazione listini Nuovi e Usato e apertura richieste di certificazione VGF.',
+    defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf'],
+    defaultCanManageExcel: false,
+  },
+  back_office: {
+    role: 'back_office',
+    label: 'Back Office / Amministrazione',
+    shortLabel: 'Back Office',
+    description: 'Consultazione listini e archivio certificazioni VGF ufficiali (sola lettura pratiche).',
+    defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf'],
+    defaultCanManageExcel: false,
+  },
+};
+
+export const SUITE_ROLE_ORDER: SuiteRole[] = [
+  'venditore_nuovo',
+  'venditore_usato',
+  'venditore',
+  'resp_nuovo',
+  'resp_usato',
+  'back_office',
+  'titolare',
+  'admin',
+];
+
+export const VGF_TYPE_META: Record<
+  VgfType,
+  { code: VgfType; label: string; shortLabel: string; note: string }
+> = {
+  FREE_VALUE: {
+    code: 'FREE_VALUE',
+    label: 'Free Value (Patto Riacquisto)',
+    shortLabel: 'Free Value',
+    note: 'Richiede patto di riacquisto concessionaria e doppia certificazione VGF.',
+  },
+  RATEALE_FIDELIZZANTE: {
+    code: 'RATEALE_FIDELIZZANTE',
+    label: 'Rateale Fidelizzante',
+    shortLabel: 'Rateale Fidelizzante',
+    note: 'Formula fidelizzante con valore futuro garantito concordato.',
+  },
+  FIAT_PIU_PROMO: {
+    code: 'FIAT_PIU_PROMO',
+    label: 'Fiat Più Promo',
+    shortLabel: 'Fiat Più Promo',
+    note: 'Campagna promozionale gamma FIAT con VGF dedicato.',
+  },
+  LANCIA_PIU_PROMO: {
+    code: 'LANCIA_PIU_PROMO',
+    label: 'Lancia Più Promo',
+    shortLabel: 'Lancia Più Promo',
+    note: 'Campagna promozionale gamma Lancia con VGF dedicato.',
+  },
+  JEEP_EXCELLENCE_PROMO: {
+    code: 'JEEP_EXCELLENCE_PROMO',
+    label: 'Jeep Excellence Promo',
+    shortLabel: 'Jeep Excellence',
+    note: 'Formula Jeep Excellence con maxi-rata certificata.',
+  },
+  LIBERAMENTE_ALFA_PROMO: {
+    code: 'LIBERAMENTE_ALFA_PROMO',
+    label: 'Liberamente Alfa Promo',
+    shortLabel: 'Liberamente Alfa',
+    note: 'Formula Alfa Romeo con valore futuro garantito promozionale.',
+  },
+  LEAP_VALUE_PROMO: {
+    code: 'LEAP_VALUE_PROMO',
+    label: 'Leap Value Promo',
+    shortLabel: 'Leap Value',
+    note: 'Formula Leapmotor dedicata con VGF garantito.',
+  },
+  SAFE_AND_FREE: {
+    code: 'SAFE_AND_FREE',
+    label: 'Safe & Free',
+    shortLabel: 'Safe & Free',
+    note: 'Formula Safe & Free con protezione valore futuro.',
+  },
+};
+
+export const VGF_TYPE_ORDER: VgfType[] = [
+  'FREE_VALUE',
+  'RATEALE_FIDELIZZANTE',
+  'FIAT_PIU_PROMO',
+  'LANCIA_PIU_PROMO',
+  'JEEP_EXCELLENCE_PROMO',
+  'LIBERAMENTE_ALFA_PROMO',
+  'LEAP_VALUE_PROMO',
+  'SAFE_AND_FREE',
+];
+
+export const VGF_SALE_TYPES: Array<{ value: VgfSaleType; label: string }> = [
+  { value: 'NUOVO', label: 'Nuovo' },
+  { value: 'KM0', label: 'Km Zero' },
+  { value: 'USATO', label: 'Usato' },
+];
+
+export const VGF_FUEL_OPTIONS: VgfFuelType[] = [
+  'Benzina',
+  'Diesel',
+  'Mild Hybrid',
+  'Full Hybrid',
+  'Plug-in Hybrid',
+  'Elettrica',
+  'GPL/Metano',
+];
+
+export const VGF_GEARBOX_OPTIONS: VgfGearboxType[] = ['Manuale', 'Automatico'];
+
+export const VGF_DURATION_OPTIONS: VgfDurationMonths[] = [24, 36, 48, 60];
+
+export const VGF_STATUS_META: Record<
+  VgfStatus,
+  { label: string; textClass: string; dotClass: string }
+> = {
+  IN_ATTESA: {
+    label: 'In attesa doppia firma',
+    textClass: 'text-amber-800',
+    dotClass: 'bg-amber-500',
+  },
+  PARZIALE: {
+    label: 'Validazione parziale (1/2)',
+    textClass: 'text-blue-800',
+    dotClass: 'bg-blue-600',
+  },
+  CERTIFICATO: {
+    label: 'Certificato ufficiale',
+    textClass: 'text-emerald-800',
+    dotClass: 'bg-emerald-600',
+  },
+  RETTIFICA_RICHIESTA: {
+    label: 'Rettifica in verifica',
+    textClass: 'text-orange-800',
+    dotClass: 'bg-orange-500',
+  },
+  RESPINTO: {
+    label: 'Pratica respinta',
+    textClass: 'text-[#B00014]',
+    dotClass: 'bg-[#B00014]',
+  },
+};
 
 export const USED_BRAND_IDS = {
   STANDARD: 'usato-standard',

@@ -1,0 +1,607 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return hasVerifiedEmail() && request.auth.token.email == 'massi.canaccini@gmail.com';
+    }
+
+    function getUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function hasUserDoc() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (isSignedIn() && hasUserDoc() && getUserDoc().role == 'admin');
+    }
+
+    function isRespNuovo() {
+      return isSignedIn() && hasUserDoc() && getUserDoc().role == 'resp_nuovo';
+    }
+
+    function isRespUsato() {
+      return isSignedIn() && hasUserDoc() && getUserDoc().role == 'resp_usato';
+    }
+
+    function isTitolare() {
+      return isSignedIn() && hasUserDoc() && getUserDoc().role == 'titolare';
+    }
+
+    function isBackOffice() {
+      return isSignedIn() && hasUserDoc() && getUserDoc().role == 'back_office';
+    }
+
+    function canCreateVgfRole() {
+      return isBootstrappedAdmin()
+        || (hasUserDoc() && !(getUserDoc().role in ['titolare', 'back_office']));
+    }
+
+    function isStaffActive() {
+      return exists(/databases/$(database)/documents/staff_directory/$(request.auth.uid))
+        && get(/databases/$(database)/documents/staff_directory/$(request.auth.uid)).data.active == true;
+    }
+
+    function isNotFrozen(data) {
+      return !('congelato' in data) || data.congelato == false;
+    }
+
+    function hasMatchingRoleInvite(inviteId, claimedRole) {
+      return hasVerifiedEmail()
+        && inviteId is string
+        && isValidId(inviteId)
+        && exists(/databases/$(database)/documents/role_invites/$(inviteId))
+        && get(/databases/$(database)/documents/role_invites/$(inviteId)).data.email == request.auth.token.email
+        && get(/databases/$(database)/documents/role_invites/$(inviteId)).data.role == claimedRole;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'sede', 'inviteId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'sede', 'inviteId', 'telefono', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['venditore', 'resp_nuovo', 'resp_usato', 'back_office', 'titolare', 'admin']
+        && data.sede is string && data.sede.size() >= 1 && data.sede.size() <= 80
+        && data.inviteId is string && data.inviteId.size() <= 128
+        && (!('telefono' in data) || (data.telefono is string && data.telefono.size() <= 32))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStaffEntry(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'sede', 'inviteId', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'sede', 'inviteId', 'active', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['venditore', 'resp_nuovo', 'resp_usato', 'back_office', 'titolare', 'admin']
+        && data.sede is string && data.sede.size() >= 1 && data.sede.size() <= 80
+        && data.inviteId is string && data.inviteId.size() <= 128
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoleInvite(data) {
+      return data.keys().hasAll(['id', 'email', 'displayName', 'role', 'sede', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'email', 'displayName', 'role', 'sede', 'telefono', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['venditore', 'resp_nuovo', 'resp_usato', 'back_office', 'titolare', 'admin']
+        && data.sede is string && data.sede.size() >= 1 && data.sede.size() <= 80
+        && (!('telefono' in data) || (data.telefono is string && data.telefono.size() <= 32))
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPendingSignature(sig) {
+      return sig is map
+        && sig.size() == 10
+        && sig.stato == 'IN_ATTESA'
+        && sig.validazioneFlag == false
+        && sig.modalitaFirma == 'NONE'
+        && sig.firmaSvgPath == ''
+        && sig.codiceFirma == ''
+        && sig.responsabileUid == ''
+        && sig.responsabileNome == ''
+        && sig.vgfCertificato == 0
+        && sig.note == ''
+        && sig.dataFirma == null;
+    }
+
+    function isValidApprovalSignature(sig) {
+      return isValidPendingSignature(sig)
+        || (
+          sig is map
+          && sig.size() == 10
+          && sig.keys().hasOnly([
+            'stato', 'validazioneFlag', 'modalitaFirma', 'firmaSvgPath',
+            'codiceFirma', 'responsabileUid', 'responsabileNome',
+            'vgfCertificato', 'note', 'dataFirma'
+          ])
+          && (
+            (
+              sig.stato == 'RESPINTO'
+              && sig.validazioneFlag == false
+              && sig.modalitaFirma == 'NONE'
+              && sig.firmaSvgPath == ''
+              && sig.codiceFirma == ''
+              && sig.responsabileUid is string && sig.responsabileUid.size() <= 128
+              && sig.responsabileNome is string && sig.responsabileNome.size() <= 120
+              && sig.vgfCertificato == 0
+              && sig.note is string && sig.note.size() <= 600
+              && (sig.dataFirma == null || sig.dataFirma is timestamp)
+            )
+            || (
+              sig.stato in ['APPROVATO', 'RETTIFICATO']
+              && sig.validazioneFlag == true
+              && sig.responsabileUid is string && sig.responsabileUid.size() > 0 && sig.responsabileUid.size() <= 128
+              && sig.responsabileNome is string && sig.responsabileNome.size() > 0 && sig.responsabileNome.size() <= 120
+              && sig.vgfCertificato is number && sig.vgfCertificato > 0 && sig.vgfCertificato <= 1000000
+              && sig.note is string && sig.note.size() <= 600
+              && sig.dataFirma is timestamp
+              && sig.codiceFirma is string && sig.codiceFirma.size() >= 4 && sig.codiceFirma.size() <= 40
+              && sig.firmaSvgPath is string && sig.firmaSvgPath.size() <= 16000
+              && (
+                sig.modalitaFirma == 'FLAG_VALIDAZIONE'
+                || (sig.modalitaFirma == 'FIRMA_DIGITALE' && sig.firmaSvgPath.size() >= 4)
+              )
+            )
+          )
+        );
+    }
+
+    function isDualValidatedOfficial(data) {
+      return data.approvazioneNuovo.stato in ['APPROVATO', 'RETTIFICATO']
+        && data.approvazioneNuovo.validazioneFlag == true
+        && data.approvazioneUsato.stato in ['APPROVATO', 'RETTIFICATO']
+        && data.approvazioneUsato.validazioneFlag == true
+        && data.vgfFinaleCertificato > 0
+        && data.dataCertificazioneFinale is timestamp;
+    }
+
+    function isValidVgfApprovalFields(data) {
+      return data.stato in ['IN_ATTESA', 'PARZIALE', 'CERTIFICATO', 'RETTIFICA_RICHIESTA', 'RESPINTO']
+        && data.isUfficiale is bool
+        && isValidApprovalSignature(data.approvazioneNuovo)
+        && isValidApprovalSignature(data.approvazioneUsato)
+        && data.vgfFinaleCertificato is number && data.vgfFinaleCertificato >= 0 && data.vgfFinaleCertificato <= 1000000
+        && (data.dataCertificazioneFinale == null || data.dataCertificazioneFinale is timestamp)
+        && (
+          (!data.isUfficiale && data.stato != 'CERTIFICATO')
+          || (data.isUfficiale && data.stato == 'CERTIFICATO' && isDualValidatedOfficial(data))
+        );
+    }
+
+    function isValidVgfFreezeFields(data) {
+      return (!('congelato' in data) || data.congelato is bool)
+        && (!('motivoBlocco' in data) || (data.motivoBlocco is string && data.motivoBlocco.size() <= 600))
+        && (!('congelatoDaUid' in data) || (data.congelatoDaUid is string && data.congelatoDaUid.size() <= 128))
+        && (!('congelatoDaNome' in data) || (data.congelatoDaNome is string && data.congelatoDaNome.size() <= 120))
+        && (!('congelatoIl' in data) || data.congelatoIl == null || data.congelatoIl is timestamp);
+    }
+
+    function isValidVgfCore(data) {
+      return data.keys().hasOnly([
+          'id', 'protocollo', 'venditoreUid', 'venditoreNome', 'sede', 'reviewerUids',
+          'clienteNome', 'clienteNomeProp', 'clienteCognome', 'tipoVgf',
+          'riferimentoPratica', 'tipoVendita', 'marca', 'modello',
+          'allestimento', 'alimentazione', 'cambio', 'targaOTelaio', 'kmAttuali',
+          'prezzoListino', 'prezzoVendita', 'durataMesi', 'kmAnnui', 'anticipo',
+          'rataMensile', 'codiceCampagna', 'vgfProposto', 'vgfPercentualeListino',
+          'valoreRiferimentoEurotax', 'noteVenditore', 'stato', 'isUfficiale',
+          'approvazioneNuovo', 'approvazioneUsato', 'vgfFinaleCertificato',
+          'dataCertificazioneFinale', 'congelato', 'motivoBlocco', 'congelatoDaUid',
+          'congelatoDaNome', 'congelatoIl', 'createdAt', 'updatedAt'
+        ])
+        && data.protocollo is string && data.protocollo.size() <= 40 && data.protocollo.matches('^VGF-[0-9]{4}-[A-Z0-9]+$')
+        && data.venditoreNome is string && data.venditoreNome.size() > 0 && data.venditoreNome.size() <= 120
+        && data.sede is string && data.sede.size() > 0 && data.sede.size() <= 80
+        && data.reviewerUids is list && data.reviewerUids.size() > 0 && data.reviewerUids.size() <= 25
+        && data.reviewerUids[0] is string && data.reviewerUids[0].size() <= 128
+        && data.clienteNome is string && data.clienteNome.size() > 0 && data.clienteNome.size() <= 120
+        && (!('clienteNomeProp' in data) || (data.clienteNomeProp is string && data.clienteNomeProp.size() <= 80))
+        && (!('clienteCognome' in data) || (data.clienteCognome is string && data.clienteCognome.size() <= 80))
+        && (!('tipoVgf' in data) || data.tipoVgf in [
+          'FREE_VALUE', 'RATEALE_FIDELIZZANTE', 'FIAT_PIU_PROMO', 'LANCIA_PIU_PROMO',
+          'JEEP_EXCELLENCE_PROMO', 'LIBERAMENTE_ALFA_PROMO', 'LEAP_VALUE_PROMO', 'SAFE_AND_FREE'
+        ])
+        && data.tipoVendita in ['NUOVO', 'USATO', 'KM0']
+        && data.marca is string && data.marca.size() > 0 && data.marca.size() <= 60
+        && data.modello is string && data.modello.size() > 0 && data.modello.size() <= 80
+        && data.allestimento is string && data.allestimento.size() > 0 && data.allestimento.size() <= 120
+        && data.alimentazione in ['Benzina', 'Diesel', 'Mild Hybrid', 'Full Hybrid', 'Plug-in Hybrid', 'Elettrica', 'GPL/Metano']
+        && data.cambio in ['Manuale', 'Automatico']
+        && data.targaOTelaio is string && data.targaOTelaio.size() <= 40
+        && data.kmAttuali is number && data.kmAttuali >= 0 && data.kmAttuali <= 500000
+        && data.prezzoVendita is number && data.prezzoVendita > 0 && data.prezzoVendita <= 1000000
+        && (data.durataMesi == 24 || data.durataMesi == 36 || data.durataMesi == 48 || data.durataMesi == 60)
+        && data.kmAnnui is number && data.kmAnnui >= 5000 && data.kmAnnui <= 100000
+        && data.vgfProposto is number && data.vgfProposto > 0 && data.vgfProposto <= 1000000
+        && data.noteVenditore is string && data.noteVenditore.size() <= 1000
+        && (!('riferimentoPratica' in data) || (data.riferimentoPratica is string && data.riferimentoPratica.size() <= 60))
+        && (!('prezzoListino' in data) || (data.prezzoListino is number && data.prezzoListino > 0 && data.prezzoListino <= 1000000))
+        && (!('anticipo' in data) || (data.anticipo is number && data.anticipo >= 0 && data.anticipo <= 1000000))
+        && (!('rataMensile' in data) || (data.rataMensile is number && data.rataMensile >= 0 && data.rataMensile <= 50000))
+        && (!('codiceCampagna' in data) || (data.codiceCampagna is string && data.codiceCampagna.size() <= 60))
+        && (!('vgfPercentualeListino' in data) || (data.vgfPercentualeListino is number && data.vgfPercentualeListino >= 0 && data.vgfPercentualeListino <= 100))
+        && (!('valoreRiferimentoEurotax' in data) || (data.valoreRiferimentoEurotax is number && data.valoreRiferimentoEurotax >= 0 && data.valoreRiferimentoEurotax <= 1000000));
+    }
+
+    function isValidVgfRequest(data) {
+      return isValidId(data.id)
+        && isValidId(data.venditoreUid)
+        && isValidVgfCore(data)
+        && isValidVgfApprovalFields(data)
+        && isValidVgfFreezeFields(data)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVgfCreate(requestId, d) {
+      return isValidId(requestId)
+        && d.id == requestId
+        && d.venditoreUid == request.auth.uid
+        && d.stato == 'IN_ATTESA'
+        && d.isUfficiale == false
+        && d.vgfFinaleCertificato == 0
+        && d.dataCertificazioneFinale == null
+        && d.createdAt == request.time
+        && d.updatedAt == request.time
+        && isNotFrozen(d)
+        && isValidVgfCore(d)
+        && isValidPendingSignature(d.approvazioneNuovo)
+        && isValidPendingSignature(d.approvazioneUsato);
+    }
+
+    function canUpdateVgfRequest(requestId, d, e) {
+      return isValidId(requestId)
+        && d.id == e.id
+        && d.protocollo == e.protocollo
+        && d.venditoreUid == e.venditoreUid
+        && d.venditoreNome == e.venditoreNome
+        && d.createdAt == e.createdAt
+        && d.updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && (
+              (
+                d.diff(e).affectedKeys().hasOnly([
+                  'approvazioneNuovo', 'approvazioneUsato', 'stato', 'isUfficiale',
+                  'vgfFinaleCertificato', 'dataCertificazioneFinale', 'updatedAt'
+                ])
+                && isValidVgfApprovalFields(d)
+              )
+              || (
+                d.diff(e).affectedKeys().hasOnly([
+                  'congelato', 'motivoBlocco', 'congelatoDaUid', 'congelatoDaNome', 'congelatoIl', 'updatedAt'
+                ])
+                && isValidVgfFreezeFields(d)
+              )
+              || (
+                d.diff(e).affectedKeys().hasOnly(['reviewerUids', 'updatedAt'])
+                && d.reviewerUids is list && d.reviewerUids.size() > 0 && d.reviewerUids.size() <= 25
+                && d.reviewerUids[0] is string && d.reviewerUids[0].size() <= 128
+              )
+              || isValidVgfRequest(d)
+            )
+          )
+          || (
+            isTitolare()
+            && d.diff(e).affectedKeys().hasOnly([
+              'congelato', 'motivoBlocco', 'congelatoDaUid', 'congelatoDaNome', 'congelatoIl', 'updatedAt'
+            ])
+            && isValidVgfFreezeFields(d)
+            && (
+              (
+                d.congelato == true
+                && d.congelatoDaUid == request.auth.uid
+                && d.congelatoIl == request.time
+              )
+              || (
+                d.congelato == false
+                && d.congelatoDaUid == ''
+                && d.congelatoDaNome == ''
+                && d.congelatoIl == null
+              )
+            )
+          )
+          || (
+            isNotFrozen(e)
+            && !(e.stato in ['CERTIFICATO', 'RESPINTO'])
+            && (
+              (
+                isRespNuovo()
+                && request.auth.uid in e.reviewerUids
+                && d.diff(e).affectedKeys().hasOnly([
+                  'approvazioneNuovo', 'approvazioneUsato', 'stato', 'isUfficiale',
+                  'vgfFinaleCertificato', 'dataCertificazioneFinale', 'updatedAt'
+                ])
+                && isValidVgfApprovalFields(d)
+                && d.approvazioneNuovo.responsabileUid == request.auth.uid
+                && (
+                  d.approvazioneUsato == e.approvazioneUsato
+                  || (
+                    d.approvazioneNuovo.stato == 'RETTIFICATO'
+                    && d.approvazioneUsato.stato == 'IN_ATTESA'
+                  )
+                )
+              )
+              || (
+                isRespUsato()
+                && request.auth.uid in e.reviewerUids
+                && d.diff(e).affectedKeys().hasOnly([
+                  'approvazioneNuovo', 'approvazioneUsato', 'stato', 'isUfficiale',
+                  'vgfFinaleCertificato', 'dataCertificazioneFinale', 'updatedAt'
+                ])
+                && isValidVgfApprovalFields(d)
+                && d.approvazioneUsato.responsabileUid == request.auth.uid
+                && (
+                  d.approvazioneNuovo == e.approvazioneNuovo
+                  || (
+                    d.approvazioneUsato.stato == 'RETTIFICATO'
+                    && d.approvazioneNuovo.stato == 'IN_ATTESA'
+                  )
+                )
+              )
+              || (
+                (
+                  (isRespNuovo() || isRespUsato())
+                  || (!isTitolare() && !isBackOffice() && e.venditoreUid == request.auth.uid && e.stato in ['IN_ATTESA', 'RETTIFICA_RICHIESTA'])
+                )
+                && d.diff(e).affectedKeys().hasOnly([
+                  'clienteNome', 'clienteNomeProp', 'clienteCognome', 'tipoVgf',
+                  'riferimentoPratica', 'tipoVendita', 'marca', 'modello',
+                  'allestimento', 'alimentazione', 'cambio', 'targaOTelaio', 'kmAttuali',
+                  'prezzoListino', 'prezzoVendita', 'durataMesi', 'kmAnnui', 'anticipo',
+                  'rataMensile', 'codiceCampagna', 'vgfProposto', 'vgfPercentualeListino',
+                  'valoreRiferimentoEurotax', 'noteVenditore', 'reviewerUids', 'stato',
+                  'isUfficiale', 'approvazioneNuovo', 'approvazioneUsato', 'vgfFinaleCertificato',
+                  'dataCertificazioneFinale', 'updatedAt'
+                ])
+                && isValidVgfCore(d)
+                && d.stato == 'IN_ATTESA'
+                && d.isUfficiale == false
+                && isValidPendingSignature(d.approvazioneNuovo)
+                && isValidPendingSignature(d.approvazioneUsato)
+                && d.vgfFinaleCertificato == 0
+                && d.dataCertificazioneFinale == null
+              )
+            )
+          )
+        );
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'requestId', 'actorUid', 'actorNome', 'actorRole', 'azione', 'vgfValore', 'dettagli', 'visibleToUids', 'createdAt'])
+        && data.keys().hasOnly(['id', 'requestId', 'actorUid', 'actorNome', 'actorRole', 'azione', 'vgfValore', 'dettagli', 'visibleToUids', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.requestId)
+        && isValidId(data.actorUid)
+        && data.actorNome is string && data.actorNome.size() >= 1 && data.actorNome.size() <= 120
+        && data.actorRole in ['venditore', 'resp_nuovo', 'resp_usato', 'back_office', 'titolare', 'admin']
+        && data.azione in [
+          'RICHIESTA_CREATA', 'RICHIESTA_AGGIORNATA', 'FIRMA_RESP_NUOVO',
+          'FIRMA_RESP_USATO', 'RETTIFICA_PROPOSTA', 'CERTIFICATO_EMESSO',
+          'PRATICA_RESPINTA', 'CERTIFICATO_CONGELATO', 'CERTIFICATO_SCONGELATO'
+        ]
+        && data.vgfValore is number && data.vgfValore >= 0 && data.vgfValore <= 1000000
+        && data.dettagli is string && data.dettagli.size() <= 600
+        && data.visibleToUids is list && data.visibleToUids.size() >= 1 && data.visibleToUids.size() <= 30
+        && data.visibleToUids[0] is string && data.visibleToUids[0].size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidApproverWhatsAppContact(data, side) {
+      return data.keys().hasAll(['side', 'responsabileUid', 'responsabileNome', 'telefono', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['side', 'responsabileUid', 'responsabileNome', 'telefono', 'updatedByUid', 'updatedAt'])
+        && data.side in ['nuovo', 'usato']
+        && data.side == side
+        && data.responsabileUid is string && data.responsabileUid.size() <= 128
+        && data.responsabileNome is string && data.responsabileNome.size() <= 120
+        && data.telefono is string && data.telefono.size() <= 32
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection: role_invites (Admin pre-registration) ---
+    match /role_invites/{inviteId} {
+      allow get: if isSignedIn() && isValidId(inviteId) && (isAdmin() || (hasVerifiedEmail() && (resource == null || resource.data.email == request.auth.token.email)));
+      allow list: if isSignedIn() && (isBootstrappedAdmin() || (hasVerifiedEmail() && resource.data.email == request.auth.token.email));
+      allow create: if isAdmin()
+        && isValidId(inviteId)
+        && isValidRoleInvite(incoming())
+        && incoming().id == inviteId
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(inviteId)
+        && isValidRoleInvite(incoming())
+        && incoming().id == existing().id
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'sede', 'displayName', 'telefono', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(inviteId);
+    }
+
+    // --- Collection: users (PII-isolated) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (isBootstrappedAdmin() || resource.data.uid == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && isOwner(userId)
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          incoming().role == 'venditore'
+          || (isBootstrappedAdmin() && incoming().role == 'admin')
+          || hasMatchingRoleInvite(incoming().inviteId, incoming().role)
+        );
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'sede', 'telefono', 'updatedAt']))
+          || (
+            isAdmin()
+            && (isBootstrappedAdmin() || existing().email != 'massi.canaccini@gmail.com')
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'sede', 'displayName', 'telefono', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // --- Collection: staff_directory (Non-PII routing roster) ---
+    match /staff_directory/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && (resource.data.active == true || resource.data.uid == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isValidStaffEntry(incoming())
+        && isOwner(userId)
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          incoming().role == 'venditore'
+          || (isBootstrappedAdmin() && incoming().role == 'admin')
+          || hasMatchingRoleInvite(incoming().inviteId, incoming().role)
+        );
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidStaffEntry(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'sede', 'updatedAt']))
+          || (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'sede', 'displayName', 'active', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // --- Collection: whatsapp_confermatori (Numeri aziendali confermatori Nuovo/Usato) ---
+    match /whatsapp_confermatori/{side} {
+      allow get: if isSignedIn()
+        && side in ['nuovo', 'usato']
+        && (isAdmin() || isStaffActive());
+      allow list: if false;
+      allow create, update: if isSignedIn()
+        && side in ['nuovo', 'usato']
+        && isValidApproverWhatsAppContact(incoming(), side)
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (side == 'nuovo' && isRespNuovo())
+          || (side == 'usato' && isRespUsato())
+        );
+      allow delete: if isAdmin() && side in ['nuovo', 'usato'];
+    }
+
+    // --- Collection: vgf_requests ---
+    match /vgf_requests/{requestId} {
+      allow get: if isSignedIn()
+        && isValidId(requestId)
+        && (isAdmin() || isTitolare() || isBackOffice() || existing().venditoreUid == request.auth.uid || request.auth.uid in existing().reviewerUids);
+
+      allow list: if isSignedIn()
+        && (isBootstrappedAdmin() || resource.data.venditoreUid == request.auth.uid || request.auth.uid in resource.data.reviewerUids);
+
+      allow create: if isSignedIn()
+        && canCreateVgfRole()
+        && isValidVgfCreate(requestId, request.resource.data);
+
+      allow update: if isSignedIn()
+        && canUpdateVgfRequest(requestId, request.resource.data, resource.data);
+
+      allow delete: if isAdmin() && isValidId(requestId);
+
+      // --- Subcollection: audit_log (Master Gate + Append-Only) ---
+      match /audit_log/{logId} {
+        allow get: if isSignedIn()
+          && isValidId(requestId)
+          && isValidId(logId)
+          && exists(/databases/$(database)/documents/vgf_requests/$(requestId))
+          && (
+            isAdmin()
+            || isTitolare()
+            || isBackOffice()
+            || get(/databases/$(database)/documents/vgf_requests/$(requestId)).data.venditoreUid == request.auth.uid
+            || request.auth.uid in get(/databases/$(database)/documents/vgf_requests/$(requestId)).data.reviewerUids
+          );
+
+        allow list: if isSignedIn()
+          && (isBootstrappedAdmin() || request.auth.uid in resource.data.visibleToUids);
+
+        allow create: if isSignedIn()
+          && (
+            canCreateVgfRole()
+            || (isTitolare() && incoming().azione in ['CERTIFICATO_CONGELATO', 'CERTIFICATO_SCONGELATO'])
+          )
+          && isValidId(requestId)
+          && isValidId(logId)
+          && isValidAuditLog(incoming())
+          && incoming().id == logId
+          && incoming().requestId == requestId
+          && incoming().actorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/vgf_requests/$(requestId))
+          && (
+            isAdmin()
+            || isTitolare()
+            || get(/databases/$(database)/documents/vgf_requests/$(requestId)).data.venditoreUid == request.auth.uid
+            || request.auth.uid in get(/databases/$(database)/documents/vgf_requests/$(requestId)).data.reviewerUids
+          );
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

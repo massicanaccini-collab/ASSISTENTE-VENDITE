@@ -2,31 +2,64 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Profile of an authenticated dealership user (seller or F&I manager). Contains PII isolated to owner and admin.",
+      "description": "Profilo utente privato della Suite Madre Gruppo Palmucci con ruolo RBAC, moduli abilitati e PII isolata.",
       "type": "object",
       "properties": {
         "uid": {
           "type": "string",
+          "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "email": {
           "type": "string",
           "format": "email",
+          "minLength": 3,
           "maxLength": 254
         },
         "displayName": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 100
+          "maxLength": 120
         },
         "role": {
           "type": "string",
-          "enum": ["seller", "manager"]
+          "enum": [
+            "venditore",
+            "venditore_nuovo",
+            "venditore_usato",
+            "resp_nuovo",
+            "resp_usato",
+            "back_office",
+            "titolare",
+            "admin"
+          ]
+        },
+        "sede": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
         },
         "dealershipId": {
           "type": "string",
           "enum": ["gruppo-palmucci"]
+        },
+        "allowedApps": {
+          "type": "array"
+        },
+        "canManageExcel": {
+          "type": "boolean"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "inviteId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "telefono": {
+          "type": "string",
+          "maxLength": 32
         },
         "createdAt": {
           "type": "string",
@@ -37,11 +70,154 @@
           "format": "date-time"
         }
       },
-      "required": ["uid", "email", "displayName", "role", "dealershipId", "createdAt", "updatedAt"]
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "role",
+        "sede",
+        "dealershipId",
+        "allowedApps",
+        "canManageExcel",
+        "active",
+        "inviteId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StaffDirectoryEntry": {
+      "title": "StaffDirectoryEntry",
+      "description": "Anagrafica operativa senza PII del personale abilitato nella Suite Madre per instradamento firme VGF.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "venditore",
+            "venditore_nuovo",
+            "venditore_usato",
+            "resp_nuovo",
+            "resp_usato",
+            "back_office",
+            "titolare",
+            "admin"
+          ]
+        },
+        "sede": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "inviteId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "role", "sede", "inviteId", "active", "createdAt", "updatedAt"]
+    },
+    "RoleInvite": {
+      "title": "RoleInvite",
+      "description": "Pre-registrazione utenza, ruolo e moduli abilitati gestita esclusivamente dall'F&I Manager / Admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "venditore",
+            "venditore_nuovo",
+            "venditore_usato",
+            "resp_nuovo",
+            "resp_usato",
+            "back_office",
+            "titolare",
+            "admin"
+          ]
+        },
+        "sede": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "allowedApps": {
+          "type": "array"
+        },
+        "canManageExcel": {
+          "type": "boolean"
+        },
+        "telefono": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "email",
+        "displayName",
+        "role",
+        "sede",
+        "allowedApps",
+        "canManageExcel",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "AdminGrant": {
       "title": "AdminGrant",
-      "description": "Trusted RBAC document granting F&I Manager administrative permissions.",
+      "description": "Documento RBAC fidato per amministratori F&I Manager della Suite Madre.",
       "type": "object",
       "properties": {
         "uid": {
@@ -68,7 +244,7 @@
     },
     "Brand": {
       "title": "Brand",
-      "description": "Automotive brand configured for the dealership (e.g., FIAT, JEEP, ALFA ROMEO) with active monthly period metadata.",
+      "description": "Marchio automobilistico configurato per l'Assistente Vendite con metadati del listino mensile attivo.",
       "type": "object",
       "properties": {
         "id": {
@@ -136,7 +312,7 @@
     },
     "FinancingTable": {
       "title": "FinancingTable",
-      "description": "Monthly financing matrix for one formula (L=Lineare, V=Valore VGF, D=Flex Steps, E=Leasing) under a brand.",
+      "description": "Matrice mensile finanziamenti per una formula (L, V, D, E) di un brand.",
       "type": "object",
       "properties": {
         "brandId": {
@@ -201,7 +377,7 @@
     },
     "DealershipSettings": {
       "title": "DealershipSettings",
-      "description": "Dealership external links (Stellantis, Deutsche Bank, Insidea, Google Drive insurance sheets) and notes.",
+      "description": "Collegamenti quotatori e configurazione globale concessionaria.",
       "type": "object",
       "properties": {
         "dealershipName": {
@@ -248,28 +424,425 @@
         "updatedBy",
         "updatedAt"
       ]
+    },
+    "ApprovalSignature": {
+      "title": "ApprovalSignature",
+      "description": "Stato firma digitale o flag di validazione del Responsabile Vendite Nuovo o Responsabile Vendite Usato.",
+      "type": "object",
+      "properties": {
+        "stato": {
+          "type": "string",
+          "enum": ["IN_ATTESA", "APPROVATO", "RETTIFICATO", "RESPINTO"]
+        },
+        "validazioneFlag": {
+          "type": "boolean"
+        },
+        "modalitaFirma": {
+          "type": "string",
+          "enum": ["NONE", "FLAG_VALIDAZIONE", "FIRMA_DIGITALE"]
+        },
+        "firmaSvgPath": {
+          "type": "string",
+          "maxLength": 16000
+        },
+        "codiceFirma": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "responsabileUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "responsabileNome": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "vgfCertificato": {
+          "type": "number"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "dataFirma": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "stato",
+        "validazioneFlag",
+        "modalitaFirma",
+        "firmaSvgPath",
+        "codiceFirma",
+        "responsabileUid",
+        "responsabileNome",
+        "vgfCertificato",
+        "note",
+        "dataFirma"
+      ]
+    },
+    "VgfRequest": {
+      "title": "VgfRequest",
+      "description": "Pratica di valorizzazione e doppia certificazione Valore Futuro Garantito (VGF).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "protocollo": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 40,
+          "pattern": "^VGF-[0-9]{4}-[A-Z0-9]+$"
+        },
+        "venditoreUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "venditoreNome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "sede": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "reviewerUids": {
+          "type": "array"
+        },
+        "clienteNome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "clienteNomeProp": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "clienteCognome": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "tipoVgf": {
+          "type": "string",
+          "enum": [
+            "FREE_VALUE",
+            "RATEALE_FIDELIZZANTE",
+            "FIAT_PIU_PROMO",
+            "LANCIA_PIU_PROMO",
+            "JEEP_EXCELLENCE_PROMO",
+            "LIBERAMENTE_ALFA_PROMO",
+            "LEAP_VALUE_PROMO",
+            "SAFE_AND_FREE"
+          ]
+        },
+        "riferimentoPratica": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "tipoVendita": {
+          "type": "string",
+          "enum": ["NUOVO", "USATO", "KM0"]
+        },
+        "marca": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "modello": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "allestimento": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "alimentazione": {
+          "type": "string",
+          "enum": ["Benzina", "Diesel", "Mild Hybrid", "Full Hybrid", "Plug-in Hybrid", "Elettrica", "GPL/Metano"]
+        },
+        "cambio": {
+          "type": "string",
+          "enum": ["Manuale", "Automatico"]
+        },
+        "targaOTelaio": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "kmAttuali": {
+          "type": "number"
+        },
+        "prezzoListino": {
+          "type": "number"
+        },
+        "prezzoVendita": {
+          "type": "number"
+        },
+        "durataMesi": {
+          "type": "number"
+        },
+        "kmAnnui": {
+          "type": "number"
+        },
+        "anticipo": {
+          "type": "number"
+        },
+        "rataMensile": {
+          "type": "number"
+        },
+        "codiceCampagna": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "vgfProposto": {
+          "type": "number"
+        },
+        "vgfPercentualeListino": {
+          "type": "number"
+        },
+        "valoreRiferimentoEurotax": {
+          "type": "number"
+        },
+        "noteVenditore": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "stato": {
+          "type": "string",
+          "enum": ["IN_ATTESA", "PARZIALE", "CERTIFICATO", "RETTIFICA_RICHIESTA", "RESPINTO"]
+        },
+        "isUfficiale": {
+          "type": "boolean"
+        },
+        "approvazioneNuovo": {
+          "$ref": "#/entities/ApprovalSignature"
+        },
+        "approvazioneUsato": {
+          "$ref": "#/entities/ApprovalSignature"
+        },
+        "vgfFinaleCertificato": {
+          "type": "number"
+        },
+        "dataCertificazioneFinale": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "congelato": {
+          "type": "boolean"
+        },
+        "motivoBlocco": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "congelatoDaUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "congelatoDaNome": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "congelatoIl": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "protocollo",
+        "venditoreUid",
+        "venditoreNome",
+        "sede",
+        "reviewerUids",
+        "clienteNome",
+        "tipoVendita",
+        "marca",
+        "modello",
+        "allestimento",
+        "alimentazione",
+        "cambio",
+        "targaOTelaio",
+        "kmAttuali",
+        "prezzoVendita",
+        "durataMesi",
+        "kmAnnui",
+        "vgfProposto",
+        "noteVenditore",
+        "stato",
+        "isUfficiale",
+        "approvazioneNuovo",
+        "approvazioneUsato",
+        "vgfFinaleCertificato",
+        "dataCertificazioneFinale",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VgfAuditLog": {
+      "title": "VgfAuditLog",
+      "description": "Voce immutabile del registro storico certificazioni VGF.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorNome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": [
+            "venditore",
+            "venditore_nuovo",
+            "venditore_usato",
+            "resp_nuovo",
+            "resp_usato",
+            "back_office",
+            "titolare",
+            "admin"
+          ]
+        },
+        "azione": {
+          "type": "string",
+          "enum": [
+            "RICHIESTA_CREATA",
+            "RICHIESTA_AGGIORNATA",
+            "FIRMA_RESP_NUOVO",
+            "FIRMA_RESP_USATO",
+            "RETTIFICA_PROPOSTA",
+            "CERTIFICATO_EMESSO",
+            "PRATICA_RESPINTA",
+            "CERTIFICATO_CONGELATO",
+            "CERTIFICATO_SCONGELATO"
+          ]
+        },
+        "vgfValore": {
+          "type": "number"
+        },
+        "dettagli": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "visibleToUids": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "requestId", "actorUid", "actorNome", "actorRole", "azione", "vgfValore", "dettagli", "visibleToUids", "createdAt"]
+    },
+    "ApproverWhatsAppContact": {
+      "title": "ApproverWhatsAppContact",
+      "description": "Recapito WhatsApp operativo del confermatore Nuovo o Usato.",
+      "type": "object",
+      "properties": {
+        "side": {
+          "type": "string",
+          "enum": ["nuovo", "usato"]
+        },
+        "responsabileUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "responsabileNome": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "telefono": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["side", "responsabileUid", "responsabileNome", "telefono", "updatedByUid", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Dealership user profiles (PII restricted to owner and admin)."
+      "description": "Profili utente privati Suite Madre con ruolo RBAC e moduli abilitati."
+    },
+    "/staff_directory/{userId}": {
+      "schema": { "$ref": "#/entities/StaffDirectoryEntry" },
+      "description": "Anagrafica operativa senza PII per instradamento firme."
+    },
+    "/role_invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/RoleInvite" },
+      "description": "Pre-registrazioni utenze, ruoli e moduli gestiti dall'Admin."
     },
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminGrant" },
-      "description": "Trusted admin role records for F&I Managers."
+      "description": "Grant RBAC amministratori F&I Manager."
     },
     "/brands/{brandId}": {
       "schema": { "$ref": "#/entities/Brand" },
-      "description": "Automotive brands managed by the dealership."
+      "description": "Marchi automobilistici Assistente Vendite."
     },
     "/brands/{brandId}/tables/{formulaId}": {
       "schema": { "$ref": "#/entities/FinancingTable" },
-      "description": "Monthly financing tables (L, V, D, E) belonging to a brand."
+      "description": "Matrici finanziamenti mensili (L, V, D, E) per brand."
     },
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/DealershipSettings" },
-      "description": "Global dealership external quotator links and configuration."
+      "description": "Impostazioni e collegamenti quotatori concessionaria."
+    },
+    "/whatsapp_confermatori/{side}": {
+      "schema": { "$ref": "#/entities/ApproverWhatsAppContact" },
+      "description": "Recapiti WhatsApp operativi dei confermatori VGF Nuovo/Usato."
+    },
+    "/vgf_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/VgfRequest" },
+      "description": "Pratiche Certificazione Valore VGF."
+    },
+    "/vgf_requests/{requestId}/audit_log/{logId}": {
+      "schema": { "$ref": "#/entities/VgfAuditLog" },
+      "description": "Registro storico immutabile azioni su pratiche VGF."
     }
   }
 }
