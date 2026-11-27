@@ -19,7 +19,6 @@ export interface BrandDoc {
   active: boolean;
   rowCounts: RowCounts;
   updatedBy: string;
-  updatedByEmail: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

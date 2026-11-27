@@ -3,9 +3,12 @@ import {
   AlertCircle,
   CheckCircle2,
   ClipboardPaste,
+  Cloud,
+  CloudOff,
   Download,
   FileSpreadsheet,
   Link2,
+  LogOut,
   Plus,
   RefreshCw,
   Shield,
@@ -16,6 +19,7 @@ import {
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   BRAND_PRESETS,
+  DEALERSHIP_ID,
   FORMULA_META,
   FORMULA_ORDER,
 } from '../constants/packages';
@@ -26,14 +30,23 @@ import {
   saveFormulaTables,
   seedFiatNovember2026,
   setTeamUserRole,
+  slugifyBrandId,
+  syncLocalStoreToCloud,
   upsertBrand,
 } from '../services/firestoreService';
+import {
+  clearLocalStore,
+  getBuiltinFiatBundle,
+  hasLocalChanges,
+  type LocalPortalStore,
+} from '../services/localStore';
 import type {
   BrandDoc,
   DealershipSettingsDoc,
   FinancingTableDoc,
   FormulaCode,
   ParsedSheetData,
+  RowCounts,
   TableRowMap,
   UserProfileDoc,
 } from '../types';
@@ -47,7 +60,12 @@ interface AdminPanelProps {
   initialBrandId: string;
   currentBrandTables: Partial<Record<FormulaCode, FinancingTableDoc>>;
   settings: DealershipSettingsDoc;
+  isCloudAdmin: boolean;
   currentUserEmail: string;
+  localStore: LocalPortalStore;
+  onUpdateLocalStore: (updater: (prev: LocalPortalStore) => LocalPortalStore) => void;
+  onOpenCloudAuth: () => void;
+  onCloudSignOut: () => void;
   onSelectBrand: (brandId: string) => void;
   onDoneNavigateToWorkspace: (brandId: string) => void;
 }
@@ -57,7 +75,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   initialBrandId,
   currentBrandTables,
   settings,
+  isCloudAdmin,
   currentUserEmail,
+  localStore,
+  onUpdateLocalStore,
+  onOpenCloudAuth,
+  onCloudSignOut,
   onSelectBrand,
   onDoneNavigateToWorkspace,
 }) => {
@@ -94,7 +117,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const isBootstrappedAdmin =
-    currentUserEmail.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+    isCloudAdmin && currentUserEmail.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+  const pendingLocalSync = hasLocalChanges(localStore);
 
   useEffect(() => {
     if (initialBrandId && brands.some((b) => b.id === initialBrandId)) {
@@ -152,6 +176,67 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
+  const applyTablesLocally = (
+    brandId: string,
+    nextPeriod: string,
+    sourceFileName: string,
+    tablesToSave: Partial<Record<FormulaCode, { headers: string[]; rows: TableRowMap[] }>>
+  ): RowCounts => {
+    const existingBrand = brands.find((b) => b.id === brandId);
+    const nextCounts: RowCounts = {
+      L: existingBrand?.rowCounts?.L ?? 0,
+      V: existingBrand?.rowCounts?.V ?? 0,
+      D: existingBrand?.rowCounts?.D ?? 0,
+      E: existingBrand?.rowCounts?.E ?? 0,
+    };
+
+    const nextTableDocs: Partial<Record<FormulaCode, FinancingTableDoc>> = {};
+    (Object.keys(tablesToSave) as FormulaCode[]).forEach((formula) => {
+      const entry = tablesToSave[formula];
+      if (!entry) return;
+      nextCounts[formula] = entry.rows.length;
+      nextTableDocs[formula] = {
+        brandId,
+        formula,
+        dealershipId: DEALERSHIP_ID,
+        periodLabel: nextPeriod,
+        headers: entry.headers,
+        rows: entry.rows,
+        rowCount: entry.rows.length,
+        sourceFileName,
+        updatedBy: 'local',
+      };
+    });
+
+    onUpdateLocalStore((prev) => ({
+      ...prev,
+      deletedBrandIds: prev.deletedBrandIds.filter((id) => id !== brandId),
+      brands: {
+        ...prev.brands,
+        [brandId]: {
+          id: brandId,
+          name: existingBrand?.name || brandId.toUpperCase(),
+          accentColor: existingBrand?.accentColor || '#B00014',
+          periodLabel: nextPeriod,
+          dealershipId: DEALERSHIP_ID,
+          sortOrder: existingBrand?.sortOrder ?? brands.length,
+          active: true,
+          rowCounts: nextCounts,
+          updatedBy: 'local',
+        },
+      },
+      tables: {
+        ...prev.tables,
+        [brandId]: {
+          ...(prev.tables[brandId] ?? {}),
+          ...nextTableDocs,
+        },
+      },
+    }));
+
+    return nextCounts;
+  };
+
   const handlePublishExcel = async () => {
     if (!targetBrandId) {
       setFeedback({ type: 'error', text: 'Seleziona o crea prima un brand.' });
@@ -178,16 +263,28 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setBusy(true);
     setFeedback(null);
     try {
-      const nextCounts = await saveFormulaTables({
-        brandId: targetBrandId,
-        periodLabel,
-        sourceFileName: uploadedFileName || 'Importazione Excel',
-        tables: tablesToSave,
-      });
       const brandName = brands.find((b) => b.id === targetBrandId)?.name || targetBrandId;
+      let nextCounts: RowCounts;
+
+      if (isCloudAdmin) {
+        nextCounts = await saveFormulaTables({
+          brandId: targetBrandId,
+          periodLabel,
+          sourceFileName: uploadedFileName || 'Importazione Excel',
+          tables: tablesToSave,
+        });
+      } else {
+        nextCounts = applyTablesLocally(
+          targetBrandId,
+          periodLabel,
+          uploadedFileName || 'Importazione Excel',
+          tablesToSave
+        );
+      }
+
       setFeedback({
         type: 'success',
-        text: `Listino ${brandName} (${periodLabel}) pubblicato con successo (${mappedCount} formule aggiornate · Lineare ${nextCounts.L}, VGF ${nextCounts.V}, Flex ${nextCounts.D}, Leasing ${nextCounts.E}).`,
+        text: `Listino ${brandName} (${periodLabel}) salvato ${isCloudAdmin ? 'sul Cloud' : 'in modalità libera'} (${mappedCount} formule · Lineare ${nextCounts.L}, VGF ${nextCounts.V}, Flex ${nextCounts.D}, Leasing ${nextCounts.E}).`,
       });
       setParsedSheets([]);
       setUploadedFileName('');
@@ -195,7 +292,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Impossibile pubblicare il listino.',
+        text: err instanceof Error ? err.message : 'Impossibile salvare il listino.',
       });
     } finally {
       setBusy(false);
@@ -221,14 +318,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setBusy(true);
     setFeedback(null);
     try {
-      await saveFormulaTables({
-        brandId: targetBrandId,
-        periodLabel,
-        sourceFileName: `Incolla Excel (${FORMULA_META[pasteFormula].shortLabel})`,
-        tables: {
-          [pasteFormula]: pastePreview,
-        },
-      });
+      const src = `Incolla Excel (${FORMULA_META[pasteFormula].shortLabel})`;
+      if (isCloudAdmin) {
+        await saveFormulaTables({
+          brandId: targetBrandId,
+          periodLabel,
+          sourceFileName: src,
+          tables: {
+            [pasteFormula]: pastePreview,
+          },
+        });
+      } else {
+        applyTablesLocally(targetBrandId, periodLabel, src, { [pasteFormula]: pastePreview });
+      }
       const brandName = brands.find((b) => b.id === targetBrandId)?.name || targetBrandId;
       setFeedback({
         type: 'success',
@@ -253,12 +355,36 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setBusy(true);
     setFeedback(null);
     try {
-      const newId = await upsertBrand({
-        name: newBrandName,
-        accentColor: newBrandColor,
-        periodLabel: newBrandPeriod,
-        sortOrder: newBrandSort,
-      });
+      let newId: string;
+      if (isCloudAdmin) {
+        newId = await upsertBrand({
+          name: newBrandName,
+          accentColor: newBrandColor,
+          periodLabel: newBrandPeriod,
+          sortOrder: newBrandSort,
+        });
+      } else {
+        newId = slugifyBrandId(newBrandName);
+        onUpdateLocalStore((prev) => ({
+          ...prev,
+          deletedBrandIds: prev.deletedBrandIds.filter((id) => id !== newId),
+          brands: {
+            ...prev.brands,
+            [newId]: {
+              id: newId,
+              name: newBrandName.trim().toUpperCase().slice(0, 60),
+              accentColor: newBrandColor,
+              periodLabel: newBrandPeriod.trim().slice(0, 60) || 'Listino Attivo',
+              dealershipId: DEALERSHIP_ID,
+              sortOrder: newBrandSort,
+              active: true,
+              rowCounts: prev.brands[newId]?.rowCounts ?? { L: 0, V: 0, D: 0, E: 0 },
+              updatedBy: 'local',
+            },
+          },
+        }));
+      }
+
       setFeedback({
         type: 'success',
         text: `Brand ${newBrandName.toUpperCase()} salvato. Ora puoi caricare il relativo file Excel mensile.`,
@@ -281,7 +407,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setBusy(true);
     setFeedback(null);
     try {
-      await seedFiatNovember2026();
+      if (isCloudAdmin) {
+        await seedFiatNovember2026();
+      } else {
+        const builtin = getBuiltinFiatBundle();
+        onUpdateLocalStore((prev) => ({
+          ...prev,
+          deletedBrandIds: prev.deletedBrandIds.filter((id) => id !== 'fiat'),
+          brands: {
+            ...prev.brands,
+            fiat: builtin.brand,
+          },
+          tables: {
+            ...prev.tables,
+            fiat: builtin.tables,
+          },
+        }));
+      }
       setFeedback({
         type: 'success',
         text: 'Listino completo FIAT Novembre 2026 caricato (1.025 righe su Lineare, VGF, Flex e Leasing).',
@@ -302,7 +444,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setBusy(true);
     setFeedback(null);
     try {
-      await deleteBrandAndTables(brand.id);
+      if (isCloudAdmin) {
+        await deleteBrandAndTables(brand.id);
+      } else {
+        onUpdateLocalStore((prev) => {
+          const nextBrands = { ...prev.brands };
+          delete nextBrands[brand.id];
+          const nextTables = { ...prev.tables };
+          delete nextTables[brand.id];
+          return {
+            ...prev,
+            brands: nextBrands,
+            tables: nextTables,
+            deletedBrandIds: Array.from(new Set([...prev.deletedBrandIds, brand.id])),
+          };
+        });
+      }
       setFeedback({ type: 'success', text: `Brand ${brand.name} rimosso dal portale.` });
     } catch (err) {
       setFeedback({
@@ -319,18 +476,47 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setBusy(true);
     setFeedback(null);
     try {
-      await saveDealershipSettings({
+      const clean = {
         dealershipName: settingsForm.dealershipName,
         stellantisUrl: settingsForm.stellantisUrl,
         deutscheBankUrl: settingsForm.deutscheBankUrl,
         insideaUrl: settingsForm.insideaUrl,
         insuranceDriveUrl: settingsForm.insuranceDriveUrl,
-      });
+      };
+      if (isCloudAdmin) {
+        await saveDealershipSettings(clean);
+      } else {
+        onUpdateLocalStore((prev) => ({
+          ...prev,
+          settings: clean,
+        }));
+      }
       setFeedback({ type: 'success', text: 'Impostazioni e collegamenti quotatori salvati.' });
     } catch (err) {
       setFeedback({
         type: 'error',
         text: err instanceof Error ? err.message : 'Errore nel salvataggio impostazioni.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSyncLocalToCloud = async () => {
+    if (!isCloudAdmin) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await syncLocalStoreToCloud(localStore);
+      onUpdateLocalStore(() => clearLocalStore());
+      setFeedback({
+        type: 'success',
+        text: 'Tutte le modifiche locali sono state sincronizzate sul Cloud e sono ora visibili a tutti i venditori.',
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Errore durante la sincronizzazione cloud.',
       });
     } finally {
       setBusy(false);
@@ -391,6 +577,63 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               Torna ai listini venditori
             </button>
           )}
+        </div>
+
+        {/* Optional Cloud Sync Bar (Portal works freely without login) */}
+        <div className="mt-4 p-3.5 rounded-lg border border-slate-200 bg-[#F8FAFC] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-2.5 text-xs text-slate-700">
+            {isCloudAdmin ? (
+              <Cloud className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5 sm:mt-0" />
+            ) : (
+              <CloudOff className="w-4 h-4 text-slate-500 shrink-0 mt-0.5 sm:mt-0" />
+            )}
+            <span>
+              {isCloudAdmin ? (
+                <>
+                  <strong>Sincronizzazione Cloud attiva</strong> ({currentUserEmail}) — ogni
+                  caricamento Excel aggiorna istantaneamente il link condiviso per tutti i venditori.
+                </>
+              ) : (
+                <>
+                  <strong>Accesso libero attivo:</strong> puoi caricare file Excel e gestire i brand
+                  su questo browser senza login. Per pubblicare i nuovi listini sul database cloud
+                  per tutti i venditori, collega opzionalmente il profilo F&amp;I Manager.
+                </>
+              )}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {isCloudAdmin && pendingLocalSync && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleSyncLocalToCloud}
+                className="px-3 py-1.5 bg-[#B00014] hover:bg-[#930011] text-white text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap"
+              >
+                Sincronizza modifiche locali sul Cloud
+              </button>
+            )}
+            {isCloudAdmin ? (
+              <button
+                type="button"
+                onClick={onCloudSignOut}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Disconnetti Cloud
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenCloudAuth}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap"
+              >
+                <Cloud className="w-3.5 h-3.5 text-[#B00014]" />
+                Collega Cloud F&amp;I (opzionale)
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Sub-navigation */}

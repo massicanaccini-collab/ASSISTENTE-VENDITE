@@ -81,12 +81,12 @@ service cloud.firestore {
     function isValidBrand(data) {
       return data.keys().hasAll([
           'id', 'name', 'accentColor', 'periodLabel', 'dealershipId',
-          'sortOrder', 'active', 'rowCounts', 'updatedBy', 'updatedByEmail',
+          'sortOrder', 'active', 'rowCounts', 'updatedBy',
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'id', 'name', 'accentColor', 'periodLabel', 'dealershipId',
-          'sortOrder', 'active', 'rowCounts', 'updatedBy', 'updatedByEmail',
+          'sortOrder', 'active', 'rowCounts', 'updatedBy',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -101,7 +101,6 @@ service cloud.firestore {
         && isValidRowCounts(data.rowCounts)
         && isValidId(data.updatedBy)
         && data.updatedBy == request.auth.uid
-        && data.updatedByEmail is string && data.updatedByEmail.size() >= 3 && data.updatedByEmail.size() <= 254
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -181,9 +180,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Tier 1: Admin can update role or displayName
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'updatedAt'])) ||
-          // Tier 2: Owner can update only displayName (cannot escalate role)
           (isOwner(userId) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
         );
 
@@ -209,11 +206,11 @@ service cloud.firestore {
     }
 
     // =========================================================================
-    // Collection: /brands/{brandId}
+    // Collection: /brands/{brandId} (Public Read Catalog, Admin-Only Write)
     // =========================================================================
     match /brands/{brandId} {
-      allow get: if isSignedIn() && isValidId(brandId);
-      allow list: if isSignedIn() && resource.data.dealershipId == 'gruppo-palmucci';
+      allow get: if isValidId(brandId);
+      allow list: if resource.data.dealershipId == 'gruppo-palmucci';
 
       allow create: if isEmailVerified()
         && isValidId(brandId)
@@ -241,16 +238,14 @@ service cloud.firestore {
 
       // =======================================================================
       // Subcollection: /brands/{brandId}/tables/{formulaId}
-      // Master Gate: Requires existing parent /brands/{brandId}
+      // Public Read Financing Matrices (No PII), Admin-Only Write
       // =======================================================================
       match /tables/{formulaId} {
-        allow get: if isSignedIn()
-          && isValidId(brandId)
+        allow get: if isValidId(brandId)
           && formulaId in ['L', 'V', 'D', 'E']
           && exists(/databases/$(database)/documents/brands/$(brandId));
 
-        allow list: if isSignedIn()
-          && resource.data.dealershipId == 'gruppo-palmucci'
+        allow list: if resource.data.dealershipId == 'gruppo-palmucci'
           && resource.data.brandId == brandId;
 
         allow create: if isEmailVerified()
@@ -289,10 +284,10 @@ service cloud.firestore {
     }
 
     // =========================================================================
-    // Collection: /settings/{settingId}
+    // Collection: /settings/{settingId} (Public Read Links, Admin-Only Write)
     // =========================================================================
     match /settings/{settingId} {
-      allow get: if isSignedIn() && isValidId(settingId) && settingId == 'dealership';
+      allow get: if isValidId(settingId) && settingId == 'dealership';
       allow list: if false;
 
       allow create: if isEmailVerified()

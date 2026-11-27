@@ -1,6 +1,7 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -13,6 +14,7 @@ import {
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
+import type { LocalPortalStore } from './localStore';
 import type { User } from 'firebase/auth';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
@@ -236,7 +238,7 @@ export async function upsertBrand(input: {
   active?: boolean;
 }): Promise<string> {
   const currentUser = auth.currentUser;
-  if (!currentUser || !currentUser.email) throw new Error('Utente non autenticato.');
+  if (!currentUser) throw new Error('Utente non autenticato.');
 
   const brandId = input.id && ID_PATTERN.test(input.id) ? input.id : slugifyBrandId(input.name);
   const path = `brands/${brandId}`;
@@ -258,7 +260,7 @@ export async function upsertBrand(input: {
         sortOrder,
         active,
         updatedBy: currentUser.uid,
-        updatedByEmail: currentUser.email.slice(0, 254),
+        updatedByEmail: deleteField(),
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -272,7 +274,6 @@ export async function upsertBrand(input: {
         active,
         rowCounts: { L: 0, V: 0, D: 0, E: 0 },
         updatedBy: currentUser.uid,
-        updatedByEmail: currentUser.email.slice(0, 254),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -306,7 +307,7 @@ export async function saveFormulaTables(params: {
   tables: Partial<Record<FormulaCode, { headers: string[]; rows: TableRowMap[] }>>;
 }): Promise<RowCounts> {
   const currentUser = auth.currentUser;
-  if (!currentUser || !currentUser.email) throw new Error('Utente non autenticato.');
+  if (!currentUser) throw new Error('Utente non autenticato.');
 
   const brandRef = doc(db, 'brands', params.brandId);
   const path = `brands/${params.brandId}/tables`;
@@ -370,7 +371,7 @@ export async function saveFormulaTables(params: {
       periodLabel: safePeriod,
       rowCounts: nextRowCounts,
       updatedBy: currentUser.uid,
-      updatedByEmail: currentUser.email.slice(0, 254),
+      updatedByEmail: deleteField(),
       updatedAt: serverTimestamp(),
     });
 
@@ -382,7 +383,7 @@ export async function saveFormulaTables(params: {
 
 export async function seedFiatNovember2026(): Promise<void> {
   const currentUser = auth.currentUser;
-  if (!currentUser || !currentUser.email) throw new Error('Utente non autenticato.');
+  if (!currentUser) throw new Error('Utente non autenticato.');
 
   const brandId = 'fiat';
   const brandRef = doc(db, 'brands', brandId);
@@ -410,7 +411,7 @@ export async function seedFiatNovember2026(): Promise<void> {
         active: true,
         rowCounts,
         updatedBy: currentUser.uid,
-        updatedByEmail: currentUser.email.slice(0, 254),
+        updatedByEmail: deleteField(),
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -424,7 +425,6 @@ export async function seedFiatNovember2026(): Promise<void> {
         active: true,
         rowCounts,
         updatedBy: currentUser.uid,
-        updatedByEmail: currentUser.email.slice(0, 254),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -463,6 +463,62 @@ export async function seedFiatNovember2026(): Promise<void> {
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function syncLocalStoreToCloud(local: LocalPortalStore): Promise<void> {
+  for (const deletedId of local.deletedBrandIds) {
+    const snap = await getDoc(doc(db, 'brands', deletedId));
+    if (snap.exists()) {
+      await deleteBrandAndTables(deletedId);
+    }
+  }
+
+  for (const brand of Object.values(local.brands)) {
+    if (local.deletedBrandIds.includes(brand.id)) continue;
+    await upsertBrand({
+      id: brand.id,
+      name: brand.name,
+      accentColor: brand.accentColor,
+      periodLabel: brand.periodLabel,
+      sortOrder: brand.sortOrder,
+      active: brand.active,
+    });
+  }
+
+  for (const [brandId, formulaMap] of Object.entries(local.tables)) {
+    if (local.deletedBrandIds.includes(brandId) || !formulaMap) continue;
+    const entries: Partial<Record<FormulaCode, { headers: string[]; rows: TableRowMap[] }>> = {};
+    let periodLabel = local.brands[brandId]?.periodLabel || 'Listino Attivo';
+    let sourceFileName = 'Importazione Excel';
+
+    for (const formula of FORMULA_ORDER) {
+      const table = formulaMap[formula];
+      if (table) {
+        entries[formula] = { headers: table.headers, rows: table.rows };
+        periodLabel = table.periodLabel || periodLabel;
+        sourceFileName = table.sourceFileName || sourceFileName;
+      }
+    }
+
+    if (Object.keys(entries).length > 0) {
+      await saveFormulaTables({
+        brandId,
+        periodLabel,
+        sourceFileName,
+        tables: entries,
+      });
+    }
+  }
+
+  if (local.settings) {
+    await saveDealershipSettings({
+      dealershipName: local.settings.dealershipName,
+      stellantisUrl: local.settings.stellantisUrl,
+      deutscheBankUrl: local.settings.deutscheBankUrl,
+      insideaUrl: local.settings.insideaUrl,
+      insuranceDriveUrl: local.settings.insuranceDriveUrl,
+    });
   }
 }
 

@@ -1,18 +1,17 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, sendEmailVerification, signOut, type User } from 'firebase/auth';
 import {
   AlertTriangle,
   ExternalLink,
   FileSpreadsheet,
-  LogOut,
   Menu,
   Plus,
   RefreshCw,
   Upload,
   X,
 } from 'lucide-react';
-import { AuthScreen } from './components/AuthScreen';
 import { AdminPanel } from './components/AdminPanel';
+import { AuthScreen } from './components/AuthScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FinancingWorkspace } from './components/FinancingWorkspace';
 import { InsuranceLegend } from './components/InsuranceLegend';
@@ -26,45 +25,61 @@ import {
   subscribeDealershipSettings,
   syncUserProfile,
 } from './services/firestoreService';
+import {
+  loadLocalStore,
+  mergeBrands,
+  mergeBrandTables,
+  mergeSettings,
+  persistLocalStore,
+  type LocalPortalStore,
+} from './services/localStore';
 import type { BrandDoc, DealershipSettingsDoc, FinancingTableDoc, FormulaCode } from './types';
 
 type ActiveView = 'workspace' | 'packages' | 'admin';
 
 function PortalShell() {
+  // Optional background Firebase Auth state (never blocks portal access)
   const [user, setUser] = useState<User | null>(null);
   const [emailVerified, setEmailVerified] = useState(false);
-  const [authReady, setAuthReady] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [isCloudAdmin, setIsCloudAdmin] = useState(false);
+  const [showCloudAuthModal, setShowCloudAuthModal] = useState(false);
+  const [verifySent, setVerifySent] = useState(false);
 
-  const [brands, setBrands] = useState<BrandDoc[]>([]);
-  const [brandsLoaded, setBrandsLoaded] = useState(false);
-  const [selectedBrandId, setSelectedBrandId] = useState<string>('');
-  const [brandTables, setBrandTables] = useState<Partial<Record<FormulaCode, FinancingTableDoc>>>(
+  // Cloud Firestore state (public read, zero login required)
+  const [cloudBrands, setCloudBrands] = useState<BrandDoc[]>([]);
+  const [cloudLoaded, setCloudLoaded] = useState(false);
+  const [cloudTables, setCloudTables] = useState<Partial<Record<FormulaCode, FinancingTableDoc>>>(
     {}
   );
-  const [loadingTables, setLoadingTables] = useState(false);
-  const [settings, setSettings] = useState<DealershipSettingsDoc>(DEFAULT_SETTINGS);
+  const [cloudSettings, setCloudSettings] = useState<DealershipSettingsDoc>(DEFAULT_SETTINGS);
+  const [loadingCloudTables, setLoadingCloudTables] = useState(false);
 
+  // Local browser state (so anyone with the link can operate freely without auth)
+  const [localStore, setLocalStore] = useState<LocalPortalStore>(() => loadLocalStore());
+
+  // Navigation & UI state
+  const [selectedBrandId, setSelectedBrandId] = useState<string>('fiat');
   const [activeView, setActiveView] = useState<ActiveView>('workspace');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [seedingFiat, setSeedingFiat] = useState(false);
-  const [verifySent, setVerifySent] = useState(false);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const autoSeedAttemptedRef = useRef(false);
 
-  // 1. Authentication listener
+  const handleUpdateLocalStore = (updater: (prev: LocalPortalStore) => LocalPortalStore) => {
+    setLocalStore((prev) => {
+      const next = updater(prev);
+      persistLocalStore(next);
+      return next;
+    });
+  };
+
+  // 1. Optional Firebase Auth listener (for Cloud Sync when F&I Manager chooses to connect)
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
       setEmailVerified(Boolean(firebaseUser?.emailVerified));
-      setRuntimeError(null);
       if (!firebaseUser) {
-        setIsAdmin(false);
-        setBrands([]);
-        setBrandsLoaded(false);
-        setBrandTables({});
-        setSelectedBrandId('');
-        setAuthReady(true);
+        setIsCloudAdmin(false);
         return;
       }
 
@@ -73,53 +88,46 @@ function PortalShell() {
           await firebaseUser.getIdToken(true);
         }
         const adminFlag = await checkIsAdmin(firebaseUser);
-        setIsAdmin(adminFlag);
+        setIsCloudAdmin(adminFlag);
         if (firebaseUser.emailVerified) {
           await syncUserProfile(firebaseUser, adminFlag);
         }
       } catch (err) {
         console.error(err);
-      } finally {
-        setAuthReady(true);
       }
     });
     return () => unsub();
   }, []);
 
-  // 2. Real-time brands & dealership settings subscription (only when authenticated)
+  // 2. Public real-time Firestore subscription (starts immediately, no login required)
   useEffect(() => {
-    if (!authReady || !user) return;
-
     const unsubBrands = subscribeBrands(
       (items) => {
-        setBrands(items);
-        setBrandsLoaded(true);
-        setSelectedBrandId((prev) => {
-          if (prev && items.some((b) => b.id === prev)) return prev;
-          return items[0]?.id || '';
-        });
+        setCloudBrands(items);
+        setCloudLoaded(true);
       },
-      (err) => setRuntimeError(err.message)
+      () => {
+        // Fallback smoothly to built-in FIAT November 2026 + local storage if offline/unavailable
+        setCloudLoaded(true);
+      }
     );
 
     const unsubSettings = subscribeDealershipSettings((docData) => {
-      setSettings(docData);
+      setCloudSettings(docData);
     });
 
     return () => {
       unsubBrands();
       unsubSettings();
     };
-  }, [authReady, user]);
+  }, []);
 
-  // 3. Auto-seed FIAT November 2026 on first admin login if database is empty
+  // 3. Auto-seed FIAT November 2026 to Cloud if F&I Manager is signed in and Cloud DB is empty
   useEffect(() => {
     if (
-      authReady &&
-      user &&
-      isAdmin &&
-      brandsLoaded &&
-      brands.length === 0 &&
+      isCloudAdmin &&
+      cloudLoaded &&
+      cloudBrands.length === 0 &&
       !autoSeedAttemptedRef.current
     ) {
       autoSeedAttemptedRef.current = true;
@@ -128,42 +136,54 @@ function PortalShell() {
         .catch((err) => setRuntimeError(err instanceof Error ? err.message : String(err)))
         .finally(() => setSeedingFiat(false));
     }
-  }, [authReady, user, isAdmin, brandsLoaded, brands.length]);
+  }, [isCloudAdmin, cloudLoaded, cloudBrands.length]);
 
-  // 4. Real-time tables subscription for the active brand
+  // Merged view: Cloud Firestore + Built-in FIAT fallback + Local edits
+  const brands = useMemo(() => mergeBrands(cloudBrands, localStore), [cloudBrands, localStore]);
+  const settings = useMemo(
+    () => mergeSettings(cloudSettings, localStore),
+    [cloudSettings, localStore]
+  );
+
+  // Ensure selectedBrandId always points to an available brand
   useEffect(() => {
-    if (!authReady || !user || !selectedBrandId) {
-      setBrandTables({});
+    if (brands.length > 0 && !brands.some((b) => b.id === selectedBrandId)) {
+      setSelectedBrandId(brands[0].id);
+    }
+  }, [brands, selectedBrandId]);
+
+  const selectedExistsInCloud = useMemo(
+    () => cloudBrands.some((b) => b.id === selectedBrandId),
+    [cloudBrands, selectedBrandId]
+  );
+
+  // 4. Public real-time tables subscription for the active cloud brand
+  useEffect(() => {
+    if (!selectedBrandId || !selectedExistsInCloud) {
+      setCloudTables({});
+      setLoadingCloudTables(false);
       return;
     }
 
-    setLoadingTables(true);
+    setLoadingCloudTables(true);
     const unsub = subscribeBrandTables(
       selectedBrandId,
       (tablesMap) => {
-        setBrandTables(tablesMap);
-        setLoadingTables(false);
+        setCloudTables(tablesMap);
+        setLoadingCloudTables(false);
       },
-      (err) => {
-        setRuntimeError(err.message);
-        setLoadingTables(false);
+      () => {
+        setLoadingCloudTables(false);
       }
     );
 
     return () => unsub();
-  }, [authReady, user, selectedBrandId]);
+  }, [selectedBrandId, selectedExistsInCloud]);
 
-  const handleManualSeedFiat = async () => {
-    setSeedingFiat(true);
-    setRuntimeError(null);
-    try {
-      await seedFiatNovember2026();
-    } catch (err) {
-      setRuntimeError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSeedingFiat(false);
-    }
-  };
+  const brandTables = useMemo(
+    () => mergeBrandTables(selectedBrandId, cloudTables, localStore, cloudBrands.length > 0),
+    [selectedBrandId, cloudTables, localStore, cloudBrands.length]
+  );
 
   const handleResendVerification = async () => {
     if (!user) return;
@@ -185,25 +205,10 @@ function PortalShell() {
       setEmailVerified(true);
       setUser(refreshed);
       const adminFlag = await checkIsAdmin(refreshed);
-      setIsAdmin(adminFlag);
+      setIsCloudAdmin(adminFlag);
       await syncUserProfile(refreshed, adminFlag);
     }
   };
-
-  if (!authReady) {
-    return (
-      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
-        <div className="flex items-center gap-3 text-sm font-medium text-slate-600">
-          <RefreshCw className="w-4 h-4 animate-spin text-[#B00014]" />
-          Avvio portale Gruppo Palmucci F&amp;I...
-        </div>
-      </div>
-    );
-  }
-
-  if (!user) {
-    return <AuthScreen />;
-  }
 
   const activeBrand = brands.find((b) => b.id === selectedBrandId) ?? null;
 
@@ -221,31 +226,21 @@ function PortalShell() {
           <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
             Brand Concessionaria
           </span>
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveView('admin');
-                setMobileSidebarOpen(false);
-              }}
-              title="Aggiungi o gestisci brand"
-              className="p-1 text-slate-500 hover:text-slate-900 rounded cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              setActiveView('admin');
+              setMobileSidebarOpen(false);
+            }}
+            title="Aggiungi o gestisci brand"
+            className="p-1 text-slate-500 hover:text-slate-900 rounded cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+          </button>
         </div>
 
-        {!brandsLoaded ? (
-          <div className="space-y-2 px-2">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="h-11 bg-slate-100 rounded-lg animate-pulse" />
-            ))}
-          </div>
-        ) : brands.length === 0 ? (
-          <div className="px-2 py-4 text-xs text-slate-500">
-            Nessun brand attivo.
-          </div>
+        {brands.length === 0 ? (
+          <div className="px-2 py-4 text-xs text-slate-500">Nessun brand attivo.</div>
         ) : (
           <div className="space-y-1">
             {brands.map((b) => {
@@ -326,11 +321,9 @@ function PortalShell() {
 
         <div className="mt-4 pt-3 border-t border-slate-200 px-2">
           <p className="text-xs font-semibold text-slate-800 truncate">
-            {user.displayName || user.email}
+            {settings.dealershipName}
           </p>
-          <p className="text-[11px] text-slate-500 mt-0.5">
-            {isAdmin ? 'F&I Manager' : 'Venditore'}
-          </p>
+          <p className="text-[11px] text-slate-500 mt-0.5">Portale F&amp;I · Accesso libero</p>
         </div>
       </div>
     </div>
@@ -384,19 +377,17 @@ function PortalShell() {
             >
               Pacchetti Assicurativi
             </button>
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={() => setActiveView('admin')}
-                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 ${
-                  activeView === 'admin'
-                    ? 'text-slate-950 border-[#B00014]'
-                    : 'border-transparent hover:text-slate-950'
-                }`}
-              >
-                Gestione Excel
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setActiveView('admin')}
+              className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 ${
+                activeView === 'admin'
+                  ? 'text-slate-950 border-[#B00014]'
+                  : 'border-transparent hover:text-slate-950'
+              }`}
+            >
+              Gestione Excel
+            </button>
             <a
               href={settings.stellantisUrl}
               target="_blank"
@@ -417,26 +408,37 @@ function PortalShell() {
 
           {/* Zone 3: 1 Primary Action */}
           <div className="shrink-0">
-            <button
-              type="button"
-              onClick={() => signOut(auth)}
-              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:text-slate-950 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Esci
-            </button>
+            {activeView === 'admin' ? (
+              <button
+                type="button"
+                onClick={() => setActiveView('workspace')}
+                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:text-slate-950 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Torna ai Listini
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setActiveView('admin')}
+                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-white bg-[#B00014] hover:bg-[#930011] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                Carica Excel
+              </button>
+            )}
           </div>
         </div>
       </header>
 
-      {/* Unverified email notice (for Email/Password signups) */}
-      {!emailVerified && (
+      {/* Unverified email notice (shown only if someone voluntarily signed in with unverified email) */}
+      {user && !emailVerified && (
         <div className="no-print bg-amber-50 border-b border-amber-200 px-6 py-2.5">
           <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
             <div className="flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
               <span>
-                Email <strong>{user.email}</strong> non ancora verificata. Controlla la casella di posta per abilitare il profilo completo e i permessi di modifica.
+                Email <strong>{user.email}</strong> non ancora verificata per la sincronizzazione
+                cloud.
               </span>
             </div>
             <div className="flex items-center gap-3">
@@ -445,7 +447,7 @@ function PortalShell() {
                 onClick={handleResendVerification}
                 className="font-semibold underline cursor-pointer"
               >
-                {verifySent ? 'Email inviata' : 'Invia di nuovo link'}
+                {verifySent ? 'Email inviata' : 'Invia link di verifica'}
               </button>
               <button
                 type="button"
@@ -508,26 +510,29 @@ function PortalShell() {
             >
               Pacchetti
             </button>
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={() => setActiveView('admin')}
-                className={`flex-1 py-2 text-xs font-semibold rounded-md cursor-pointer ${
-                  activeView === 'admin' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
-                }`}
-              >
-                Excel
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setActiveView('admin')}
+              className={`flex-1 py-2 text-xs font-semibold rounded-md cursor-pointer ${
+                activeView === 'admin' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              Excel
+            </button>
           </div>
 
-          {activeView === 'admin' && isAdmin ? (
+          {activeView === 'admin' ? (
             <AdminPanel
               brands={brands}
               initialBrandId={selectedBrandId}
               currentBrandTables={brandTables}
               settings={settings}
-              currentUserEmail={user.email || ''}
+              isCloudAdmin={isCloudAdmin}
+              currentUserEmail={user?.email || ''}
+              localStore={localStore}
+              onUpdateLocalStore={handleUpdateLocalStore}
+              onOpenCloudAuth={() => setShowCloudAuthModal(true)}
+              onCloudSignOut={() => signOut(auth)}
               onSelectBrand={setSelectedBrandId}
               onDoneNavigateToWorkspace={(bId) => {
                 setSelectedBrandId(bId);
@@ -542,29 +547,19 @@ function PortalShell() {
             <div className="bg-white border border-slate-200 rounded-xl p-12 text-center">
               <RefreshCw className="w-7 h-7 animate-spin text-[#B00014] mx-auto mb-3" />
               <h2 className="font-display text-lg font-bold text-slate-900">
-                Caricamento listino FIAT Novembre 2026 in corso...
+                Sincronizzazione listino FIAT Novembre 2026 in corso...
               </h2>
               <p className="text-xs text-slate-500 mt-1">
-                Importazione delle 1.025 configurazioni (Lineare, VGF, Flex Steps e Leasing) nel database cloud.
+                Salvataggio delle 1.025 configurazioni sul database cloud.
               </p>
-            </div>
-          ) : !brandsLoaded ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-              <div className="h-8 w-56 bg-slate-100 rounded animate-pulse" />
-              <div className="grid grid-cols-4 gap-3">
-                {[0, 1, 2, 3].map((i) => (
-                  <div key={i} className="h-20 bg-slate-100 rounded-lg animate-pulse" />
-                ))}
-              </div>
-              <div className="h-32 bg-slate-100 rounded-lg animate-pulse" />
             </div>
           ) : activeBrand ? (
             <FinancingWorkspace
               brand={activeBrand}
               tables={brandTables}
-              loadingTables={loadingTables}
+              loadingTables={loadingCloudTables && Object.keys(brandTables).length === 0}
               settings={settings}
-              isAdmin={isAdmin}
+              isAdmin={true}
               onOpenAdminImport={(bId) => {
                 setSelectedBrandId(bId);
                 setActiveView('admin');
@@ -574,36 +569,34 @@ function PortalShell() {
             <div className="bg-white border border-slate-200 rounded-xl p-12 text-center">
               <FileSpreadsheet className="w-10 h-10 text-slate-400 mx-auto mb-3" />
               <h2 className="font-display text-xl font-bold text-slate-900">
-                Nessun listino ancora pubblicato
+                Nessun listino attivo
               </h2>
               <p className="text-sm text-slate-500 mt-1.5 max-w-md mx-auto">
-                {isAdmin
-                  ? 'Carica subito il listino FIAT Novembre 2026 dal file allegato oppure importa un file Excel mensile per i brand della concessionaria.'
-                  : 'L’F&I Manager non ha ancora pubblicato i listini mensili. Riprova tra qualche istante.'}
+                Apri Gestione Excel per caricare un file mensile oppure ripristinare il listino
+                FIAT Novembre 2026.
               </p>
-              {isAdmin && (
-                <div className="mt-6 flex flex-wrap justify-center gap-3">
-                  <button
-                    type="button"
-                    onClick={handleManualSeedFiat}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#B00014] hover:bg-[#930011] text-white text-xs font-semibold rounded-lg cursor-pointer"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    Carica FIAT Novembre 2026
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveView('admin')}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg cursor-pointer"
-                  >
-                    Apri Gestione Excel &amp; Brand
-                  </button>
-                </div>
-              )}
+              <div className="mt-6 flex flex-wrap justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setActiveView('admin')}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#B00014] hover:bg-[#930011] text-white text-xs font-semibold rounded-lg cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  Apri Gestione Excel &amp; Brand
+                </button>
+              </div>
             </div>
           )}
         </main>
       </div>
+
+      {/* Optional Cloud F&I Manager Sign-in Modal (only when requested from Gestione Excel) */}
+      {showCloudAuthModal && (
+        <AuthScreen
+          onClose={() => setShowCloudAuthModal(false)}
+          onAuthenticated={() => setRuntimeError(null)}
+        />
+      )}
     </div>
   );
 }

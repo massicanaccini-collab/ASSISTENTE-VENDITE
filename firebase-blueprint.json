@@ -111,11 +111,6 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "updatedByEmail": {
-          "type": "string",
-          "format": "email",
-          "maxLength": 254
-        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -135,7 +130,6 @@
         "active",
         "rowCounts",
         "updatedBy",
-        "updatedByEmail",
         "createdAt",
         "updatedAt"
       ]
