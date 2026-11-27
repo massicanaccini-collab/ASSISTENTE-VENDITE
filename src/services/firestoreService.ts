@@ -18,11 +18,14 @@ import type { LocalPortalStore } from './localStore';
 import type { User } from 'firebase/auth';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
+  BRAND_PRESETS,
   DEALERSHIP_ID,
   DEFAULT_SETTINGS,
   FORMULA_ORDER,
+  USED_BRAND_IDS,
 } from '../constants/packages';
 import fiatSeedData from '../data/fiatNovember2026.json';
+import usedSeedData from '../data/usedNovember2026.json';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import type {
   BrandDoc,
@@ -31,6 +34,7 @@ import type {
   FormulaCode,
   RowCounts,
   TableRowMap,
+  UsedMacroFormula,
   UserProfileDoc,
   UserRole,
 } from '../types';
@@ -186,7 +190,14 @@ export function subscribeDealershipSettings(
     ref,
     (snap) => {
       if (snap.exists()) {
-        onData(snap.data() as DealershipSettingsDoc);
+        const remote = snap.data() as Partial<DealershipSettingsDoc>;
+        onData({
+          ...DEFAULT_SETTINGS,
+          ...remote,
+          avveraUrl: remote.avveraUrl?.trim()
+            ? remote.avveraUrl
+            : DEFAULT_SETTINGS.avveraUrl,
+        });
       } else {
         onData(DEFAULT_SETTINGS);
       }
@@ -213,6 +224,7 @@ export async function saveDealershipSettings(
     stellantisUrl: settings.stellantisUrl.trim().slice(0, 300),
     deutscheBankUrl: settings.deutscheBankUrl.trim().slice(0, 300),
     insideaUrl: settings.insideaUrl.trim().slice(0, 300),
+    avveraUrl: (settings.avveraUrl ?? DEFAULT_SETTINGS.avveraUrl ?? '').trim().slice(0, 300),
     insuranceDriveUrl: settings.insuranceDriveUrl.trim().slice(0, 400),
     updatedBy: currentUser.uid,
     updatedAt: serverTimestamp(),
@@ -313,11 +325,39 @@ export async function saveFormulaTables(params: {
   const path = `brands/${params.brandId}/tables`;
 
   try {
-    const brandSnap = await getDoc(brandRef);
+    let brandSnap = await getDoc(brandRef);
+    let existingBrand: BrandDoc;
     if (!brandSnap.exists()) {
-      throw new Error('Brand non trovato. Crea prima il brand.');
+      const preset = BRAND_PRESETS.find((p) => p.id === params.brandId);
+      const isUsedStd = params.brandId === USED_BRAND_IDS.STANDARD;
+      const isUsedPromo = params.brandId === USED_BRAND_IDS.PROMO;
+      const fallbackName = isUsedStd
+        ? 'USATO · FORMULA STANDARD'
+        : isUsedPromo
+          ? 'USATO · FORMULA PROMO PALMUCCI'
+          : (preset?.name || params.brandId).toUpperCase().slice(0, 60);
+      const fallbackColor = sanitizeColor(
+        isUsedStd ? '#0B1F42' : isUsedPromo ? '#B00014' : preset?.accentColor || '#1E293B'
+      );
+      const initialPeriod = params.periodLabel.trim().slice(0, 60) || 'Listino Attivo';
+      await setDoc(brandRef, {
+        id: params.brandId,
+        name: fallbackName,
+        accentColor: fallbackColor,
+        periodLabel: initialPeriod,
+        dealershipId: DEALERSHIP_ID,
+        sortOrder: isUsedStd ? 901 : isUsedPromo ? 902 : 90,
+        active: true,
+        rowCounts: { L: 0, V: 0, D: 0, E: 0 },
+        updatedBy: currentUser.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      brandSnap = await getDoc(brandRef);
+      existingBrand = brandSnap.data() as BrandDoc;
+    } else {
+      existingBrand = brandSnap.data() as BrandDoc;
     }
-    const existingBrand = brandSnap.data() as BrandDoc;
     const nextRowCounts: RowCounts = {
       L: existingBrand.rowCounts?.L ?? 0,
       V: existingBrand.rowCounts?.V ?? 0,
@@ -463,6 +503,121 @@ export async function seedFiatNovember2026(): Promise<void> {
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function seedUsedNovember2026(): Promise<void> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) throw new Error('Utente non autenticato.');
+
+  const seed = usedSeedData as Record<
+    UsedMacroFormula,
+    Record<FormulaCode, { headers: string[]; rows: TableRowMap[] }>
+  >;
+
+  const targets: Array<{
+    macro: UsedMacroFormula;
+    brandId: string;
+    name: string;
+    accentColor: string;
+    sortOrder: number;
+  }> = [
+    {
+      macro: 'STANDARD',
+      brandId: USED_BRAND_IDS.STANDARD,
+      name: 'USATO · FORMULA STANDARD',
+      accentColor: '#0B1F42',
+      sortOrder: 901,
+    },
+    {
+      macro: 'PROMO',
+      brandId: USED_BRAND_IDS.PROMO,
+      name: 'USATO · FORMULA PROMO PALMUCCI',
+      accentColor: '#B00014',
+      sortOrder: 902,
+    },
+  ];
+
+  for (const target of targets) {
+    const brandRef = doc(db, 'brands', target.brandId);
+    const path = `brands/${target.brandId}`;
+    try {
+      const formulaSeed = seed[target.macro];
+      const rowCounts: RowCounts = {
+        L: formulaSeed.L.rows.length,
+        V: formulaSeed.V.rows.length,
+        D: formulaSeed.D.rows.length,
+        E: formulaSeed.E.rows.length,
+      };
+
+      const brandSnap = await getDoc(brandRef);
+      const brandAlreadyExists = brandSnap.exists();
+
+      if (brandAlreadyExists) {
+        await updateDoc(brandRef, {
+          name: target.name,
+          accentColor: target.accentColor,
+          periodLabel: 'Novembre 2026',
+          sortOrder: target.sortOrder,
+          active: true,
+          rowCounts,
+          updatedBy: currentUser.uid,
+          updatedByEmail: deleteField(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(brandRef, {
+          id: target.brandId,
+          name: target.name,
+          accentColor: target.accentColor,
+          periodLabel: 'Novembre 2026',
+          dealershipId: DEALERSHIP_ID,
+          sortOrder: target.sortOrder,
+          active: true,
+          rowCounts,
+          updatedBy: currentUser.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      for (const formula of FORMULA_ORDER) {
+        const ref = doc(db, 'brands', target.brandId, 'tables', formula);
+        const { headers, rows } = sanitizeTablePayload(
+          formulaSeed[formula].headers,
+          formulaSeed[formula].rows
+        );
+        const tableExists = brandAlreadyExists ? (await getDoc(ref)).exists() : false;
+
+        if (tableExists) {
+          await updateDoc(ref, {
+            periodLabel: 'Novembre 2026',
+            headers,
+            rows,
+            rowCount: rows.length,
+            sourceFileName: 'ASSISTENTE_VENDITE_USATO_NOVEMBRE_2026.html',
+            updatedBy: currentUser.uid,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(ref, {
+            brandId: target.brandId,
+            formula,
+            dealershipId: DEALERSHIP_ID,
+            periodLabel: 'Novembre 2026',
+            headers,
+            rows,
+            rowCount: rows.length,
+            sourceFileName: 'ASSISTENTE_VENDITE_USATO_NOVEMBRE_2026.html',
+            updatedBy: currentUser.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
   }
 }
 

@@ -1,5 +1,6 @@
-import { DEALERSHIP_ID, DEFAULT_SETTINGS, FORMULA_ORDER } from '../constants/packages';
+import { DEALERSHIP_ID, DEFAULT_SETTINGS, FORMULA_ORDER, USED_BRAND_IDS } from '../constants/packages';
 import fiatSeedData from '../data/fiatNovember2026.json';
+import usedSeedData from '../data/usedNovember2026.json';
 import type {
   BrandDoc,
   DealershipSettingsDoc,
@@ -7,6 +8,7 @@ import type {
   FormulaCode,
   RowCounts,
   TableRowMap,
+  UsedMacroFormula,
 } from '../types';
 
 const STORAGE_KEY = 'gruppo_palmucci_fi_local_v1';
@@ -65,6 +67,78 @@ export function getBuiltinFiatBundle(): {
   }
 
   return { brand, tables };
+}
+
+export function getBuiltinUsedBundle(): {
+  standard: { brand: BrandDoc; tables: Record<FormulaCode, FinancingTableDoc> };
+  promo: { brand: BrandDoc; tables: Record<FormulaCode, FinancingTableDoc> };
+} {
+  const seed = usedSeedData as Record<
+    UsedMacroFormula,
+    Record<FormulaCode, { headers: string[]; rows: TableRowMap[] }>
+  >;
+
+  const buildOne = (
+    macro: UsedMacroFormula,
+    id: string,
+    name: string,
+    accentColor: string,
+    sortOrder: number
+  ) => {
+    const formulaSeed = seed[macro];
+    const rowCounts: RowCounts = {
+      L: formulaSeed.L.rows.length,
+      V: formulaSeed.V.rows.length,
+      D: formulaSeed.D.rows.length,
+      E: formulaSeed.E.rows.length,
+    };
+
+    const brand: BrandDoc = {
+      id,
+      name,
+      accentColor,
+      periodLabel: 'Novembre 2026',
+      dealershipId: DEALERSHIP_ID,
+      sortOrder,
+      active: true,
+      rowCounts,
+      updatedBy: 'builtin',
+    };
+
+    const tables = {} as Record<FormulaCode, FinancingTableDoc>;
+    for (const formula of FORMULA_ORDER) {
+      tables[formula] = {
+        brandId: id,
+        formula,
+        dealershipId: DEALERSHIP_ID,
+        periodLabel: 'Novembre 2026',
+        headers: formulaSeed[formula].headers,
+        rows: formulaSeed[formula].rows,
+        rowCount: formulaSeed[formula].rows.length,
+        sourceFileName: 'ASSISTENTE_VENDITE_USATO_NOVEMBRE_2026.html',
+        updatedBy: 'builtin',
+      };
+    }
+
+    return { brand, tables };
+  };
+
+  return {
+    standard: buildOne(
+      'STANDARD',
+      USED_BRAND_IDS.STANDARD,
+      'USATO · FORMULA STANDARD',
+      '#0B1F42',
+      901
+    ),
+    promo: buildOne(
+      'PROMO',
+      USED_BRAND_IDS.PROMO,
+      'USATO · FORMULA PROMO PALMUCCI',
+      '#B00014',
+      902
+    ),
+  };
 }
 
 export function loadLocalStore(): LocalPortalStore {

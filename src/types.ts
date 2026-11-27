@@ -44,6 +44,7 @@ export interface DealershipSettingsDoc {
   stellantisUrl: string;
   deutscheBankUrl: string;
   insideaUrl: string;
+  avveraUrl?: string;
   insuranceDriveUrl: string;
   updatedBy?: string;
   updatedAt?: unknown;
@@ -66,11 +67,29 @@ export interface ParsedSheetData {
   detectedFormula: FormulaCode | '';
 }
 
+export type DepartmentMode = 'new' | 'used';
+
+export type UsedAgeTier = 'EVOLUTION' | 'SMART' | 'VINTAGE';
+
+export type UsedMacroFormula = 'STANDARD' | 'PROMO';
+
 export interface InsurancePackage {
   id: string;
   name: string;
-  provider: 'Stellantis F.S.' | 'Deutsche Bank · Insidea';
+  provider: 'Stellantis F.S.' | 'Deutsche Bank · Avvera · Insidea';
   tier: 'platinum' | 'gold' | 'silver' | 'bronze';
   swatchBg: string;
+  voucherReward?: number;
   coverages: string[];
+}
+
+export interface UsedInsurancePackage {
+  id: string;
+  name: string;
+  tier: 'platinum' | 'gold' | 'silver' | 'bronze' | 'basic';
+  swatchBg: string;
+  voucherReward?: number;
+  stellantisCoverage: string;
+  insideaCoverage: string;
+  note?: string;
 }

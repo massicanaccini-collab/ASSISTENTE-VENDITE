@@ -140,12 +140,13 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'dealershipName', 'stellantisUrl', 'deutscheBankUrl',
-          'insideaUrl', 'insuranceDriveUrl', 'updatedBy', 'updatedAt'
+          'insideaUrl', 'avveraUrl', 'insuranceDriveUrl', 'updatedBy', 'updatedAt'
         ])
         && data.dealershipName is string && data.dealershipName.size() >= 1 && data.dealershipName.size() <= 100
         && data.stellantisUrl is string && data.stellantisUrl.size() <= 300
         && data.deutscheBankUrl is string && data.deutscheBankUrl.size() <= 300
         && data.insideaUrl is string && data.insideaUrl.size() <= 300
+        && (!('avveraUrl' in data) || (data.avveraUrl is string && data.avveraUrl.size() <= 300))
         && data.insuranceDriveUrl is string && data.insuranceDriveUrl.size() <= 400
         && isValidId(data.updatedBy)
         && data.updatedBy == request.auth.uid
@@ -305,7 +306,7 @@ service cloud.firestore {
         && (
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
             'dealershipName', 'stellantisUrl', 'deutscheBankUrl',
-            'insideaUrl', 'insuranceDriveUrl', 'updatedBy', 'updatedAt'
+            'insideaUrl', 'avveraUrl', 'insuranceDriveUrl', 'updatedBy', 'updatedAt'
           ]))
         );
 

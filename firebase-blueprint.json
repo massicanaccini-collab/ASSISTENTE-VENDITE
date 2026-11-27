@@ -221,6 +221,10 @@
           "type": "string",
           "maxLength": 300
         },
+        "avveraUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
         "insuranceDriveUrl": {
           "type": "string",
           "maxLength": 400

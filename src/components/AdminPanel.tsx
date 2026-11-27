@@ -3,8 +3,6 @@ import {
   AlertCircle,
   CheckCircle2,
   ClipboardPaste,
-  Cloud,
-  CloudOff,
   Download,
   FileSpreadsheet,
   Link2,
@@ -12,6 +10,7 @@ import {
   Plus,
   RefreshCw,
   Shield,
+  ShieldCheck,
   Trash2,
   Upload,
   Users,
@@ -19,9 +18,10 @@ import {
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   BRAND_PRESETS,
-  DEALERSHIP_ID,
   FORMULA_META,
   FORMULA_ORDER,
+  USED_BRAND_IDS,
+  isUsedBrandId,
 } from '../constants/packages';
 import {
   deleteBrandAndTables,
@@ -29,28 +29,21 @@ import {
   saveDealershipSettings,
   saveFormulaTables,
   seedFiatNovember2026,
+  seedUsedNovember2026,
   setTeamUserRole,
-  slugifyBrandId,
-  syncLocalStoreToCloud,
   upsertBrand,
 } from '../services/firestoreService';
-import {
-  clearLocalStore,
-  getBuiltinFiatBundle,
-  hasLocalChanges,
-  type LocalPortalStore,
-} from '../services/localStore';
 import type {
   BrandDoc,
   DealershipSettingsDoc,
   FinancingTableDoc,
   FormulaCode,
   ParsedSheetData,
-  RowCounts,
   TableRowMap,
   UserProfileDoc,
 } from '../types';
 import { exportBrandToExcel, parseExcelFile, parsePastedTsv } from '../utils/excelParser';
+import { BrandLogo } from './BrandLogos';
 
 type AdminTab = 'import' | 'brands' | 'settings';
 type ImportSourceMode = 'excel' | 'paste';
@@ -60,12 +53,8 @@ interface AdminPanelProps {
   initialBrandId: string;
   currentBrandTables: Partial<Record<FormulaCode, FinancingTableDoc>>;
   settings: DealershipSettingsDoc;
-  isCloudAdmin: boolean;
   currentUserEmail: string;
-  localStore: LocalPortalStore;
-  onUpdateLocalStore: (updater: (prev: LocalPortalStore) => LocalPortalStore) => void;
-  onOpenCloudAuth: () => void;
-  onCloudSignOut: () => void;
+  onManagerSignOut: () => void;
   onSelectBrand: (brandId: string) => void;
   onDoneNavigateToWorkspace: (brandId: string) => void;
 }
@@ -75,12 +64,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   initialBrandId,
   currentBrandTables,
   settings,
-  isCloudAdmin,
   currentUserEmail,
-  localStore,
-  onUpdateLocalStore,
-  onOpenCloudAuth,
-  onCloudSignOut,
+  onManagerSignOut,
   onSelectBrand,
   onDoneNavigateToWorkspace,
 }) => {
@@ -97,9 +82,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   // Paste TSV state
   const [pasteFormula, setPasteFormula] = useState<FormulaCode>('L');
   const [pasteRawText, setPasteRawText] = useState<string>('');
-  const [pastePreview, setPastePreview] = useState<{ headers: string[]; rows: TableRowMap[] } | null>(
-    null
-  );
+  const [pastePreview, setPastePreview] = useState<{
+    headers: string[];
+    rows: TableRowMap[];
+  } | null>(null);
 
   // Brand management state
   const [newBrandName, setNewBrandName] = useState('');
@@ -114,11 +100,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   // Feedback state
   const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
+    null
+  );
 
   const isBootstrappedAdmin =
-    isCloudAdmin && currentUserEmail.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
-  const pendingLocalSync = hasLocalChanges(localStore);
+    currentUserEmail.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
 
   useEffect(() => {
     if (initialBrandId && brands.some((b) => b.id === initialBrandId)) {
@@ -176,74 +163,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
-  const applyTablesLocally = (
-    brandId: string,
-    nextPeriod: string,
-    sourceFileName: string,
-    tablesToSave: Partial<Record<FormulaCode, { headers: string[]; rows: TableRowMap[] }>>
-  ): RowCounts => {
-    const existingBrand = brands.find((b) => b.id === brandId);
-    const nextCounts: RowCounts = {
-      L: existingBrand?.rowCounts?.L ?? 0,
-      V: existingBrand?.rowCounts?.V ?? 0,
-      D: existingBrand?.rowCounts?.D ?? 0,
-      E: existingBrand?.rowCounts?.E ?? 0,
-    };
-
-    const nextTableDocs: Partial<Record<FormulaCode, FinancingTableDoc>> = {};
-    (Object.keys(tablesToSave) as FormulaCode[]).forEach((formula) => {
-      const entry = tablesToSave[formula];
-      if (!entry) return;
-      nextCounts[formula] = entry.rows.length;
-      nextTableDocs[formula] = {
-        brandId,
-        formula,
-        dealershipId: DEALERSHIP_ID,
-        periodLabel: nextPeriod,
-        headers: entry.headers,
-        rows: entry.rows,
-        rowCount: entry.rows.length,
-        sourceFileName,
-        updatedBy: 'local',
-      };
-    });
-
-    onUpdateLocalStore((prev) => ({
-      ...prev,
-      deletedBrandIds: prev.deletedBrandIds.filter((id) => id !== brandId),
-      brands: {
-        ...prev.brands,
-        [brandId]: {
-          id: brandId,
-          name: existingBrand?.name || brandId.toUpperCase(),
-          accentColor: existingBrand?.accentColor || '#B00014',
-          periodLabel: nextPeriod,
-          dealershipId: DEALERSHIP_ID,
-          sortOrder: existingBrand?.sortOrder ?? brands.length,
-          active: true,
-          rowCounts: nextCounts,
-          updatedBy: 'local',
-        },
-      },
-      tables: {
-        ...prev.tables,
-        [brandId]: {
-          ...(prev.tables[brandId] ?? {}),
-          ...nextTableDocs,
-        },
-      },
-    }));
-
-    return nextCounts;
-  };
-
   const handlePublishExcel = async () => {
     if (!targetBrandId) {
       setFeedback({ type: 'error', text: 'Seleziona o crea prima un brand.' });
       return;
     }
 
-    const tablesToSave: Partial<Record<FormulaCode, { headers: string[]; rows: TableRowMap[] }>> = {};
+    const tablesToSave: Partial<Record<FormulaCode, { headers: string[]; rows: TableRowMap[] }>> =
+      {};
     parsedSheets.forEach((sheet, idx) => {
       const target = sheetMappings[idx];
       if (target) {
@@ -263,28 +190,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setBusy(true);
     setFeedback(null);
     try {
+      const nextCounts = await saveFormulaTables({
+        brandId: targetBrandId,
+        periodLabel,
+        sourceFileName: uploadedFileName || 'Importazione Excel',
+        tables: tablesToSave,
+      });
       const brandName = brands.find((b) => b.id === targetBrandId)?.name || targetBrandId;
-      let nextCounts: RowCounts;
-
-      if (isCloudAdmin) {
-        nextCounts = await saveFormulaTables({
-          brandId: targetBrandId,
-          periodLabel,
-          sourceFileName: uploadedFileName || 'Importazione Excel',
-          tables: tablesToSave,
-        });
-      } else {
-        nextCounts = applyTablesLocally(
-          targetBrandId,
-          periodLabel,
-          uploadedFileName || 'Importazione Excel',
-          tablesToSave
-        );
-      }
-
       setFeedback({
         type: 'success',
-        text: `Listino ${brandName} (${periodLabel}) salvato ${isCloudAdmin ? 'sul Cloud' : 'in modalità libera'} (${mappedCount} formule · Lineare ${nextCounts.L}, VGF ${nextCounts.V}, Flex ${nextCounts.D}, Leasing ${nextCounts.E}).`,
+        text: `Listino ${brandName} (${periodLabel}) pubblicato per tutti i venditori (${mappedCount} formule aggiornate · Lineare ${nextCounts.L}, VGF ${nextCounts.V}, Flex ${nextCounts.D}, Leasing ${nextCounts.E}).`,
       });
       setParsedSheets([]);
       setUploadedFileName('');
@@ -292,7 +207,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Impossibile salvare il listino.',
+        text: err instanceof Error ? err.message : 'Impossibile pubblicare il listino.',
       });
     } finally {
       setBusy(false);
@@ -318,23 +233,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setBusy(true);
     setFeedback(null);
     try {
-      const src = `Incolla Excel (${FORMULA_META[pasteFormula].shortLabel})`;
-      if (isCloudAdmin) {
-        await saveFormulaTables({
-          brandId: targetBrandId,
-          periodLabel,
-          sourceFileName: src,
-          tables: {
-            [pasteFormula]: pastePreview,
-          },
-        });
-      } else {
-        applyTablesLocally(targetBrandId, periodLabel, src, { [pasteFormula]: pastePreview });
-      }
+      await saveFormulaTables({
+        brandId: targetBrandId,
+        periodLabel,
+        sourceFileName: `Incolla Excel (${FORMULA_META[pasteFormula].shortLabel})`,
+        tables: {
+          [pasteFormula]: pastePreview,
+        },
+      });
       const brandName = brands.find((b) => b.id === targetBrandId)?.name || targetBrandId;
       setFeedback({
         type: 'success',
-        text: `Formula ${FORMULA_META[pasteFormula].label} aggiornata per ${brandName} (${pastePreview.rows.length} righe).`,
+        text: `Formula ${FORMULA_META[pasteFormula].label} aggiornata per ${brandName} (${pastePreview.rows.length} righe) e pubblicata per tutti i venditori.`,
       });
       setPasteRawText('');
       setPastePreview(null);
@@ -355,39 +265,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setBusy(true);
     setFeedback(null);
     try {
-      let newId: string;
-      if (isCloudAdmin) {
-        newId = await upsertBrand({
-          name: newBrandName,
-          accentColor: newBrandColor,
-          periodLabel: newBrandPeriod,
-          sortOrder: newBrandSort,
-        });
-      } else {
-        newId = slugifyBrandId(newBrandName);
-        onUpdateLocalStore((prev) => ({
-          ...prev,
-          deletedBrandIds: prev.deletedBrandIds.filter((id) => id !== newId),
-          brands: {
-            ...prev.brands,
-            [newId]: {
-              id: newId,
-              name: newBrandName.trim().toUpperCase().slice(0, 60),
-              accentColor: newBrandColor,
-              periodLabel: newBrandPeriod.trim().slice(0, 60) || 'Listino Attivo',
-              dealershipId: DEALERSHIP_ID,
-              sortOrder: newBrandSort,
-              active: true,
-              rowCounts: prev.brands[newId]?.rowCounts ?? { L: 0, V: 0, D: 0, E: 0 },
-              updatedBy: 'local',
-            },
-          },
-        }));
-      }
-
+      const newId = await upsertBrand({
+        name: newBrandName,
+        accentColor: newBrandColor,
+        periodLabel: newBrandPeriod,
+        sortOrder: newBrandSort,
+      });
       setFeedback({
         type: 'success',
-        text: `Brand ${newBrandName.toUpperCase()} salvato. Ora puoi caricare il relativo file Excel mensile.`,
+        text: `Brand ${newBrandName.toUpperCase()} salvato sul portale. Ora puoi caricare il file Excel mensile.`,
       });
       setNewBrandName('');
       setNewBrandSort(brands.length + 1);
@@ -407,26 +293,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setBusy(true);
     setFeedback(null);
     try {
-      if (isCloudAdmin) {
-        await seedFiatNovember2026();
-      } else {
-        const builtin = getBuiltinFiatBundle();
-        onUpdateLocalStore((prev) => ({
-          ...prev,
-          deletedBrandIds: prev.deletedBrandIds.filter((id) => id !== 'fiat'),
-          brands: {
-            ...prev.brands,
-            fiat: builtin.brand,
-          },
-          tables: {
-            ...prev.tables,
-            fiat: builtin.tables,
-          },
-        }));
-      }
+      await seedFiatNovember2026();
       setFeedback({
         type: 'success',
-        text: 'Listino completo FIAT Novembre 2026 caricato (1.025 righe su Lineare, VGF, Flex e Leasing).',
+        text: 'Listino completo FIAT Novembre 2026 caricato sul cloud (1.025 righe su Lineare, VGF, Flex e Leasing).',
       });
       setTargetBrandId('fiat');
       onSelectBrand('fiat');
@@ -440,26 +310,32 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
+  const handleSeedUsed = async () => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await seedUsedNovember2026();
+      setFeedback({
+        type: 'success',
+        text: 'Listini completi Veicoli d’Occasione Novembre 2026 (Formula Standard + Formula Promo Palmucci) salvati sul cloud.',
+      });
+      setTargetBrandId(USED_BRAND_IDS.PROMO);
+      onSelectBrand(USED_BRAND_IDS.PROMO);
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Errore durante il caricamento listini Usato.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleDeleteBrand = async (brand: BrandDoc) => {
     setBusy(true);
     setFeedback(null);
     try {
-      if (isCloudAdmin) {
-        await deleteBrandAndTables(brand.id);
-      } else {
-        onUpdateLocalStore((prev) => {
-          const nextBrands = { ...prev.brands };
-          delete nextBrands[brand.id];
-          const nextTables = { ...prev.tables };
-          delete nextTables[brand.id];
-          return {
-            ...prev,
-            brands: nextBrands,
-            tables: nextTables,
-            deletedBrandIds: Array.from(new Set([...prev.deletedBrandIds, brand.id])),
-          };
-        });
-      }
+      await deleteBrandAndTables(brand.id);
       setFeedback({ type: 'success', text: `Brand ${brand.name} rimosso dal portale.` });
     } catch (err) {
       setFeedback({
@@ -476,47 +352,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setBusy(true);
     setFeedback(null);
     try {
-      const clean = {
+      await saveDealershipSettings({
         dealershipName: settingsForm.dealershipName,
         stellantisUrl: settingsForm.stellantisUrl,
         deutscheBankUrl: settingsForm.deutscheBankUrl,
         insideaUrl: settingsForm.insideaUrl,
+        avveraUrl: settingsForm.avveraUrl || '',
         insuranceDriveUrl: settingsForm.insuranceDriveUrl,
-      };
-      if (isCloudAdmin) {
-        await saveDealershipSettings(clean);
-      } else {
-        onUpdateLocalStore((prev) => ({
-          ...prev,
-          settings: clean,
-        }));
-      }
+      });
       setFeedback({ type: 'success', text: 'Impostazioni e collegamenti quotatori salvati.' });
     } catch (err) {
       setFeedback({
         type: 'error',
         text: err instanceof Error ? err.message : 'Errore nel salvataggio impostazioni.',
-      });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleSyncLocalToCloud = async () => {
-    if (!isCloudAdmin) return;
-    setBusy(true);
-    setFeedback(null);
-    try {
-      await syncLocalStoreToCloud(localStore);
-      onUpdateLocalStore(() => clearLocalStore());
-      setFeedback({
-        type: 'success',
-        text: 'Tutte le modifiche locali sono state sincronizzate sul Cloud e sono ora visibili a tutti i venditori.',
-      });
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Errore durante la sincronizzazione cloud.',
       });
     } finally {
       setBusy(false);
@@ -549,90 +397,47 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     const targetBrand = brands.find((b) => b.id === targetBrandId);
     const label = targetBrand?.name || 'BRAND';
     const period = periodLabel || 'LISTINO';
-    const exportTables =
-      targetBrandId === initialBrandId ? currentBrandTables : {};
+    const exportTables = targetBrandId === initialBrandId ? currentBrandTables : {};
     exportBrandToExcel(label, period, exportTables);
   };
 
   return (
     <div className="space-y-6">
-      {/* Header + Sub-tabs */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-slate-200">
+      <div className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_3px_rgba(11,31,66,0.06)] p-6 sm:p-7">
+        {/* Header */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-slate-200/90">
           <div>
-            <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight">
-              Gestione F&amp;I · Importazione Excel e Brand
+            <div className="flex items-center gap-2 text-xs font-bold text-emerald-700 mb-1">
+              <ShieldCheck className="w-4 h-4" />
+              <span>Area Riservata F&amp;I Manager · {currentUserEmail}</span>
+            </div>
+            <h1 className="font-display text-2xl font-extrabold text-[#0B1F42] tracking-tight">
+              Aggiornamento Excel e Gestione Brand
             </h1>
             <p className="text-xs text-slate-500 mt-1">
-              Aggiorna i listini mensili caricando direttamente il tuo file Excel (.xlsx) oppure gestisci marchi, quotatori e utenti.
+              Solo l’F&amp;I Manager può caricare nuovi file Excel e modificare i marchi. Ogni
+              pubblicazione aggiorna in tempo reale il portale per tutti i venditori.
             </p>
           </div>
 
-          {targetBrandId && (
+          <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto shrink-0">
+            {targetBrandId && (
+              <button
+                type="button"
+                onClick={() => onDoneNavigateToWorkspace(targetBrandId)}
+                className="px-4 py-2 bg-[#0B1F42] hover:bg-[#132E5E] text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Torna ai listini
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => onDoneNavigateToWorkspace(targetBrandId)}
-              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap self-start md:self-auto"
+              onClick={onManagerSignOut}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
-              Torna ai listini venditori
+              <LogOut className="w-3.5 h-3.5" />
+              Blocca Area F&amp;I
             </button>
-          )}
-        </div>
-
-        {/* Optional Cloud Sync Bar (Portal works freely without login) */}
-        <div className="mt-4 p-3.5 rounded-lg border border-slate-200 bg-[#F8FAFC] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start sm:items-center gap-2.5 text-xs text-slate-700">
-            {isCloudAdmin ? (
-              <Cloud className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5 sm:mt-0" />
-            ) : (
-              <CloudOff className="w-4 h-4 text-slate-500 shrink-0 mt-0.5 sm:mt-0" />
-            )}
-            <span>
-              {isCloudAdmin ? (
-                <>
-                  <strong>Sincronizzazione Cloud attiva</strong> ({currentUserEmail}) — ogni
-                  caricamento Excel aggiorna istantaneamente il link condiviso per tutti i venditori.
-                </>
-              ) : (
-                <>
-                  <strong>Accesso libero attivo:</strong> puoi caricare file Excel e gestire i brand
-                  su questo browser senza login. Per pubblicare i nuovi listini sul database cloud
-                  per tutti i venditori, collega opzionalmente il profilo F&amp;I Manager.
-                </>
-              )}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {isCloudAdmin && pendingLocalSync && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleSyncLocalToCloud}
-                className="px-3 py-1.5 bg-[#B00014] hover:bg-[#930011] text-white text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap"
-              >
-                Sincronizza modifiche locali sul Cloud
-              </button>
-            )}
-            {isCloudAdmin ? (
-              <button
-                type="button"
-                onClick={onCloudSignOut}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                Disconnetti Cloud
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onOpenCloudAuth}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap"
-              >
-                <Cloud className="w-3.5 h-3.5 text-[#B00014]" />
-                Collega Cloud F&amp;I (opzionale)
-              </button>
-            )}
           </div>
         </div>
 
@@ -646,7 +451,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             }}
             className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
               activeTab === 'import'
-                ? 'bg-white text-slate-900 shadow-xs'
+                ? 'bg-white text-[#0B1F42] shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -661,7 +466,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             }}
             className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
               activeTab === 'brands'
-                ? 'bg-white text-slate-900 shadow-xs'
+                ? 'bg-white text-[#0B1F42] shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -676,12 +481,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             }}
             className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
               activeTab === 'settings'
-                ? 'bg-white text-slate-900 shadow-xs'
+                ? 'bg-white text-[#0B1F42] shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <Link2 className="w-3.5 h-3.5" />
-            Quotatori &amp; Team
+            Quotatori &amp; Accessi
           </button>
         </div>
 
@@ -706,12 +511,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         {activeTab === 'import' && (
           <div className="mt-6 space-y-6">
             {brands.length === 0 ? (
-              <div className="p-8 text-center border border-dashed border-slate-300 rounded-lg bg-[#F8FAFC]">
-                <p className="text-sm font-semibold text-slate-800">
-                  Nessun brand ancora configurato nel database.
+              <div className="p-8 text-center border border-dashed border-slate-300 rounded-xl bg-[#F8FAFC]">
+                <p className="text-sm font-semibold text-[#0B1F42]">
+                  Nessun brand ancora configurato sul cloud.
                 </p>
                 <p className="text-xs text-slate-500 mt-1">
-                  Carica subito il listino FIAT Novembre 2026 dal tuo file allegato oppure crea un nuovo brand.
+                  Carica subito il listino FIAT Novembre 2026 oppure crea un nuovo brand.
                 </p>
                 <div className="mt-4 flex flex-wrap justify-center gap-3">
                   <button
@@ -734,9 +539,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             ) : (
               <>
                 {/* Brand & Period Selector */}
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end p-4 rounded-lg border border-slate-200 bg-[#F8FAFC]">
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end p-4 rounded-xl border border-slate-200 bg-[#F8FAFC]">
                   <div className="md:col-span-4">
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    <label className="block text-xs font-semibold text-[#0B1F42] mb-1.5">
                       Brand da aggiornare
                     </label>
                     <select
@@ -745,7 +550,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         setTargetBrandId(e.target.value);
                         onSelectBrand(e.target.value);
                       }}
-                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-slate-900"
+                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#0B1F42]"
                     >
                       {brands.map((b) => (
                         <option key={b.id} value={b.id}>
@@ -756,7 +561,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   </div>
 
                   <div className="md:col-span-4">
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    <label className="block text-xs font-semibold text-[#0B1F42] mb-1.5">
                       Mese / Periodo di validità
                     </label>
                     <input
@@ -765,7 +570,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       onChange={(e) => setPeriodLabel(e.target.value)}
                       maxLength={60}
                       placeholder="Es. Dicembre 2026"
-                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-slate-900"
+                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#0B1F42]"
                     />
                   </div>
 
@@ -781,8 +586,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   </div>
                 </div>
 
-                {/* Mode Switch: Upload Excel File vs Paste TSV */}
-                <div className="flex items-center gap-4 border-b border-slate-200">
+                {/* Mode Switch */}
+                <div className="flex items-center gap-5 border-b border-slate-200">
                   <button
                     type="button"
                     onClick={() => setImportMode('excel')}
@@ -811,7 +616,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
                 {importMode === 'excel' ? (
                   <div className="space-y-5">
-                    {/* Dropzone */}
                     <label
                       onDragOver={(e) => e.preventDefault()}
                       onDrop={(e) => {
@@ -819,7 +623,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         const file = e.dataTransfer.files?.[0] ?? null;
                         void handleFileChange(file);
                       }}
-                      className="block border-2 border-dashed border-slate-300 hover:border-slate-500 rounded-xl p-8 text-center bg-[#F8FAFC] cursor-pointer transition-colors"
+                      className="block border-2 border-dashed border-slate-300 hover:border-[#0B1F42] rounded-xl p-8 text-center bg-[#F8FAFC] cursor-pointer transition-colors"
                     >
                       <input
                         type="file"
@@ -831,30 +635,29 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           e.target.value = '';
                         }}
                       />
-                      <FileSpreadsheet className="w-9 h-9 text-slate-500 mx-auto mb-3" />
-                      <p className="font-display font-bold text-sm text-slate-900">
+                      <FileSpreadsheet className="w-9 h-9 text-[#0B1F42]/70 mx-auto mb-3" />
+                      <p className="font-display font-bold text-sm text-[#0B1F42]">
                         Trascina qui il file Excel mensile oppure clicca per selezionarlo
                       </p>
                       <p className="text-xs text-slate-500 mt-1 max-w-lg mx-auto">
-                        Supporta file <span className="font-mono">.xlsx</span>,{' '}
-                        <span className="font-mono">.xls</span> e <span className="font-mono">.csv</span>.
-                        I fogli chiamati <strong>LINEARE</strong>, <strong>VGF / VALORE</strong>,{' '}
-                        <strong>FLEX / STEPS</strong> e <strong>LEASING</strong> vengono associati in automatico;
-                        puoi comunque scegliere manualmente l’associazione qui sotto. Le prime 4 colonne devono essere
-                        Modello, Range, Tipo e Durata.
+                        Supporta <span className="font-mono">.xlsx</span>,{' '}
+                        <span className="font-mono">.xls</span> e{' '}
+                        <span className="font-mono">.csv</span>. I fogli chiamati{' '}
+                        <strong>LINEARE</strong>, <strong>VGF / VALORE</strong>,{' '}
+                        <strong>FLEX / STEPS</strong> e <strong>LEASING</strong> vengono associati
+                        automaticamente.
                       </p>
                     </label>
 
-                    {/* Parsed Sheet Mapping & Preview */}
                     {parsedSheets.length > 0 && (
                       <div className="space-y-4">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                           <div>
-                            <h3 className="font-display font-bold text-sm text-slate-900">
+                            <h3 className="font-display font-bold text-sm text-[#0B1F42]">
                               Anteprima fogli rilevati · {uploadedFileName}
                             </h3>
                             <p className="text-xs text-slate-500">
-                              Verifica l’associazione tra ciascun foglio del file Excel e la formula sul portale.
+                              Verifica l’associazione tra ciascun foglio e la formula sul portale.
                             </p>
                           </div>
                           <button
@@ -872,11 +675,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           {parsedSheets.map((sheet, idx) => (
                             <div
                               key={`${sheet.sheetName}-${idx}`}
-                              className="border border-slate-200 rounded-lg p-4 bg-white"
+                              className="border border-slate-200 rounded-xl p-4 bg-white"
                             >
                               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
                                 <div>
-                                  <span className="font-display font-bold text-sm text-slate-900">
+                                  <span className="font-display font-bold text-sm text-[#0B1F42]">
                                     Foglio: {sheet.sheetName}
                                   </span>
                                   <span className="text-xs text-slate-500 ml-3 tabular-nums">
@@ -958,7 +761,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <div className="space-y-4">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        <label className="block text-xs font-semibold text-[#0B1F42] mb-1.5">
                           Formula di destinazione
                         </label>
                         <select
@@ -976,7 +779,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      <label className="block text-xs font-semibold text-[#0B1F42] mb-1.5">
                         Copia le celle da Excel (inclusa riga intestazione) e incollale qui
                       </label>
                       <textarea
@@ -987,7 +790,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           setPastePreview(null);
                         }}
                         placeholder="MODELLO	RANGE	TIPO	DURATA	FINANZIARIA	..."
-                        className="w-full p-3 font-mono text-xs bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-slate-900"
+                        className="w-full p-3 font-mono text-xs bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-[#0B1F42]"
                       />
                     </div>
 
@@ -995,7 +798,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       <button
                         type="button"
                         onClick={handleAnalyzePaste}
-                        className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg cursor-pointer"
+                        className="px-4 py-2 bg-[#0B1F42] hover:bg-[#132E5E] text-white text-xs font-semibold rounded-lg cursor-pointer"
                       >
                         Verifica dati incollati
                       </button>
@@ -1017,7 +820,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     {pastePreview && (
                       <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
                         Rilevate <strong>{pastePreview.rows.length}</strong> righe valide e{' '}
-                        <strong>{pastePreview.headers.length}</strong> colonne ({pastePreview.headers.slice(0, 5).join(', ')}
+                        <strong>{pastePreview.headers.length}</strong> colonne (
+                        {pastePreview.headers.slice(0, 5).join(', ')}
                         {pastePreview.headers.length > 5 ? '…' : ''}).
                       </div>
                     )}
@@ -1028,32 +832,42 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           </div>
         )}
 
-        {/* TAB 2: BRAND MANAGEMENT */}
+        {/* TAB 2: BRAND MANAGEMENT WITH OFFICIAL LOGOS */}
         {activeTab === 'brands' && (
           <div className="mt-6 space-y-6">
-            {/* Quick Presets */}
-            <div className="p-4 rounded-lg border border-slate-200 bg-[#F8FAFC]">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+            <div className="p-5 rounded-xl border border-slate-200 bg-[#F8FAFC]">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                 <div>
-                  <h3 className="font-display font-bold text-sm text-slate-900">
-                    Aggiungi Brand del Gruppo
+                  <h3 className="font-display font-bold text-sm text-[#0B1F42]">
+                    Aggiungi Brand della Concessionaria
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Clicca un marchio rapido oppure inserisci manualmente nome e colore aziendale.
+                    Seleziona un marchio ufficiale per precompilare logo e colore, poi salva.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleSeedFiat}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  Ripristina FIAT Novembre 2026 (file allegato)
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleSeedFiat}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    Ripristina FIAT Novembre 2026
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleSeedUsed}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    Ripristina Usato Novembre 2026
+                  </button>
+                </div>
               </div>
 
-              <div className="flex flex-wrap gap-2 mb-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5 mb-5">
                 {BRAND_PRESETS.map((preset) => (
                   <button
                     key={preset.id}
@@ -1062,21 +876,31 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       setNewBrandName(preset.name);
                       setNewBrandColor(preset.accentColor);
                     }}
-                    className="px-2.5 py-1.5 bg-white hover:bg-slate-100 border border-slate-200 rounded-md text-xs font-semibold text-slate-800 cursor-pointer inline-flex items-center gap-1.5"
+                    className={`p-2 bg-white hover:border-[#0B1F42] border rounded-lg cursor-pointer flex items-center justify-center transition-colors ${
+                      newBrandName.toUpperCase() === preset.name
+                        ? 'border-[#B00014] ring-1 ring-[#B00014]'
+                        : 'border-slate-200'
+                    }`}
+                    title={preset.name}
                   >
-                    <span
-                      className="w-2.5 h-2.5 rounded-xs shrink-0"
-                      style={{ backgroundColor: preset.accentColor }}
-                      aria-hidden="true"
+                    <BrandLogo
+                      brandId={preset.id}
+                      brandName={preset.name}
+                      accentColor={preset.accentColor}
+                      size="sm"
                     />
-                    {preset.name}
                   </button>
                 ))}
               </div>
 
-              <form onSubmit={handleCreateBrand} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+              <form
+                onSubmit={handleCreateBrand}
+                className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
+              >
                 <div className="sm:col-span-4">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Nome Brand</label>
+                  <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                    Nome Brand
+                  </label>
                   <input
                     type="text"
                     required
@@ -1088,7 +912,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   />
                 </div>
                 <div className="sm:col-span-3">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
                     Periodo iniziale
                   </label>
                   <input
@@ -1102,7 +926,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Colore</label>
+                  <label className="block text-xs font-semibold text-[#0B1F42] mb-1">Colore</label>
                   <div className="flex items-center gap-2">
                     <input
                       type="color"
@@ -1126,46 +950,44 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
 
             {/* Existing Brands Table */}
-            <div className="overflow-x-auto border border-slate-200 rounded-lg">
+            <div className="overflow-x-auto border border-slate-200 rounded-xl">
               <table className="w-full text-xs border-collapse text-left">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                    <th className="py-2.5 px-3 font-semibold">Brand</th>
+                  <tr className="bg-[#0B1F42] text-slate-50">
+                    <th className="py-2.5 px-3.5 font-semibold">Brand</th>
                     <th className="py-2.5 px-3 font-semibold">Periodo Attivo</th>
                     <th className="py-2.5 px-3 font-semibold text-right">Lineare</th>
                     <th className="py-2.5 px-3 font-semibold text-right">VGF</th>
                     <th className="py-2.5 px-3 font-semibold text-right">Flex</th>
                     <th className="py-2.5 px-3 font-semibold text-right">Leasing</th>
-                    <th className="py-2.5 px-3 font-semibold text-right">Azioni</th>
+                    <th className="py-2.5 px-3.5 font-semibold text-right">Azioni</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 bg-white">
                   {brands.map((b) => (
                     <tr key={b.id} className="hover:bg-slate-50">
-                      <td className="py-3 px-3 font-display font-bold text-slate-900">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className="w-2.5 h-2.5 rounded-xs shrink-0"
-                            style={{ backgroundColor: b.accentColor }}
-                            aria-hidden="true"
-                          />
-                          {b.name}
-                        </div>
+                      <td className="py-2.5 px-3.5">
+                        <BrandLogo
+                          brandId={b.id}
+                          brandName={b.name}
+                          accentColor={b.accentColor}
+                          size="sm"
+                        />
                       </td>
-                      <td className="py-3 px-3 text-slate-600">{b.periodLabel}</td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700">
+                      <td className="py-2.5 px-3 text-slate-700 font-medium">{b.periodLabel}</td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700">
                         {b.rowCounts?.L ?? 0}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700">
                         {b.rowCounts?.V ?? 0}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700">
                         {b.rowCounts?.D ?? 0}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700">
                         {b.rowCounts?.E ?? 0}
                       </td>
-                      <td className="py-3 px-3 text-right whitespace-nowrap">
+                      <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-2">
                           <button
                             type="button"
@@ -1174,19 +996,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               onSelectBrand(b.id);
                               setActiveTab('import');
                             }}
-                            className="px-2.5 py-1 bg-slate-900 text-white rounded text-[11px] font-semibold hover:bg-slate-800 cursor-pointer"
+                            className="px-2.5 py-1.5 bg-[#0B1F42] text-white rounded-md text-[11px] font-semibold hover:bg-[#132E5E] cursor-pointer"
                           >
                             Carica Excel
                           </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleDeleteBrand(b)}
-                            title={`Elimina ${b.name}`}
-                            className="p-1.5 text-slate-400 hover:text-[#B00014] rounded cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {!isUsedBrandId(b.id) && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleDeleteBrand(b)}
+                              title={`Elimina ${b.name}`}
+                              className="p-1.5 text-slate-400 hover:text-[#B00014] rounded cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1204,17 +1028,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           </div>
         )}
 
-        {/* TAB 3: SETTINGS & TEAM */}
+        {/* TAB 3: SETTINGS & ACCESS */}
         {activeTab === 'settings' && (
           <div className="mt-6 space-y-8">
             <form onSubmit={handleSaveSettings} className="space-y-4 max-w-2xl">
-              <h3 className="font-display font-bold text-sm text-slate-900">
-                Collegamenti Quotatori e Documenti Assicurativi
+              <h3 className="font-display font-bold text-sm text-[#0B1F42]">
+                Collegamenti Quotatori Finanziarie
               </h3>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Nome Concessionaria
+                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                  Ragione Sociale Concessionaria
                 </label>
                 <input
                   type="text"
@@ -1230,7 +1054,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
                     Quotatore Stellantis F.S.
                   </label>
                   <input
@@ -1244,7 +1068,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
                     Quotatore Deutsche Bank
                   </label>
                   <input
@@ -1258,30 +1082,26 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
                     Quotatore Insidea
                   </label>
                   <input
                     type="url"
                     maxLength={300}
                     value={settingsForm.insideaUrl}
-                    onChange={(e) =>
-                      setSettingsForm((s) => ({ ...s, insideaUrl: e.target.value }))
-                    }
+                    onChange={(e) => setSettingsForm((s) => ({ ...s, insideaUrl: e.target.value }))}
                     className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Cartella Drive Schede Assicurative
+                  <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                    Quotatore Avvera
                   </label>
                   <input
                     type="url"
-                    maxLength={400}
-                    value={settingsForm.insuranceDriveUrl}
-                    onChange={(e) =>
-                      setSettingsForm((s) => ({ ...s, insuranceDriveUrl: e.target.value }))
-                    }
+                    maxLength={300}
+                    value={settingsForm.avveraUrl || ''}
+                    onChange={(e) => setSettingsForm((s) => ({ ...s, avveraUrl: e.target.value }))}
                     className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg"
                   />
                 </div>
@@ -1290,7 +1110,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <button
                 type="submit"
                 disabled={busy}
-                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-semibold rounded-lg cursor-pointer"
+                className="px-4 py-2 bg-[#0B1F42] hover:bg-[#132E5E] disabled:opacity-60 text-white text-xs font-semibold rounded-lg cursor-pointer"
               >
                 Salva Collegamenti
               </button>
@@ -1299,17 +1119,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             {isBootstrappedAdmin && (
               <div className="pt-6 border-t border-slate-200 space-y-3">
                 <div className="flex items-center gap-2">
-                  <Users className="w-4 h-4 text-slate-700" />
-                  <h3 className="font-display font-bold text-sm text-slate-900">
-                    Utenti Registrati e Ruoli F&amp;I
+                  <Users className="w-4 h-4 text-[#0B1F42]" />
+                  <h3 className="font-display font-bold text-sm text-[#0B1F42]">
+                    Account Autorizzati Area F&amp;I Manager
                   </h3>
                 </div>
                 <p className="text-xs text-slate-500">
-                  I venditori possono consultare e stampare tutti i listini. I profili abilitati come F&amp;I Manager possono anche caricare file Excel e gestire i brand.
+                  Puoi eventualmente abilitare un secondo collaboratore F&amp;I all’aggiornamento
+                  dei listini Excel.
                 </p>
 
-                <div className="overflow-x-auto border border-slate-200 rounded-lg">
-                  <table className="w-full text-xs text-left border-collapse">
+                <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                  <table className="w-full text-xs border-collapse text-left">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
                         <th className="py-2.5 px-3 font-semibold">Nome</th>
@@ -1328,7 +1149,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       ) : teamUsers.length === 0 ? (
                         <tr>
                           <td colSpan={4} className="py-4 px-3 text-slate-500">
-                            Nessun utente registrato al momento.
+                            Nessun altro account registrato.
                           </td>
                         </tr>
                       ) : (
@@ -1353,7 +1174,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                     ? 'F&I Manager (Principale)'
                                     : u.role === 'manager'
                                     ? 'F&I Manager'
-                                    : 'Venditore'}
+                                    : 'Solo consultazione'}
                                 </span>
                               </td>
                               <td className="py-2.5 px-3 text-right">
@@ -1366,8 +1187,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                   >
                                     <Shield className="w-3 h-3" />
                                     {u.role === 'manager'
-                                      ? 'Imposta Venditore'
-                                      : 'Promuovi a F&I Manager'}
+                                      ? 'Revoca F&I Manager'
+                                      : 'Abilita F&I Manager'}
                                   </button>
                                 )}
                               </td>

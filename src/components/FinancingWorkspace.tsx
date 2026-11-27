@@ -1,24 +1,46 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowUpRight,
   Check,
+  CheckCircle2,
   Copy,
   FileSpreadsheet,
   Filter,
+  Lock,
   Printer,
   RotateCcw,
   Search,
   Upload,
+  X,
 } from 'lucide-react';
 import { FORMULA_META, FORMULA_ORDER } from '../constants/packages';
-import type { BrandDoc, DealershipSettingsDoc, FinancingTableDoc, FormulaCode, TableRowMap } from '../types';
-import { InsuranceLegend } from './InsuranceLegend';
+import type {
+  BrandDoc,
+  DealershipSettingsDoc,
+  FinancingTableDoc,
+  FormulaCode,
+  TableRowMap,
+} from '../types';
+import { downloadTariffPdf } from '../utils/pdfGenerator';
+import {
+  BrandLogo,
+  FinanziariaLogo,
+  FormulaLogo,
+  resolveFinanziariaForRow,
+} from './BrandLogos';
+import {
+  FinancingCellContent,
+  formatColumnHeader,
+  formatExecutiveText,
+  getHeaderAlignmentClass,
+} from './FinancingCellRenderer';
 
 interface FinancingWorkspaceProps {
   brand: BrandDoc;
   tables: Partial<Record<FormulaCode, FinancingTableDoc>>;
   loadingTables: boolean;
   settings: DealershipSettingsDoc;
-  isAdmin: boolean;
+  isManagerAuthenticated: boolean;
   onOpenAdminImport: (brandId: string) => void;
 }
 
@@ -32,12 +54,29 @@ function formatDurationOption(val: string): string {
   return val.toLowerCase().includes('mesi') ? val : `${val} mesi`;
 }
 
+function findColumnValue(headers: string[], row: TableRowMap, pattern: RegExp): string {
+  const idx = headers.findIndex((h) => pattern.test(h));
+  return idx >= 0 ? row[String(idx)] || '' : '';
+}
+
+function getVoucherForRow(
+  headers: string[],
+  row: TableRowMap
+): { amount: number; label: string } | null {
+  const pkgVal = findColumnValue(headers, row, /pacchetto|servizi/i).toUpperCase();
+  if (!pkgVal) return null;
+  if (pkgVal.includes('PLATINUM')) return { amount: 150, label: 'PLATINUM' };
+  if (pkgVal.includes('GOLD')) return { amount: 100, label: 'GOLD' };
+  if (pkgVal.includes('SILVER')) return { amount: 50, label: 'SILVER' };
+  return null;
+}
+
 export const FinancingWorkspace: React.FC<FinancingWorkspaceProps> = ({
   brand,
   tables,
   loadingTables,
   settings,
-  isAdmin,
+  isManagerAuthenticated,
   onOpenAdminImport,
 }) => {
   const [selectedFormula, setSelectedFormula] = useState<FormulaCode | null>(null);
@@ -47,7 +86,9 @@ export const FinancingWorkspace: React.FC<FinancingWorkspaceProps> = ({
   const [filterDuration, setFilterDuration] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [showPartialResults, setShowPartialResults] = useState(false);
+  const [selectedRowIdx, setSelectedRowIdx] = useState<number | null>(null);
   const [copiedRowIdx, setCopiedRowIdx] = useState<number | null>(null);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
 
   // Reset selections when switching brand
   useEffect(() => {
@@ -58,9 +99,14 @@ export const FinancingWorkspace: React.FC<FinancingWorkspaceProps> = ({
     setFilterDuration('');
     setSearchQuery('');
     setShowPartialResults(false);
+    setSelectedRowIdx(null);
   }, [brand.id]);
 
-  // Reset cascading filters when formula changes
+  // Clear selected row whenever active filter set changes
+  useEffect(() => {
+    setSelectedRowIdx(null);
+  }, [selectedFormula, filterModel, filterRange, filterType, filterDuration, searchQuery]);
+
   const handleSelectFormula = (code: FormulaCode) => {
     setSelectedFormula(code);
     setFilterModel('');
@@ -69,13 +115,14 @@ export const FinancingWorkspace: React.FC<FinancingWorkspaceProps> = ({
     setFilterDuration('');
     setSearchQuery('');
     setShowPartialResults(false);
+    setSelectedRowIdx(null);
   };
 
   const activeTable = selectedFormula ? tables[selectedFormula] : undefined;
   const allRows: TableRowMap[] = activeTable?.rows ?? [];
   const headers: string[] = activeTable?.headers ?? [];
 
-  // Interdependent cascading dropdown options (matching the original dealership tool logic)
+  // Interdependent cascading dropdown options
   const modelOptions = useMemo(() => {
     const subset = allRows.filter(
       (r) =>
@@ -142,15 +189,22 @@ export const FinancingWorkspace: React.FC<FinancingWorkspaceProps> = ({
   const hasAnyFilter = Boolean(
     filterModel || filterRange || filterType || filterDuration || searchQuery.trim()
   );
+  // Strict duration gate: never display any solutions before Durata is selected
   const shouldRenderTable = Boolean(
-    selectedFormula && activeTable && allRows.length > 0 && (allFourSelected || showPartialResults || searchQuery.trim())
+    selectedFormula &&
+      activeTable &&
+      allRows.length > 0 &&
+      filterDuration &&
+      (allFourSelected || showPartialResults || searchQuery.trim())
   );
 
-  const totalBrandRows =
-    (brand.rowCounts?.L ?? 0) +
-    (brand.rowCounts?.V ?? 0) +
-    (brand.rowCounts?.D ?? 0) +
-    (brand.rowCounts?.E ?? 0);
+  const selectedRow =
+    selectedRowIdx !== null && filteredRows[selectedRowIdx] ? filteredRows[selectedRowIdx] : null;
+
+  const selectedRowTarget = useMemo(() => {
+    if (!selectedRow) return null;
+    return resolveFinanziariaForRow(selectedRow, headers, settings);
+  }, [selectedRow, headers, settings]);
 
   const handleResetFilters = () => {
     setFilterModel('');
@@ -159,6 +213,7 @@ export const FinancingWorkspace: React.FC<FinancingWorkspaceProps> = ({
     setFilterDuration('');
     setSearchQuery('');
     setShowPartialResults(false);
+    setSelectedRowIdx(null);
   };
 
   const handleCopyRow = async (row: TableRowMap, idx: number) => {
@@ -176,77 +231,74 @@ export const FinancingWorkspace: React.FC<FinancingWorkspaceProps> = ({
     }
   };
 
-  const getCellClass = (header: string, colIdx: number): string => {
-    const upper = header.toUpperCase();
-    if (upper.includes('FINANZIARIA') || upper.includes('CODICE')) {
-      return 'font-mono font-bold text-[#B00014]';
+  const todayFormatted = useMemo(() => {
+    const now = new Date();
+    return `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(
+      2,
+      '0'
+    )}/${now.getFullYear()}`;
+  }, []);
+
+  const handlePrintTariff = async (row: TableRowMap) => {
+    if (generatingPdf || !selectedFormula) return;
+    setGeneratingPdf(true);
+    try {
+      const target = resolveFinanziariaForRow(row, headers, settings);
+      const voucher = getVoucherForRow(headers, row);
+      const modelName = row['0'] || 'Veicolo Nuovo / Km Zero';
+
+      await downloadTariffPdf({
+        departmentLabel: `Veicoli Nuovi e Km Zero | ${brand.name}`,
+        headline: `${brand.name} - ${modelName}`,
+        subheadline: `${FORMULA_META[selectedFormula].label} | Periodo: ${brand.periodLabel}`,
+        periodLabel: brand.periodLabel,
+        printDate: todayFormatted,
+        contractBadge: FORMULA_META[selectedFormula].contractBadge,
+        providerKey: target.provider,
+        providerLabel: target.label,
+        voucher,
+        fields: headers.map((h, i) => ({
+          label: h,
+          value: row[String(i)] || '-',
+        })),
+        fileNameBase: `Tariffa_${brand.name}_${modelName}_${FORMULA_META[selectedFormula].shortLabel}`,
+      });
+    } finally {
+      setGeneratingPdf(false);
     }
-    if (upper.includes('TASSO') || upper.includes('SPESE')) {
-      return 'font-mono font-semibold text-slate-900 tabular-nums';
-    }
-    if (
-      upper.includes('SERVIZI') ||
-      upper.includes('OBBLIGATORI') ||
-      upper.includes('MINIMI') ||
-      upper.includes('MINIMO') ||
-      upper.includes('PACCHETTO')
-    ) {
-      return 'font-semibold text-[#15803D]';
-    }
-    if (upper.includes('FAMIGLIA') || upper.includes('PRODOTTO') || upper.includes('TARIFFA')) {
-      return 'font-semibold text-slate-900 bg-slate-900/[0.02]';
-    }
-    if (colIdx === 0 || colIdx === 2) {
-      return 'font-semibold text-slate-900';
-    }
-    if (colIdx === 3) {
-      return 'tabular-nums text-slate-700';
-    }
-    return 'text-slate-700';
   };
 
   return (
     <div className="space-y-6">
-      {/* Brand Header Bar */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6 print-full-width">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-slate-200">
-          <div>
-            <div className="flex items-baseline gap-3 flex-wrap">
-              <h1
-                className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight"
-                style={{ color: brand.accentColor || '#B00014' }}
-              >
-                {brand.name}
+      {/* Main Dealership Financing Console Card */}
+      <div className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_3px_rgba(11,31,66,0.06)] p-6 sm:p-7">
+        {/* Executive Brand Header */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-5 pb-6 border-b border-slate-200/90">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+            <BrandLogo
+              brandId={brand.id}
+              brandName={brand.name}
+              accentColor={brand.accentColor}
+              size="lg"
+            />
+            <div className="min-w-0">
+              <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#0B1F42] tracking-tight leading-snug">
+                Listini Finanziari {brand.name}
               </h1>
-              <span className="font-display text-base font-semibold text-slate-700">
-                Assistente Vendite {settings.dealershipName}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1.5 tabular-nums">
-              <span>Listino attivo: {brand.periodLabel}</span>
-              <span aria-hidden="true">·</span>
-              <span>{totalBrandRows.toLocaleString('it-IT')} configurazioni totali</span>
-              {activeTable?.sourceFileName && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>Fonte: {activeTable.sourceFileName}</span>
-                </>
-              )}
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1">
+                <span className="font-semibold text-slate-700">Periodo: {brand.periodLabel}</span>
+                {activeTable?.sourceFileName && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="truncate max-w-[260px]">Fonte: {activeTable.sourceFileName}</span>
+                  </>
+                )}
+              </div>
             </div>
           </div>
 
-          <div className="no-print flex items-center gap-2.5 shrink-0">
-            {shouldRenderTable && (
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-2 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                Stampa tabella
-              </button>
-            )}
-            {isAdmin && (
+          <div className="flex items-center gap-2.5 shrink-0">
+            {isManagerAuthenticated && (
               <button
                 type="button"
                 onClick={() => onOpenAdminImport(brand.id)}
@@ -259,142 +311,124 @@ export const FinancingWorkspace: React.FC<FinancingWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* Step 1: Formula Selector */}
-        <div className="no-print pt-5">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-xs font-bold text-slate-600">
-              1. Seleziona la Tipologia di Finanziamento
+        {/* Formula Selector */}
+        <div className="no-print pt-6">
+          <div className="flex items-center justify-between mb-3.5">
+            <h2 className="font-display text-xs font-bold uppercase tracking-wider text-[#0B1F42]">
+              Seleziona la Tipologia di Finanziamento
             </h2>
-            {selectedFormula && (
-              <span className="text-xs text-slate-500 tabular-nums">
-                {allRows.length} righe disponibili in {FORMULA_META[selectedFormula].shortLabel}
-              </span>
-            )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
             {FORMULA_ORDER.map((code) => {
               const meta = FORMULA_META[code];
               const isSelected = selectedFormula === code;
-              const count = tables[code]?.rowCount ?? brand.rowCounts?.[code] ?? 0;
 
               return (
                 <button
                   key={code}
                   type="button"
                   onClick={() => handleSelectFormula(code)}
-                  style={
+                  className={`group text-left p-4 rounded-xl border transition-all duration-150 cursor-pointer flex items-start gap-3.5 ${
                     isSelected
-                      ? {
-                          backgroundColor: brand.accentColor || '#B00014',
-                          borderColor: brand.accentColor || '#B00014',
-                        }
-                      : undefined
-                  }
-                  className={`text-left p-4 rounded-lg border transition-colors duration-150 cursor-pointer ${
-                    isSelected
-                      ? 'text-white'
-                      : 'bg-white border-slate-200 text-slate-900 hover:border-slate-400 hover:bg-slate-50'
+                      ? 'bg-slate-200/85 border-slate-400 ring-1 ring-slate-400/60 text-[#0B1F42] shadow-xs'
+                      : 'bg-white border-slate-200/90 text-slate-900 hover:border-slate-400 hover:bg-slate-50/70'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-display font-bold text-sm">{meta.label}</span>
-                    <span
-                      className={`font-mono text-xs tabular-nums ${
-                        isSelected ? 'text-white/85' : 'text-slate-400'
+                  <FormulaLogo formula={code} selected={isSelected} />
+                  <div className="min-w-0">
+                    <div className="font-display font-bold text-sm leading-snug text-[#0B1F42]">
+                      {meta.label}
+                    </div>
+                    <p
+                      className={`text-xs mt-1 leading-snug ${
+                        isSelected ? 'text-slate-700' : 'text-slate-500'
                       }`}
                     >
-                      {count}
-                    </span>
+                      {meta.description}
+                    </p>
                   </div>
-                  <p
-                    className={`text-xs mt-1 leading-snug ${
-                      isSelected ? 'text-white/80' : 'text-slate-500'
-                    }`}
-                  >
-                    {meta.description}
-                  </p>
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* Steps 2-5: Cascading Filters */}
+        {/* Cascading Filters */}
         <div
-          className={`no-print mt-5 p-4 rounded-lg border border-slate-200 bg-[#F8FAFC] transition-opacity duration-150 ${
+          className={`no-print mt-5 p-5 rounded-xl border border-slate-200/90 bg-[#F8FAFC] transition-opacity duration-150 ${
             selectedFormula ? 'opacity-100' : 'opacity-45 pointer-events-none select-none'
           }`}
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                2. Modello
+              <label className="block text-xs font-semibold text-[#0B1F42] mb-1.5">
+                Modello
               </label>
               <select
                 value={filterModel}
                 onChange={(e) => setFilterModel(e.target.value)}
                 disabled={!selectedFormula}
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
+                className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B1F42]/15 focus:border-[#0B1F42]"
               >
-                <option value="">-- Scegli --</option>
+                <option value="">-- Scegli modello --</option>
                 {modelOptions.map((opt) => (
                   <option key={opt} value={opt}>
-                    {opt}
+                    {formatExecutiveText(opt)}
                   </option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                3. Range Importo
+              <label className="block text-xs font-semibold text-[#0B1F42] mb-1.5">
+                Range Importo
               </label>
               <select
                 value={filterRange}
                 onChange={(e) => setFilterRange(e.target.value)}
                 disabled={!selectedFormula}
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
+                className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B1F42]/15 focus:border-[#0B1F42]"
               >
-                <option value="">-- Scegli --</option>
+                <option value="">-- Scegli fascia --</option>
                 {rangeOptions.map((opt) => (
                   <option key={opt} value={opt}>
-                    {opt}
+                    {formatExecutiveText(opt)}
                   </option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                4. Tipo Vettura
+              <label className="block text-xs font-semibold text-[#0B1F42] mb-1.5">
+                Tipo Vettura
               </label>
               <select
                 value={filterType}
                 onChange={(e) => setFilterType(e.target.value)}
                 disabled={!selectedFormula}
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
+                className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B1F42]/15 focus:border-[#0B1F42]"
               >
-                <option value="">-- Scegli --</option>
+                <option value="">-- Scegli tipologia --</option>
                 {typeOptions.map((opt) => (
                   <option key={opt} value={opt}>
-                    {opt}
+                    {formatExecutiveText(opt)}
                   </option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                5. Durata
+              <label className="block text-xs font-semibold text-[#0B1F42] mb-1.5">
+                Durata
               </label>
               <select
                 value={filterDuration}
                 onChange={(e) => setFilterDuration(e.target.value)}
                 disabled={!selectedFormula}
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
+                className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0B1F42]/15 focus:border-[#0B1F42]"
               >
-                <option value="">-- Scegli --</option>
+                <option value="">-- Scegli durata --</option>
                 {durationOptions.map((opt) => (
                   <option key={opt} value={opt}>
                     {formatDurationOption(opt)}
@@ -405,24 +439,24 @@ export const FinancingWorkspace: React.FC<FinancingWorkspaceProps> = ({
           </div>
 
           {selectedFormula && allRows.length > 0 && (
-            <div className="mt-3 pt-3 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="relative flex-1 max-w-sm">
+            <div className="mt-4 pt-3.5 border-t border-slate-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="relative flex-1 max-w-md">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Cerca finanziaria, tariffa, tasso, codice push..."
-                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-slate-900"
+                  className="w-full pl-8 pr-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#0B1F42]"
                 />
               </div>
 
-              <div className="flex items-center gap-3">
-                {!allFourSelected && (
+              <div className="flex items-center gap-4">
+                {filterDuration && !allFourSelected && (
                   <button
                     type="button"
                     onClick={() => setShowPartialResults((prev) => !prev)}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 hover:text-slate-950 cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B1F42] hover:text-[#B00014] cursor-pointer whitespace-nowrap"
                   >
                     <Filter className="w-3.5 h-3.5" />
                     {showPartialResults
@@ -447,16 +481,16 @@ export const FinancingWorkspace: React.FC<FinancingWorkspaceProps> = ({
         </div>
 
         {/* Results / Empty / Loading States */}
-        <div className="mt-5">
+        <div className="mt-6">
           {loadingTables && selectedFormula ? (
-            <div className="space-y-2 py-4">
+            <div className="space-y-2.5 py-4">
               {[0, 1, 2, 3].map((idx) => (
-                <div key={idx} className="h-10 bg-slate-100 rounded-md animate-pulse" />
+                <div key={idx} className="h-11 bg-slate-100 rounded-lg animate-pulse" />
               ))}
             </div>
           ) : !selectedFormula ? (
-            <div className="no-print py-12 text-center border border-dashed border-slate-300 rounded-lg bg-[#F8FAFC]">
-              <p className="text-sm font-medium text-slate-700">
+            <div className="no-print py-12 text-center border border-dashed border-slate-300 rounded-xl bg-[#F8FAFC]">
+              <p className="text-sm font-semibold text-[#0B1F42]">
                 Seleziona una tipologia di finanziamento in alto per attivare i filtri.
               </p>
               <p className="text-xs text-slate-500 mt-1">
@@ -464,135 +498,320 @@ export const FinancingWorkspace: React.FC<FinancingWorkspaceProps> = ({
               </p>
             </div>
           ) : allRows.length === 0 ? (
-            <div className="py-12 text-center border border-dashed border-slate-300 rounded-lg bg-[#F8FAFC]">
+            <div className="py-12 text-center border border-dashed border-slate-300 rounded-xl bg-[#F8FAFC]">
               <FileSpreadsheet className="w-8 h-8 text-slate-400 mx-auto mb-2.5" />
-              <p className="text-sm font-semibold text-slate-800">
+              <p className="text-sm font-semibold text-[#0B1F42]">
                 Nessun dato caricato per {brand.name} · {FORMULA_META[selectedFormula].label}
               </p>
               <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-                Carica il file Excel mensile per popolare questa formula e renderla subito consultabile dai venditori.
-              </p>
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => onOpenAdminImport(brand.id)}
-                  className="mt-4 inline-flex items-center gap-2 px-4 py-2 bg-[#B00014] hover:bg-[#930011] text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  Importa Excel per {brand.name}
-                </button>
-              )}
-            </div>
-          ) : !shouldRenderTable ? (
-            <div className="no-print py-10 text-center border border-dashed border-slate-300 rounded-lg bg-[#F8FAFC]">
-              <p className="text-sm font-medium text-slate-700">
-                Compila i 4 filtri sopra per visualizzare le tariffe esatte di{' '}
-                <strong>{FORMULA_META[selectedFormula].label}</strong>.
-              </p>
-              <p className="text-xs text-slate-500 mt-1 tabular-nums">
-                {filteredRows.length} combinazioni corrispondono ai filtri attuali.
+                L’F&amp;I Manager può caricare il file Excel mensile dall’Area Riservata per popolare
+                subito questa formula.
               </p>
               <button
                 type="button"
-                onClick={() => setShowPartialResults(true)}
-                className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                onClick={() => onOpenAdminImport(brand.id)}
+                className="mt-4 inline-flex items-center gap-2 px-4 py-2 bg-[#0B1F42] hover:bg-[#132E5E] text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
               >
-                Mostra comunque tutte le {filteredRows.length} righe
+                <Lock className="w-3.5 h-3.5" />
+                Area F&amp;I · Importa Excel {brand.name}
               </button>
             </div>
+          ) : !shouldRenderTable ? (
+            <div className="no-print py-10 text-center border border-dashed border-slate-300 rounded-xl bg-[#F8FAFC]">
+              <p className="text-sm font-semibold text-[#0B1F42]">
+                {!filterDuration
+                  ? `Seleziona la durata per visualizzare le tariffe di ${FORMULA_META[selectedFormula].label}.`
+                  : `Compila i filtri sopra per visualizzare le tariffe esatte di ${FORMULA_META[selectedFormula].label}.`}
+              </p>
+              {filterDuration ? (
+                <>
+                  <p className="text-xs text-slate-500 mt-1 tabular-nums">
+                    {filteredRows.length} combinazioni corrispondono ai filtri attuali.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowPartialResults(true)}
+                    className="mt-3.5 inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-[#0B1F42] text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                  >
+                    Mostra comunque tutte le {filteredRows.length} righe
+                  </button>
+                </>
+              ) : (
+                <p className="text-xs text-slate-500 mt-1">
+                  Le soluzioni di finanziamento vengono mostrate solo dopo aver scelto la durata.
+                </p>
+              )}
+            </div>
           ) : filteredRows.length === 0 ? (
-            <div className="py-10 text-center border border-dashed border-slate-300 rounded-lg bg-[#F8FAFC]">
-              <p className="text-sm font-semibold text-slate-800">
+            <div className="py-10 text-center border border-dashed border-slate-300 rounded-xl bg-[#F8FAFC]">
+              <p className="text-sm font-semibold text-[#0B1F42]">
                 Nessuna soluzione trovata con questi criteri.
               </p>
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg hover:bg-slate-800 cursor-pointer"
+                className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 bg-[#0B1F42] text-white text-xs font-semibold rounded-lg hover:bg-[#132E5E] cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Ripristina filtri
               </button>
             </div>
           ) : (
-            <div>
-              <div className="flex items-center justify-between mb-2.5 text-xs text-slate-500">
-                <span className="tabular-nums font-medium text-slate-700">
+            <div className="space-y-4">
+              {/* Contextual Selected Solution Launch Bar */}
+              {selectedRow && selectedRowTarget && (
+                <div className="no-print rounded-xl border-2 border-slate-400 bg-slate-100 p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4 shadow-xs">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-4 min-w-0">
+                    <div className="bg-white border border-slate-200 rounded-lg px-3 py-2 shrink-0 w-fit">
+                      <FinanziariaLogo provider={selectedRowTarget.provider} size="md" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 text-xs font-bold text-[#B00014]">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>Soluzione selezionata pronta per la configurazione</span>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-slate-700">
+                        <span className="font-display font-bold text-[#0B1F42]">
+                          {formatExecutiveText(selectedRow['0'] || brand.name)}
+                        </span>
+                        <span className="text-slate-400" aria-hidden="true">·</span>
+                        <span className="font-medium text-slate-700">
+                          {FORMULA_META[selectedFormula].label}
+                        </span>
+                        {selectedRow['3'] && (
+                          <>
+                            <span className="text-slate-400" aria-hidden="true">·</span>
+                            <span className="tabular-nums font-semibold text-slate-800">
+                              {formatDurationOption(selectedRow['3'])}
+                            </span>
+                          </>
+                        )}
+                        {findColumnValue(headers, selectedRow, /tasso/i) && (
+                          <>
+                            <span className="text-slate-400" aria-hidden="true">·</span>
+                            <span className="font-mono font-bold text-[#0B1F42] tabular-nums">
+                              TAN {findColumnValue(headers, selectedRow, /tasso/i)}
+                            </span>
+                          </>
+                        )}
+                        {findColumnValue(headers, selectedRow, /tariffa/i) && (
+                          <>
+                            <span className="text-slate-400" aria-hidden="true">·</span>
+                            <span className="font-display text-xs font-extrabold bg-[#B00014] text-white px-2 py-0.5 rounded">
+                              Tariffa {formatExecutiveText(findColumnValue(headers, selectedRow, /tariffa/i))}
+                            </span>
+                          </>
+                        )}
+                        {findColumnValue(headers, selectedRow, /codice|push/i) && (
+                          <>
+                            <span className="text-slate-400" aria-hidden="true">·</span>
+                            <span className="font-mono text-xs font-semibold text-[#0B1F42] bg-white border border-slate-300 px-1.5 py-0.5 rounded">
+                              Push {findColumnValue(headers, selectedRow, /codice|push/i)}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={generatingPdf}
+                      onClick={() => void handlePrintTariff(selectedRow)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-white hover:bg-slate-50 disabled:opacity-60 border border-slate-300 text-[#0B1F42] text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      Stampa tariffa (PDF)
+                    </button>
+
+                    <a
+                      href={selectedRowTarget.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#B00014] hover:bg-[#930011] text-white text-xs font-bold rounded-lg transition-colors whitespace-nowrap shadow-xs"
+                    >
+                      Vai alla configurazione
+                      <ArrowUpRight className="w-4 h-4" />
+                    </a>
+
+                    {selectedRowTarget.provider === 'deutsche-bank' &&
+                      selectedRowTarget.hasInsideaPackage && (
+                        <a
+                          href={selectedRowTarget.insideaUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-[#0B1F42] hover:bg-[#132E5E] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                        >
+                          Apri Insidea
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedRowIdx(null)}
+                      title="Deseleziona riga"
+                      className="p-2 text-slate-500 hover:text-slate-900 hover:bg-white rounded-lg border border-transparent hover:border-slate-200 transition-colors cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Table Status Bar */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500">
+                <span className="tabular-nums font-semibold text-[#0B1F42]">
                   {filteredRows.length}{' '}
                   {filteredRows.length === 1 ? 'soluzione trovata' : 'soluzioni trovate'}
                   {' · '}
                   {FORMULA_META[selectedFormula].label}
                 </span>
-                <span className="no-print hidden sm:inline">
-                  Scorri orizzontalmente per leggere tutte le colonne o copia una riga
+                <span className="no-print text-slate-500">
+                  Clicca su <strong>Seleziona</strong> (o su una riga) per evidenziarla e aprire il
+                  portale della finanziaria
                 </span>
               </div>
 
-              <div className="overflow-x-auto border border-slate-200 rounded-lg">
-                <table className="w-full border-collapse text-left text-xs">
+              {/* Solutions Data Table */}
+              <div className="overflow-x-auto border border-slate-200/90 rounded-xl bg-white shadow-[0_1px_2px_rgba(11,31,66,0.04)]">
+                <table className="w-full border-collapse text-left">
                   <thead>
-                    <tr
-                      className="bg-[#0F172A] text-slate-50 border-b-2"
-                      style={{ borderBottomColor: brand.accentColor || '#B00014' }}
-                    >
-                      <th className="py-2.5 px-3 font-display font-bold text-[10px] uppercase tracking-wider whitespace-nowrap">
-                        CONTRATTO
+                    <tr className="bg-[#0B1F42] text-slate-100 border-b-2 border-[#B00014]">
+                      <th className="py-3.5 px-4 font-display font-semibold text-[11px] tracking-[0.04em] whitespace-nowrap">
+                        Contratto
                       </th>
                       {headers.map((h, i) => (
                         <th
                           key={`${h}-${i}`}
-                          className="py-2.5 px-3 font-display font-bold text-[10px] uppercase tracking-wider whitespace-nowrap"
+                          className={`py-3.5 px-4 font-display font-semibold text-[11px] tracking-[0.04em] whitespace-nowrap ${getHeaderAlignmentClass(
+                            h
+                          )}`}
                         >
-                          {h}
+                          {formatColumnHeader(h)}
                         </th>
                       ))}
-                      <th className="no-print py-2.5 px-2.5 font-display font-bold text-[10px] uppercase tracking-wider text-right whitespace-nowrap">
-                        AZIONI
+                      <th className="no-print py-3.5 px-4 font-display font-semibold text-[11px] tracking-[0.04em] text-right whitespace-nowrap">
+                        Azioni
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {filteredRows.map((row, rowIdx) => (
-                      <tr
-                        key={rowIdx}
-                        className="odd:bg-white even:bg-[#F8FAFC] hover:bg-slate-100/80 transition-colors"
-                      >
-                        <td
-                          className="py-2.5 px-3 font-display font-bold whitespace-nowrap"
-                          style={{ color: brand.accentColor || '#B00014' }}
+                  <tbody className="divide-y divide-slate-200/80">
+                    {filteredRows.map((row, rowIdx) => {
+                      const isRowSelected = selectedRowIdx === rowIdx;
+                      const rowTarget = isRowSelected
+                        ? resolveFinanziariaForRow(row, headers, settings)
+                        : null;
+
+                      return (
+                        <tr
+                          key={rowIdx}
+                          onClick={() =>
+                            setSelectedRowIdx((prev) => (prev === rowIdx ? null : rowIdx))
+                          }
+                          className={`transition-colors duration-150 cursor-pointer align-middle ${
+                            isRowSelected
+                              ? 'bg-slate-200/80 ring-2 ring-inset ring-slate-500 relative z-10'
+                              : 'odd:bg-white even:bg-[#F8FAFC]/80 hover:bg-slate-100/80'
+                          }`}
                         >
-                          {FORMULA_META[selectedFormula].contractBadge}
-                        </td>
-                        {headers.map((h, colIdx) => (
-                          <td
-                            key={colIdx}
-                            className={`py-2.5 px-3 whitespace-nowrap ${getCellClass(h, colIdx)}`}
-                          >
-                            {row[String(colIdx)] || '-'}
+                          <td className="py-3.5 px-4 whitespace-nowrap align-middle">
+                            <div className="flex items-center gap-2">
+                              {isRowSelected && (
+                                <CheckCircle2 className="w-4 h-4 text-[#0B1F42] shrink-0" />
+                              )}
+                              <span
+                                className={`font-display text-[12px] tracking-wide ${
+                                  isRowSelected
+                                    ? 'text-[#0B1F42] font-extrabold'
+                                    : 'text-[#0B1F42] font-bold'
+                                }`}
+                              >
+                                {FORMULA_META[selectedFormula].contractBadge}
+                              </span>
+                            </div>
                           </td>
-                        ))}
-                        <td className="no-print py-2 px-2.5 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => handleCopyRow(row, rowIdx)}
-                            title="Copia riepilogo riga negli appunti"
-                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 rounded transition-colors cursor-pointer"
+
+                          {headers.map((h, colIdx) => (
+                            <td key={colIdx} className="py-3.5 px-4 align-middle">
+                              <FinancingCellContent
+                                header={h}
+                                rawValue={row[String(colIdx)] || ''}
+                                colIdx={colIdx}
+                                mode="new"
+                                isRowSelected={isRowSelected}
+                              />
+                            </td>
+                          ))}
+
+                          <td
+                            className="no-print py-2 px-3 text-right whitespace-nowrap"
+                            onClick={(e) => e.stopPropagation()}
                           >
-                            {copiedRowIdx === rowIdx ? (
-                              <>
-                                <Check className="w-3.5 h-3.5 text-emerald-700" />
-                                <span className="text-emerald-700">Copiato</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3.5 h-3.5" />
-                                <span>Copia</span>
-                              </>
-                            )}
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSelectedRowIdx((prev) => (prev === rowIdx ? null : rowIdx))
+                                }
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
+                                  isRowSelected
+                                    ? 'bg-slate-700 border-slate-700 text-white'
+                                    : 'bg-white border-slate-300 text-slate-700 hover:border-slate-500 hover:text-slate-900'
+                                }`}
+                              >
+                                <Check className="w-3 h-3" />
+                                {isRowSelected ? 'Selezionata' : 'Seleziona'}
+                              </button>
+
+                              {isRowSelected && rowTarget && (
+                                <a
+                                  href={rowTarget.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title={`Apri portale ${rowTarget.label}`}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold bg-[#B00014] hover:bg-[#930011] text-white rounded-md transition-colors whitespace-nowrap"
+                                >
+                                  Vai alla configurazione
+                                  <ArrowUpRight className="w-3.5 h-3.5" />
+                                </a>
+                              )}
+
+                              <button
+                                type="button"
+                                disabled={generatingPdf}
+                                onClick={() => void handlePrintTariff(row)}
+                                title="Genera PDF tariffa con premio venditore in evidenza"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold bg-white border border-slate-300 text-[#0B1F42] hover:bg-slate-100 hover:border-slate-500 disabled:opacity-60 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                Stampa tariffa
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => handleCopyRow(row, rowIdx)}
+                                title="Copia riepilogo riga negli appunti"
+                                className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 rounded-md transition-colors cursor-pointer"
+                              >
+                                {copiedRowIdx === rowIdx ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5 text-emerald-700" />
+                                    <span className="text-emerald-700">Copiato</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3.5 h-3.5" />
+                                    <span>Copia</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -600,9 +819,6 @@ export const FinancingWorkspace: React.FC<FinancingWorkspaceProps> = ({
           )}
         </div>
       </div>
-
-      {/* Interactive Insurance Packages Legend */}
-      <InsuranceLegend driveUrl={settings.insuranceDriveUrl} />
     </div>
   );
 };
