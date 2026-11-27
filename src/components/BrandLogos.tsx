@@ -449,15 +449,20 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
 
 interface FinanziariaLogoProps {
   provider: FinanziariaKey;
-  size?: 'sm' | 'md';
+  size?: 'xs' | 'sm' | 'md';
 }
 
 /**
- * Official corporate logos for Stellantis F.S., Deutsche Bank, Avvera, and Insidea
+ * Official corporate logos for Stellantis F.S., Deutsche Bank, Avvera, Agos, Compass, Findomestic, and Insidea
  */
 export const FinanziariaLogo: React.FC<FinanziariaLogoProps> = ({ provider, size = 'md' }) => {
   if (provider === 'stellantis') {
-    const box = size === 'sm' ? 'h-9 w-36 rounded-md' : 'h-11 w-44 rounded-lg';
+    const box =
+      size === 'xs'
+        ? 'h-6 w-24 rounded'
+        : size === 'sm'
+          ? 'h-9 w-36 rounded-md'
+          : 'h-11 w-44 rounded-lg';
     return (
       <div
         className={`relative overflow-hidden bg-[#233A7E] flex items-center justify-center shrink-0 select-none ${box}`}
@@ -474,7 +479,12 @@ export const FinanziariaLogo: React.FC<FinanziariaLogoProps> = ({ provider, size
   }
 
   if (provider === 'deutsche-bank') {
-    const box = size === 'sm' ? 'h-8 w-36 rounded-md px-2 py-1' : 'h-10 w-44 rounded-lg px-2.5 py-1.5';
+    const box =
+      size === 'xs'
+        ? 'h-6 w-24 rounded px-1.5 py-0.5'
+        : size === 'sm'
+          ? 'h-8 w-36 rounded-md px-2 py-1'
+          : 'h-10 w-44 rounded-lg px-2.5 py-1.5';
     return (
       <div
         className={`relative overflow-hidden bg-white border border-slate-200/80 flex items-center justify-center shrink-0 select-none ${box}`}
@@ -491,7 +501,12 @@ export const FinanziariaLogo: React.FC<FinanziariaLogoProps> = ({ provider, size
   }
 
   if (provider === 'avvera') {
-    const box = size === 'sm' ? 'h-8 w-32 rounded-md px-2 py-1' : 'h-10 w-40 rounded-lg px-2.5 py-1';
+    const box =
+      size === 'xs'
+        ? 'h-6 w-22 rounded px-1.5 py-0.5'
+        : size === 'sm'
+          ? 'h-8 w-32 rounded-md px-2 py-1'
+          : 'h-10 w-40 rounded-lg px-2.5 py-1';
     return (
       <div
         className={`relative overflow-hidden bg-white border border-slate-200/80 flex items-center justify-center shrink-0 select-none ${box}`}
@@ -508,7 +523,12 @@ export const FinanziariaLogo: React.FC<FinanziariaLogoProps> = ({ provider, size
   }
 
   if (provider === 'agos') {
-    const box = size === 'sm' ? 'h-8 w-32 rounded-md px-2 py-0.5' : 'h-10 w-40 rounded-lg px-2.5 py-1';
+    const box =
+      size === 'xs'
+        ? 'h-6 w-20 rounded px-1.5 py-0.5'
+        : size === 'sm'
+          ? 'h-8 w-32 rounded-md px-2 py-0.5'
+          : 'h-10 w-40 rounded-lg px-2.5 py-1';
     return (
       <div
         className={`relative overflow-hidden bg-white border border-slate-200/80 flex items-center justify-center shrink-0 select-none ${box}`}
@@ -525,7 +545,12 @@ export const FinanziariaLogo: React.FC<FinanziariaLogoProps> = ({ provider, size
   }
 
   if (provider === 'compass') {
-    const box = size === 'sm' ? 'h-8 w-36 rounded-md px-2 py-1' : 'h-10 w-44 rounded-lg px-2.5 py-1';
+    const box =
+      size === 'xs'
+        ? 'h-6 w-24 rounded px-1.5 py-0.5'
+        : size === 'sm'
+          ? 'h-8 w-36 rounded-md px-2 py-1'
+          : 'h-10 w-44 rounded-lg px-2.5 py-1';
     return (
       <div
         className={`relative overflow-hidden bg-white border border-slate-200/80 flex items-center justify-center shrink-0 select-none ${box}`}
@@ -542,7 +567,12 @@ export const FinanziariaLogo: React.FC<FinanziariaLogoProps> = ({ provider, size
   }
 
   if (provider === 'findomestic') {
-    const box = size === 'sm' ? 'h-8 w-36 rounded-md px-2 py-1' : 'h-10 w-44 rounded-lg px-2.5 py-1';
+    const box =
+      size === 'xs'
+        ? 'h-6 w-24 rounded px-1.5 py-0.5'
+        : size === 'sm'
+          ? 'h-8 w-36 rounded-md px-2 py-1'
+          : 'h-10 w-44 rounded-lg px-2.5 py-1';
     return (
       <div
         className={`relative overflow-hidden bg-white border border-slate-200/80 flex items-center justify-center shrink-0 select-none ${box}`}
@@ -559,7 +589,12 @@ export const FinanziariaLogo: React.FC<FinanziariaLogoProps> = ({ provider, size
   }
 
   // Insidea
-  const box = size === 'sm' ? 'h-8 w-32 rounded-md px-2 py-0.5' : 'h-10 w-40 rounded-lg px-2.5 py-0.5';
+  const box =
+    size === 'xs'
+      ? 'h-6 w-22 rounded px-1.5 py-0.5'
+      : size === 'sm'
+        ? 'h-8 w-32 rounded-md px-2 py-0.5'
+        : 'h-10 w-40 rounded-lg px-2.5 py-0.5';
   return (
     <div
       className={`relative overflow-hidden bg-white border border-slate-200/80 flex items-center justify-center shrink-0 select-none ${box}`}
@@ -648,6 +683,7 @@ export const UsedTierLogo: React.FC<UsedTierLogoProps> = ({ tier, size = 'sm' })
 interface UsedMacroLogoProps {
   macro: UsedMacroFormula;
   selected?: boolean;
+  compact?: boolean;
 }
 
 /**
@@ -655,12 +691,17 @@ interface UsedMacroLogoProps {
  * - PROMO: Formula Promo Palmucci (crimson crest with gold campaign star & ribbon)
  * - STANDARD: Formula Standard Prezzo Contanti (corporate navy architectural seal)
  */
-export const UsedMacroLogo: React.FC<UsedMacroLogoProps> = ({ macro, selected = false }) => {
+export const UsedMacroLogo: React.FC<UsedMacroLogoProps> = ({
+  macro,
+  selected = false,
+  compact = false,
+}) => {
+  const dims = compact ? 'w-9 h-9' : 'w-12 h-12';
   if (macro === 'PROMO') {
     return (
       <svg
         viewBox="0 0 56 56"
-        className="w-12 h-12 shrink-0"
+        className={`${dims} shrink-0`}
         role="img"
         aria-label="Logo Formula Promo Palmucci"
       >
@@ -714,7 +755,7 @@ export const UsedMacroLogo: React.FC<UsedMacroLogoProps> = ({ macro, selected = 
   return (
     <svg
       viewBox="0 0 56 56"
-      className="w-12 h-12 shrink-0"
+      className={`${dims} shrink-0`}
       role="img"
       aria-label="Logo Formula Standard"
     >
@@ -755,23 +796,29 @@ export const UsedMacroLogo: React.FC<UsedMacroLogoProps> = ({ macro, selected = 
 interface FormulaLogoProps {
   formula: FormulaCode;
   selected?: boolean;
+  compact?: boolean;
 }
 
 /**
  * Custom executive emblems for each financing formula (Lineare, Valore VGF, Flex Steps, Leasing)
  */
-export const FormulaLogo: React.FC<FormulaLogoProps> = ({ formula, selected = false }) => {
+export const FormulaLogo: React.FC<FormulaLogoProps> = ({
+  formula,
+  selected = false,
+  compact = false,
+}) => {
   const plateBg = selected ? '#FFFFFF' : '#F1F5F9';
   const plateStroke = selected ? '#64748B' : '#CBD5E1';
   const primary = '#0B1F42';
   const accent = '#B00014';
   const soft = selected ? '#64748B' : '#94A3B8';
+  const dims = compact ? 'w-8 h-8' : 'w-10 h-10';
 
   switch (formula) {
     case 'L':
       // Formula Lineare: balanced constant monthly bars + precision baseline
       return (
-        <svg viewBox="0 0 44 44" className="w-10 h-10 shrink-0" role="img" aria-label="Logo Formula Lineare">
+        <svg viewBox="0 0 44 44" className={`${dims} shrink-0`} role="img" aria-label="Logo Formula Lineare">
           <rect x="1.5" y="1.5" width="41" height="41" rx="10" fill={plateBg} stroke={plateStroke} strokeWidth="1.2" />
           <rect x="10" y="15" width="4.5" height="14" rx="1.8" fill={primary} />
           <rect x="17" y="15" width="4.5" height="14" rx="1.8" fill={primary} />
@@ -785,7 +832,7 @@ export const FormulaLogo: React.FC<FormulaLogoProps> = ({ formula, selected = fa
     case 'V':
       // Formula Valore (VGF): guaranteed future value protective shield + ascending value diamond
       return (
-        <svg viewBox="0 0 44 44" className="w-10 h-10 shrink-0" role="img" aria-label="Logo Formula Valore VGF">
+        <svg viewBox="0 0 44 44" className={`${dims} shrink-0`} role="img" aria-label="Logo Formula Valore VGF">
           <rect x="1.5" y="1.5" width="41" height="41" rx="10" fill={plateBg} stroke={plateStroke} strokeWidth="1.2" />
           <path
             d="M22 8.5l11 4.2v8.8c0 6.8-4.7 12.1-11 14-6.3-1.9-11-7.2-11-14v-8.8L22 8.5z"
@@ -809,7 +856,7 @@ export const FormulaLogo: React.FC<FormulaLogoProps> = ({ formula, selected = fa
     case 'D':
       // Formula Flex (Rateale Steps): architectural two-stage step progression with dynamic transition
       return (
-        <svg viewBox="0 0 44 44" className="w-10 h-10 shrink-0" role="img" aria-label="Logo Formula Flex Steps">
+        <svg viewBox="0 0 44 44" className={`${dims} shrink-0`} role="img" aria-label="Logo Formula Flex Steps">
           <rect x="1.5" y="1.5" width="41" height="41" rx="10" fill={plateBg} stroke={plateStroke} strokeWidth="1.2" />
           <rect x="9.5" y="24" width="10.5" height="9" rx="2" fill={primary} />
           <rect x="24" y="14" width="10.5" height="19" rx="2" fill={accent} />
@@ -836,7 +883,7 @@ export const FormulaLogo: React.FC<FormulaLogoProps> = ({ formula, selected = fa
     default:
       // Formula Leasing: executive mobility key & contract wheel-arc emblem
       return (
-        <svg viewBox="0 0 44 44" className="w-10 h-10 shrink-0" role="img" aria-label="Logo Formula Leasing">
+        <svg viewBox="0 0 44 44" className={`${dims} shrink-0`} role="img" aria-label="Logo Formula Leasing">
           <rect x="1.5" y="1.5" width="41" height="41" rx="10" fill={plateBg} stroke={plateStroke} strokeWidth="1.2" />
           <circle cx="17" cy="22" r="6.2" fill="none" stroke={primary} strokeWidth="2.3" />
           <circle cx="17" cy="22" r="2" fill={accent} />

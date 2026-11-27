@@ -26,6 +26,7 @@ import { DepartmentSelector } from './components/DepartmentSelector';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FinancingWorkspace } from './components/FinancingWorkspace';
 import { InsuranceLegend } from './components/InsuranceLegend';
+import { PortalFooter } from './components/PortalFooter';
 import { UsedFinancingWorkspace } from './components/UsedFinancingWorkspace';
 import {
   DEALERSHIP_ID,
@@ -802,9 +803,9 @@ function PortalShell() {
       )}
 
       {/* Main Workspace Shell */}
-      <div className="flex-1 max-w-[1600px] w-full mx-auto flex relative">
+      <div className="flex-1 max-w-[1920px] w-full mx-auto flex relative">
         {/* Desktop Sidebar */}
-        <aside className="no-print hidden lg:block w-72 shrink-0 bg-white border-r border-slate-200/90">
+        <aside className="no-print hidden lg:block w-60 shrink-0 bg-white border-r border-slate-200/90">
           <div className="sticky top-16 h-[calc(100vh-4rem)]">{renderSidebarContent()}</div>
         </aside>
 
@@ -822,7 +823,7 @@ function PortalShell() {
         )}
 
         {/* Main Viewport */}
-        <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 print-full-width">
+        <main className="flex-1 min-w-0 p-3 sm:p-4 lg:p-5 print-full-width">
           {runtimeError && (
             <div className="no-print mb-5 p-4 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 flex items-start gap-2.5">
               <AlertTriangle className="w-4 h-4 text-[#B00014] shrink-0 mt-0.5" />
@@ -1025,6 +1026,7 @@ function PortalShell() {
           )}
         </main>
       </div>
+      <PortalFooter />
     </div>
   );
 }

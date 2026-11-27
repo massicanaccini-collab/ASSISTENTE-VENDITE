@@ -235,24 +235,28 @@ export const FinancingCellContent: React.FC<FinancingCellContentProps> = ({
   const upperHeader = header.toUpperCase();
   const upperVal = val.toUpperCase();
 
-  // 1. Finanziaria / Banca / Istituto column
+  // 1. Finanziaria / Banca / Istituto column — crisp compact partner logo (wordmark already shows institution name)
   if (
     upperHeader.includes('FINANZIARIA') ||
     upperHeader.includes('BANCA') ||
     upperHeader.includes('ISTITUTO')
   ) {
     const providerKey = detectFinanziariaKey(val);
+    if (providerKey) {
+      return (
+        <div className="inline-flex items-center" title={formatExecutiveText(val)}>
+          <FinanziariaLogo provider={providerKey} size="xs" />
+        </div>
+      );
+    }
     return (
-      <div className="inline-flex items-center gap-2.5 whitespace-nowrap">
-        {providerKey && <FinanziariaLogo provider={providerKey} size="sm" />}
-        <span
-          className={`font-display text-[13px] tracking-[-0.01em] ${
-            isRowSelected ? 'font-bold text-[#0B1F42]' : 'font-semibold text-[#0B1F42]'
-          }`}
-        >
-          {formatExecutiveText(val)}
-        </span>
-      </div>
+      <span
+        className={`font-display text-[11.5px] tracking-[-0.01em] leading-tight block max-w-[115px] whitespace-normal ${
+          isRowSelected ? 'font-bold text-[#0B1F42]' : 'font-semibold text-[#0B1F42]'
+        }`}
+      >
+        {formatExecutiveText(val)}
+      </span>
     );
   }
 
@@ -260,7 +264,7 @@ export const FinancingCellContent: React.FC<FinancingCellContentProps> = ({
   if (upperHeader.includes('CODICE') || upperHeader.includes('PUSH')) {
     return (
       <span
-        className={`inline-block font-mono text-[12px] font-semibold tracking-tight px-2 py-0.5 rounded border whitespace-nowrap ${
+        className={`inline-block font-mono text-[11px] font-semibold tracking-tight px-1.5 py-0.5 rounded border whitespace-nowrap ${
           isRowSelected
             ? 'bg-white border-slate-400 text-[#0B1F42]'
             : 'bg-slate-100/90 border-slate-200/90 text-[#0B1F42]'
@@ -282,8 +286,8 @@ export const FinancingCellContent: React.FC<FinancingCellContentProps> = ({
       <span
         className={`font-mono tabular-nums whitespace-nowrap block text-right ${
           isRate
-            ? 'text-[13.5px] font-bold text-[#0B1F42] tracking-[-0.02em]'
-            : 'text-[12.5px] font-semibold text-slate-800'
+            ? 'text-[12px] font-bold text-[#0B1F42] tracking-[-0.02em]'
+            : 'text-[11.5px] font-semibold text-slate-800'
         }`}
       >
         {val}
@@ -297,9 +301,9 @@ export const FinancingCellContent: React.FC<FinancingCellContentProps> = ({
     (mode === 'new' && colIdx === 3) ||
     (mode === 'used' && colIdx === 2)
   ) {
-    const formattedDuration = val.toLowerCase().includes('mesi') ? formatExecutiveText(val) : `${val} mesi`;
+    const formattedDuration = val.toLowerCase().includes('mesi') ? formatExecutiveText(val) : `${val} m.`;
     return (
-      <span className="font-sans text-[13px] font-semibold text-slate-800 tabular-nums whitespace-nowrap">
+      <span className="font-sans text-[11.5px] font-semibold text-slate-800 tabular-nums whitespace-nowrap">
         {formattedDuration}
       </span>
     );
@@ -334,13 +338,13 @@ export const FinancingCellContent: React.FC<FinancingCellContentProps> = ({
       : null;
 
     return (
-      <div className="min-w-[140px] max-w-[270px] whitespace-normal leading-snug">
-        <div className={`text-[12.5px] tracking-[-0.005em] ${tierAccent}`}>
+      <div className="max-w-[165px] whitespace-normal leading-tight">
+        <div className={`text-[11.5px] tracking-[-0.005em] ${tierAccent}`}>
           {formatExecutiveText(val)}
         </div>
         {rewardText && (
-          <div className="text-[11px] font-medium text-amber-800/90 tabular-nums mt-0.5">
-            {rewardText} buoni benzina
+          <div className="text-[10px] font-semibold text-amber-800/90 tabular-nums leading-tight mt-0.5">
+            {rewardText}
           </div>
         )}
       </div>
@@ -350,9 +354,9 @@ export const FinancingCellContent: React.FC<FinancingCellContentProps> = ({
   // 6a. Tariffa — highlighted prominently so salespeople identify the exact tariff immediately
   if (upperHeader.includes('TARIFFA')) {
     return (
-      <div className="min-w-[110px] max-w-[240px] whitespace-normal leading-snug">
+      <div className="max-w-[155px] whitespace-normal leading-tight">
         <span
-          className={`inline-block font-display text-[13px] font-extrabold tracking-[-0.01em] px-2.5 py-1 rounded-md border transition-colors ${
+          className={`inline-block font-display text-[11.5px] font-extrabold tracking-[-0.01em] px-2 py-0.5 rounded border transition-colors leading-tight ${
             isRowSelected
               ? 'bg-[#B00014] border-[#B00014] text-white shadow-xs'
               : 'bg-[#FEF2F2] border-[#B00014]/35 text-[#9B0012] shadow-[0_1px_1px_rgba(176,0,20,0.06)]'
@@ -368,9 +372,9 @@ export const FinancingCellContent: React.FC<FinancingCellContentProps> = ({
   if (upperHeader.includes('FAMIGLIA') || upperHeader.includes('PRODOTTO')) {
     const isBuyback = upperVal.includes('FREE-VALUE');
     return (
-      <div className="min-w-[110px] max-w-[230px] whitespace-normal leading-snug">
+      <div className="max-w-[140px] whitespace-normal leading-tight">
         <span
-          className={`font-display text-[13px] tracking-[-0.01em] ${
+          className={`font-display text-[11.5px] tracking-[-0.01em] ${
             isBuyback
               ? 'font-extrabold text-[#9B0012]'
               : isRowSelected
@@ -390,24 +394,24 @@ export const FinancingCellContent: React.FC<FinancingCellContentProps> = ({
     (mode === 'used' && (colIdx === 1 || upperHeader.includes('ANZIANIT')))
   ) {
     return (
-      <span className="font-display text-[13px] font-bold text-[#0B1F42] tracking-[-0.01em] whitespace-nowrap">
+      <div className="max-w-[130px] whitespace-normal leading-tight font-display text-[11.5px] font-bold text-[#0B1F42] tracking-[-0.01em]">
         {formatExecutiveText(val)}
-      </span>
+      </div>
     );
   }
 
   // 8. Fascia finanziata / range / generic structured columns
   if (upperHeader.includes('FASCIA') || upperHeader.includes('FINANZIAT') || val.includes('€')) {
     return (
-      <span className="font-sans text-[12.5px] font-medium text-slate-800 tabular-nums whitespace-nowrap">
+      <div className="max-w-[125px] whitespace-normal leading-tight font-sans text-[11.5px] font-medium text-slate-800 tabular-nums">
         {formatExecutiveText(val)}
-      </span>
+      </div>
     );
   }
 
   // 9. Default refined executive prose (allows tidy wrapping for notes/descriptions)
   return (
-    <div className="max-w-[240px] whitespace-normal leading-snug text-[12.5px] font-medium text-slate-700">
+    <div className="max-w-[155px] whitespace-normal leading-tight text-[11.5px] font-medium text-slate-700">
       {formatExecutiveText(val)}
     </div>
   );

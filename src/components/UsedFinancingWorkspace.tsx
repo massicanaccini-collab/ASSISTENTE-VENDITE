@@ -374,18 +374,17 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
   }, []);
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-6">
-        {/* Vehicle Plate & Registration Date Auto-Classifier Card */}
-        <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_3px_rgba(11,31,66,0.06)] p-5 sm:p-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-200/80">
+    <div className="space-y-4">
+      <div className="space-y-4">
+        {/* Vehicle Plate & Registration Date Auto-Classifier Card — Compact */}
+        <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_3px_rgba(11,31,66,0.06)] p-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200/80">
             <div>
-              <h2 className="font-display text-sm font-extrabold uppercase tracking-wider text-[#0B1F42]">
+              <h2 className="font-display text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
                 Identificazione Veicolo d&apos;Occasione
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Inserisci targa e data di immatricolazione: il sistema calcola l&apos;anzianità alla
-                data odierna ({todayFormatted}) e blocca la vettura nella fascia corretta.
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Inserisci targa e data di immatricolazione: calcolo anzianità al {todayFormatted} con blocco automatico sulla fascia corretta.
               </p>
             </div>
             {(plate || registrationDate) && (
@@ -400,16 +399,16 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
             )}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 pt-4 items-end">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-3 items-end">
             <div className="md:col-span-3">
                 <label
                   htmlFor="used-plate-input"
-                  className="block text-xs font-semibold text-[#0B1F42] mb-1.5"
+                  className="block text-[11px] font-semibold text-[#0B1F42] mb-1"
                 >
                   Targa Veicolo <span className="text-[#B00014]">*</span>
                 </label>
                 <div className="relative">
-                  <Car className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Car className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
                     id="used-plate-input"
                     type="text"
@@ -417,7 +416,7 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
                     onChange={(e) => onPlateChange(formatItalianPlate(e.target.value))}
                     placeholder="Es. GA 482 KL"
                     maxLength={12}
-                    className={`w-full pl-9 pr-3 py-2.5 text-sm font-mono font-bold uppercase tracking-wider bg-white border rounded-lg text-[#0B1F42] placeholder:text-slate-400 placeholder:font-normal placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-[#0B1F42]/15 focus:border-[#0B1F42] ${
+                    className={`w-full pl-8 pr-2.5 py-1.5 text-xs font-mono font-bold uppercase tracking-wider bg-white border rounded-lg text-[#0B1F42] placeholder:text-slate-400 placeholder:font-normal placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-[#0B1F42]/15 focus:border-[#0B1F42] ${
                       isPlateValid ? 'border-emerald-500/70' : 'border-slate-300'
                     }`}
                   />
@@ -427,18 +426,18 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
               <div className="md:col-span-4">
                 <label
                   htmlFor="used-reg-date-input"
-                  className="block text-xs font-semibold text-[#0B1F42] mb-1.5"
+                  className="block text-[11px] font-semibold text-[#0B1F42] mb-1"
                 >
                   Data di Immatricolazione <span className="text-[#B00014]">*</span>
                 </label>
                 <div className="relative">
-                  <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     id="used-reg-date-input"
                     type="date"
                     value={registrationDate}
                     onChange={(e) => onRegistrationDateChange(e.target.value)}
-                    className={`w-full pl-9 pr-3 py-2.5 text-sm font-medium bg-white border rounded-lg text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0B1F42]/15 focus:border-[#0B1F42] ${
+                    className={`w-full pl-8 pr-2.5 py-1.5 text-xs font-medium bg-white border rounded-lg text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0B1F42]/15 focus:border-[#0B1F42] ${
                       classification ? 'border-emerald-500/70' : 'border-slate-300'
                     }`}
                   />
@@ -562,30 +561,30 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
             )}
           </div>
         ) : (
-        /* Main Used Financing Console Card */
-        <div className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_3px_rgba(11,31,66,0.06)] p-6 sm:p-7">
+        /* Main Used Financing Console Card — Compact */
+        <div className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_3px_rgba(11,31,66,0.06)] p-4 sm:p-5">
           {/* Executive Tier Header */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-5 pb-6 border-b border-slate-200/90">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-              <UsedTierLogo tier={effectiveTier} size="md" />
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-slate-200/90">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+              <UsedTierLogo tier={effectiveTier} size="sm" />
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#0B1F42] tracking-tight leading-snug">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="font-display text-lg sm:text-xl font-extrabold text-[#0B1F42] tracking-tight leading-tight">
                     Listini Usato · {tierMeta.label}
                   </h1>
                   {plate && (
-                    <span className="font-mono text-xs font-bold px-2.5 py-1 bg-slate-100 border border-slate-300 rounded-md text-[#0B1F42]">
+                    <span className="font-mono text-xs font-bold px-2 py-0.5 bg-slate-100 border border-slate-300 rounded text-[#0B1F42]">
                       {plate}
                     </span>
                   )}
                   {isTierLocked && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0B1F42] bg-slate-200/85 border border-slate-400 px-2.5 py-0.5 rounded-md">
+                    <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#0B1F42] bg-slate-200/85 border border-slate-400 px-2 py-0.5 rounded">
                       <Lock className="w-3 h-3 text-[#B00014]" />
                       Fascia obbligatoria
                     </span>
                   )}
                 </div>
-                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-0.5">
                   <span className="font-semibold text-slate-700">{tierMeta.ruleLong}</span>
                   <span aria-hidden="true">·</span>
                   <span>Periodo: {activePeriodLabel}</span>
@@ -593,12 +592,12 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 disabled={generatingPdf}
                 onClick={() => void handlePrintVehicleType()}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-[#0B1F42] hover:bg-[#132E5E] disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B1F42] hover:bg-[#132E5E] disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Printer className="w-3.5 h-3.5" />
                 {generatingPdf ? 'Creazione PDF...' : 'Stampa tipo veicolo (PDF)'}
@@ -607,7 +606,7 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenAdminImport(activeBrandId)}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Upload className="w-3.5 h-3.5" />
                   Aggiorna Excel Usato
@@ -616,19 +615,19 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
             </div>
           </div>
 
-          {/* Step 1: Macro Formula Selector (Standard vs Promo Palmucci) with distinct logos + blur on unselected */}
-          <div className="pt-6">
-            <h2 className="font-display text-xs font-bold uppercase tracking-wider text-[#0B1F42] mb-3">
+          {/* Step 1: Macro Formula Selector — Compact Cards */}
+          <div className="pt-3.5">
+            <h2 className="font-display text-[11px] font-bold uppercase tracking-wider text-[#0B1F42] mb-2">
               1. Seleziona la Formula Commerciale
             </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => {
                   setMacroFormula('PROMO');
                   if (!selectedFormula) setSelectedFormula('L');
                 }}
-                className={`text-left p-4 rounded-xl border transition-all duration-200 cursor-pointer flex items-center gap-4 ${
+                className={`text-left px-3 py-2.5 rounded-lg border transition-all duration-200 cursor-pointer flex items-center gap-3 ${
                   macroFormula === 'PROMO'
                     ? 'bg-slate-200/85 border-slate-400 ring-1 ring-slate-400/60 text-[#0B1F42] shadow-xs'
                     : macroFormula === 'STANDARD'
@@ -636,13 +635,13 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
                       : 'bg-white border-slate-200/90 text-slate-900 hover:border-slate-400 hover:bg-slate-50/70'
                 }`}
               >
-                <UsedMacroLogo macro="PROMO" selected={macroFormula === 'PROMO'} />
+                <UsedMacroLogo macro="PROMO" selected={macroFormula === 'PROMO'} compact />
                 <div className="min-w-0">
-                  <div className="font-display font-extrabold text-sm text-[#0B1F42]">
+                  <div className="font-display font-extrabold text-xs text-[#0B1F42] leading-tight">
                     Formula Promo Palmucci
                   </div>
-                  <p className="text-xs text-slate-600 mt-1 leading-snug">
-                    Campagne promozionali con pacchetti servizi Platinum, Gold, Silver, Bronze e Basic
+                  <p className="text-[11px] text-slate-600 mt-0.5 leading-tight line-clamp-1">
+                    Campagne promo con pacchetti Platinum, Gold, Silver, Bronze e Basic
                   </p>
                 </div>
               </button>
@@ -653,7 +652,7 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
                   setMacroFormula('STANDARD');
                   if (!selectedFormula) setSelectedFormula('L');
                 }}
-                className={`text-left p-4 rounded-xl border transition-all duration-200 cursor-pointer flex items-center gap-4 ${
+                className={`text-left px-3 py-2.5 rounded-lg border transition-all duration-200 cursor-pointer flex items-center gap-3 ${
                   macroFormula === 'STANDARD'
                     ? 'bg-slate-200/85 border-slate-400 ring-1 ring-slate-400/60 text-[#0B1F42] shadow-xs'
                     : macroFormula === 'PROMO'
@@ -661,30 +660,30 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
                       : 'bg-white border-slate-200/90 text-slate-900 hover:border-slate-400 hover:bg-slate-50/70'
                 }`}
               >
-                <UsedMacroLogo macro="STANDARD" selected={macroFormula === 'STANDARD'} />
+                <UsedMacroLogo macro="STANDARD" selected={macroFormula === 'STANDARD'} compact />
                 <div className="min-w-0">
-                  <div className="font-display font-extrabold text-sm text-[#0B1F42]">
+                  <div className="font-display font-extrabold text-xs text-[#0B1F42] leading-tight">
                     Formula Standard (Prezzo Contanti)
                   </div>
-                  <p className="text-xs text-slate-600 mt-1 leading-snug">
-                    Soluzioni finanziarie classiche su prezzo contanti senza vincolo promozionale
+                  <p className="text-[11px] text-slate-600 mt-0.5 leading-tight line-clamp-1">
+                    Soluzioni finanziarie classiche su prezzo contanti senza vincolo promo
                   </p>
                 </div>
               </button>
             </div>
           </div>
 
-          {/* Step 2: 4 Financing Formula Cards */}
+          {/* Step 2: 4 Financing Formula Cards — Compact Single Row */}
           <div
-            className={`pt-6 transition-opacity duration-150 ${
+            className={`pt-3.5 transition-opacity duration-150 ${
               macroFormula ? 'opacity-100' : 'opacity-45 pointer-events-none select-none'
             }`}
           >
-            <h2 className="font-display text-xs font-bold uppercase tracking-wider text-[#0B1F42] mb-3">
+            <h2 className="font-display text-[11px] font-bold uppercase tracking-wider text-[#0B1F42] mb-2">
               2. Seleziona la Tipologia di Finanziamento
             </h2>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
               {FORMULA_ORDER.map((code) => {
                 const meta = FORMULA_META[code];
                 const isSelected = Boolean(macroFormula) && selectedFormula === code;
@@ -695,19 +694,19 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
                     type="button"
                     disabled={!macroFormula}
                     onClick={() => setSelectedFormula(code)}
-                    className={`group text-left p-4 rounded-xl border transition-all duration-150 cursor-pointer flex items-start gap-3.5 ${
+                    className={`group text-left px-3 py-2.5 rounded-lg border transition-all duration-150 cursor-pointer flex items-center gap-2.5 ${
                       isSelected
                         ? 'bg-slate-200/85 border-slate-400 ring-1 ring-slate-400/60 text-[#0B1F42] shadow-xs'
                         : 'bg-white border-slate-200/90 text-slate-900 hover:border-slate-400 hover:bg-slate-50/70'
                     }`}
                   >
-                    <FormulaLogo formula={code} selected={isSelected} />
+                    <FormulaLogo formula={code} selected={isSelected} compact />
                     <div className="min-w-0">
-                      <div className="font-display font-bold text-sm leading-snug text-[#0B1F42]">
+                      <div className="font-display font-bold text-xs leading-tight text-[#0B1F42] truncate">
                         {meta.label}
                       </div>
                       <p
-                        className={`text-xs mt-1 leading-snug ${
+                        className={`text-[11px] mt-0.5 leading-tight line-clamp-1 ${
                           isSelected ? 'text-slate-700' : 'text-slate-500'
                         }`}
                       >
@@ -720,21 +719,21 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
             </div>
           </div>
 
-          {/* Step 3: Cascading Filters (Fascia Anzianità strictly locked when classified) */}
+          {/* Step 3: Cascading Filters — Compact Bar */}
           <div
-            className={`mt-5 p-5 rounded-xl border border-slate-200/90 bg-[#F8FAFC] transition-opacity duration-150 ${
+            className={`mt-3.5 p-3.5 rounded-xl border border-slate-200/90 bg-[#F8FAFC] transition-opacity duration-150 ${
               macroFormula && selectedFormula
                 ? 'opacity-100'
                 : 'opacity-45 pointer-events-none select-none'
             }`}
           >
             <div
-              className={`grid grid-cols-1 gap-3.5 ${
+              className={`grid grid-cols-1 gap-2.5 ${
                 macroFormula === 'PROMO' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
               }`}
             >
               <div>
-                <label className="flex items-center justify-between text-xs font-semibold text-[#0B1F42] mb-1.5">
+                <label className="flex items-center justify-between text-[11px] font-semibold text-[#0B1F42] mb-1">
                   <span>Fascia Anzianità Veicolo</span>
                   {isTierLocked && (
                     <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#B00014]">
@@ -745,19 +744,19 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
                 </label>
                 {isTierLocked ? (
                   <div
-                    className="w-full px-3 py-2.5 text-sm font-bold bg-slate-200/85 border border-slate-400 rounded-lg text-[#0B1F42] flex items-center justify-between gap-2 select-none cursor-not-allowed"
+                    className="w-full px-2.5 py-1.5 text-xs font-bold bg-slate-200/85 border border-slate-400 rounded-lg text-[#0B1F42] flex items-center justify-between gap-2 select-none cursor-not-allowed"
                     title="Fascia vincolata dalla data di immatricolazione. Clicca Nuova ricerca per inserire un altro veicolo."
                   >
                     <span className="truncate">
                       {tierMeta.label} ({tierMeta.ruleShort})
                     </span>
-                    <Lock className="w-4 h-4 text-slate-600 shrink-0" />
+                    <Lock className="w-3.5 h-3.5 text-slate-600 shrink-0" />
                   </div>
                 ) : (
                   <select
                     value={effectiveTier}
                     onChange={(e) => onSelectTier(e.target.value as UsedAgeTier)}
-                    className="w-full px-3 py-2.5 text-sm font-semibold bg-white border border-slate-300 rounded-lg text-[#0B1F42] focus:outline-none focus:ring-2 focus:ring-[#0B1F42]/15 focus:border-[#0B1F42]"
+                    className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-[#0B1F42] focus:outline-none focus:ring-2 focus:ring-[#0B1F42]/15 focus:border-[#0B1F42]"
                   >
                     {USED_TIER_ORDER.map((tier) => (
                       <option key={tier} value={tier}>
@@ -769,12 +768,12 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#0B1F42] mb-1.5">Durata</label>
+                <label className="block text-[11px] font-semibold text-[#0B1F42] mb-1">Durata</label>
                 <select
                   value={filterDuration}
                   onChange={(e) => setFilterDuration(e.target.value)}
                   disabled={!macroFormula || !selectedFormula}
-                  className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0B1F42]/15 focus:border-[#0B1F42]"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0B1F42]/15 focus:border-[#0B1F42]"
                 >
                   <option value="">-- Seleziona durata --</option>
                   {durationOptions.map((opt) => (
@@ -787,14 +786,14 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
 
               {macroFormula === 'PROMO' && (
                 <div>
-                  <label className="block text-xs font-semibold text-[#0B1F42] mb-1.5">
+                  <label className="block text-[11px] font-semibold text-[#0B1F42] mb-1">
                     Pacchetto Servizi
                   </label>
                   <select
                     value={filterPackage}
                     onChange={(e) => setFilterPackage(e.target.value)}
                     disabled={!selectedFormula}
-                    className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B1F42]/15 focus:border-[#0B1F42]"
+                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0B1F42]/15 focus:border-[#0B1F42]"
                   >
                     <option value="">Tutti i pacchetti</option>
                     {packageOptions.map((opt) => (
@@ -1060,25 +1059,25 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
                   </span>
                 </div>
 
-                {/* Solutions Data Table */}
+                {/* Solutions Data Table — Compact High-Density Fit */}
                 <div className="overflow-x-auto border border-slate-200/90 rounded-xl bg-white shadow-[0_1px_2px_rgba(11,31,66,0.04)]">
                   <table className="w-full border-collapse text-left">
                     <thead>
                       <tr className="bg-[#0B1F42] text-slate-100 border-b-2 border-[#B00014]">
-                        <th className="py-3.5 px-4 font-display font-semibold text-[11px] tracking-[0.04em] whitespace-nowrap">
+                        <th className="py-2 px-2 font-display font-semibold text-[10px] tracking-[0.03em] leading-tight whitespace-nowrap">
                           Contratto
                         </th>
                         {headers.map((h, i) => (
                           <th
                             key={`${h}-${i}`}
-                            className={`py-3.5 px-4 font-display font-semibold text-[11px] tracking-[0.04em] whitespace-nowrap ${getHeaderAlignmentClass(
+                            className={`py-2 px-2 font-display font-semibold text-[10px] tracking-[0.03em] leading-tight max-w-[125px] ${getHeaderAlignmentClass(
                               h
                             )}`}
                           >
                             {formatColumnHeader(h)}
                           </th>
                         ))}
-                        <th className="py-3.5 px-4 font-display font-semibold text-[11px] tracking-[0.04em] text-right whitespace-nowrap">
+                        <th className="py-2 px-2 font-display font-semibold text-[10px] tracking-[0.03em] text-right whitespace-nowrap">
                           Azioni
                         </th>
                       </tr>
@@ -1102,13 +1101,13 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
                                 : 'odd:bg-white even:bg-[#F8FAFC]/80 hover:bg-slate-100/80'
                             }`}
                           >
-                            <td className="py-3.5 px-4 whitespace-nowrap align-middle">
-                              <div className="flex items-center gap-2">
+                            <td className="py-1.5 px-2 whitespace-nowrap align-middle">
+                              <div className="flex items-center gap-1.5">
                                 {isRowSelected && (
-                                  <CheckCircle2 className="w-4 h-4 text-[#0B1F42] shrink-0" />
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-[#0B1F42] shrink-0" />
                                 )}
                                 <span
-                                  className={`font-display text-[12px] tracking-wide ${
+                                  className={`font-display text-[11px] tracking-wide ${
                                     isRowSelected
                                       ? 'text-[#0B1F42] font-extrabold'
                                       : 'text-[#0B1F42] font-bold'
@@ -1120,7 +1119,7 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
                             </td>
 
                             {headers.map((h, colIdx) => (
-                              <td key={colIdx} className="py-3.5 px-4 align-middle">
+                              <td key={colIdx} className="py-1.5 px-2 align-middle">
                                 <FinancingCellContent
                                   header={h}
                                   rawValue={row[String(colIdx)] || ''}
@@ -1132,23 +1131,23 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
                             ))}
 
                             <td
-                              className="py-2 px-3 text-right whitespace-nowrap"
+                              className="py-1.5 px-2 text-right whitespace-nowrap align-middle"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              <div className="inline-flex items-center justify-end gap-1.5">
+                              <div className="inline-flex items-center justify-end gap-1">
                                 <button
                                   type="button"
                                   onClick={() =>
                                     setSelectedRowIdx((prev) => (prev === rowIdx ? null : rowIdx))
                                   }
-                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
+                                  className={`inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-semibold rounded border transition-colors cursor-pointer whitespace-nowrap ${
                                     isRowSelected
                                       ? 'bg-slate-700 border-slate-700 text-white'
                                       : 'bg-white border-slate-300 text-slate-700 hover:border-slate-500 hover:text-slate-900'
                                   }`}
                                 >
                                   <Check className="w-3 h-3" />
-                                  {isRowSelected ? 'Selezionata' : 'Seleziona'}
+                                  {isRowSelected ? 'Attiva' : 'Seleziona'}
                                 </button>
 
                                 {isRowSelected && rowTarget && (
@@ -1156,11 +1155,11 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
                                     href={rowTarget.url}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    title={`Apri portale ${rowTarget.label}`}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold bg-[#B00014] hover:bg-[#930011] text-white rounded-md transition-colors whitespace-nowrap"
+                                    title={`Vai alla configurazione su ${rowTarget.label}`}
+                                    className="inline-flex items-center gap-0.5 px-2 py-1 text-[10.5px] font-bold bg-[#B00014] hover:bg-[#930011] text-white rounded transition-colors whitespace-nowrap"
                                   >
-                                    Vai alla configurazione
-                                    <ArrowUpRight className="w-3.5 h-3.5" />
+                                    Configura
+                                    <ArrowUpRight className="w-3 h-3" />
                                   </a>
                                 )}
 
@@ -1168,29 +1167,24 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
                                   type="button"
                                   disabled={generatingPdf}
                                   onClick={() => void handlePrintTariff(row)}
-                                  title="Genera PDF tariffa con premio venditore in evidenza"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold bg-white border border-slate-300 text-[#0B1F42] hover:bg-slate-100 hover:border-slate-500 disabled:opacity-60 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                                  title="Stampa tariffa PDF con premio venditore in evidenza"
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-semibold bg-white border border-slate-300 text-[#0B1F42] hover:bg-slate-100 hover:border-slate-500 disabled:opacity-60 rounded transition-colors cursor-pointer whitespace-nowrap"
                                 >
-                                  <Printer className="w-3.5 h-3.5" />
-                                  Stampa tariffa
+                                  <Printer className="w-3 h-3" />
+                                  PDF
                                 </button>
 
                                 <button
                                   type="button"
                                   onClick={() => handleCopyRow(row, rowIdx)}
-                                  title="Copia riepilogo riga negli appunti"
-                                  className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 rounded-md transition-colors cursor-pointer"
+                                  title={copiedRowIdx === rowIdx ? 'Copiato!' : 'Copia riepilogo riga'}
+                                  aria-label="Copia riepilogo riga"
+                                  className="inline-flex items-center justify-center p-1 text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 rounded transition-colors cursor-pointer"
                                 >
                                   {copiedRowIdx === rowIdx ? (
-                                    <>
-                                      <Check className="w-3.5 h-3.5 text-emerald-700" />
-                                      <span className="text-emerald-700">Copiato</span>
-                                    </>
+                                    <Check className="w-3.5 h-3.5 text-emerald-700" />
                                   ) : (
-                                    <>
-                                      <Copy className="w-3.5 h-3.5" />
-                                      <span>Copia</span>
-                                    </>
+                                    <Copy className="w-3.5 h-3.5" />
                                   )}
                                 </button>
                               </div>

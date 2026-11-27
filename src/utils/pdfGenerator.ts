@@ -125,17 +125,25 @@ function drawFooter(doc: jsPDF, printDate: string) {
 
   doc.setDrawColor(203, 213, 225);
   doc.setLineWidth(0.3);
-  doc.line(margin, pageHeight - 16, pageWidth - margin, pageHeight - 16);
+  doc.line(margin, pageHeight - 17, pageWidth - margin, pageHeight - 17);
 
-  doc.setTextColor(100, 116, 139);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.8);
+  doc.setTextColor(71, 85, 105);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.4);
   doc.text(
-    'Dott. M. Palmucci S.p.A. - Documento ad uso interno consulenti vendite',
+    'Created by Massimiliano Canaccini - F&I Manager Gruppo Palmucci',
     margin,
-    pageHeight - 10.5
+    pageHeight - 12.2
   );
-  doc.text(`Generato il ${safePdfText(printDate)}`, pageWidth - margin, pageHeight - 10.5, {
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(100, 116, 139);
+  doc.setFontSize(7.2);
+  doc.text(
+    'Ad uso esclusivamente interno - Materiale riservato, vietata la riproduzione e la divulgazione a terzi.',
+    margin,
+    pageHeight - 8.2
+  );
+  doc.text(`Generato il ${safePdfText(printDate)}`, pageWidth - margin, pageHeight - 12.2, {
     align: 'right',
   });
 }

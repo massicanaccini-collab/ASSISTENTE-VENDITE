@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowRight, Car, KeyRound, Lock, ShieldCheck } from 'lucide-react';
 import type { DepartmentMode } from '../types';
 import { BrandLogo, PalmucciLogo, UsedTierLogo } from './BrandLogos';
+import { PortalFooter } from './PortalFooter';
 
 interface DepartmentSelectorProps {
   onSelectDepartment: (mode: DepartmentMode) => void;
@@ -198,6 +199,7 @@ export const DepartmentSelector: React.FC<DepartmentSelectorProps> = ({
           </div>
         </div>
       </main>
+      <PortalFooter />
     </div>
   );
 };
