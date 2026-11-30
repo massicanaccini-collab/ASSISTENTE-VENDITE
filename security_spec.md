@@ -21,3 +21,17 @@
 10. **Cross-Role VGF Sign-Off**: `resp_usato` attempts to sign `approvazioneNuovo`, or `venditore` attempts to sign either approval. -> **PERMISSION_DENIED**
 11. **Terminal / Frozen VGF Tampering**: Non-admin attempts to update `vgfFinaleCertificato` on a `CERTIFICATO` or `congelato: true` request. -> **PERMISSION_DENIED**
 12. **Audit Log Mutation**: Any user attempts `update` or `delete` on `vgf_requests/{id}/audit_log/{logId}` or creates an orphaned log for a non-existent request. -> **PERMISSION_DENIED**
+
+## 3. Gestione e Certificazione Permuta Invariants & RBAC
+7. **Open Seller Access & Strict Read-Only Roles**: All active logged-in Suite users can read `/tradeIns/{tradeInId}` and `/tradeIns/{tradeInId}/photos/{slotKey}`. Creating new trade-ins is allowed for sellers (`venditore`, `venditore_nuovo`, `venditore_usato`), `resp_nuovo`, `resp_usato`, and `admin`, while `back_office` and `titolare` are strictly denied creation (`PERMISSION_DENIED`).
+8. **Exclusive Responsabile Usato Certification**: Transitioning `/tradeIns/{tradeInId}` from `IN ATTESA` to `CERTIFICATO` (with `certificateCode` matching `^PERM-[0-9]{4}-[A-Z0-9]{6}$`) is strictly restricted to `role == 'resp_usato'` ONLY — even `admin` (`massi.canaccini@gmail.com`), `titolare`, `back_office`, `resp_nuovo`, and sellers are strictly denied (`PERMISSION_DENIED`). Certification is also blocked while `isFrozen == true`.
+9. **Exclusive Titolare Freeze/Unfreeze**: Freezing or unfreezing a trade-in (`isFrozen`, `frozenNote`, `frozenAt`, `frozenByName`) is strictly restricted to `role == 'titolare'` ONLY without modifying valuation fields.
+10. **Photo Subcollection Atomicity & Immutability**: `/tradeIns/{tradeInId}/photos/{slotKey}` accepts only the 9 allowlisted slots (`frontale`, `retro`, `lato_sx`, `lato_dx`, `interni`, `targa`, `cruscotto`, `chilometri`, `libretto`), JPEG/PNG/WebP data URLs `<= 650000` bytes, and requires the parent `tradeIn` doc to exist (`exists` or `existsAfter`). Client deletes on `tradeIns` and `photos` are permanently denied.
+11. **Permuta Adversarial Payloads**:
+    - Admin (`massi.canaccini@gmail.com`) attempts to certify a `tradeIn` -> **PERMISSION_DENIED**
+    - `titolare` or `back_office` attempts to create a `tradeIn` -> **PERMISSION_DENIED**
+    - `resp_usato` attempts to certify a frozen `tradeIn` (`isFrozen: true`) -> **PERMISSION_DENIED**
+    - Non-`titolare` attempts to freeze/unfreeze a `tradeIn` -> **PERMISSION_DENIED**
+    - Seller creates pre-certified `tradeIn` (`status: 'CERTIFICATO'`) or spoofs `sellerUid` -> **PERMISSION_DENIED**
+    - Orphaned photo write or photo slot outside the 9 allowlisted keys -> **PERMISSION_DENIED**
+

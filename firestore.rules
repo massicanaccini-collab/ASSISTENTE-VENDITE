@@ -112,7 +112,7 @@ service cloud.firestore {
     function isValidAllowedApps(apps) {
       return apps is list
         && apps.size() <= 10
-        && apps.hasOnly(['assistente_nuovo', 'assistente_usato', 'certificazione_vgf']);
+        && apps.hasOnly(['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta']);
     }
 
     function hasMatchingRoleInvite(inviteId, claimedRole, claimedApps, claimedExcel) {
@@ -1024,7 +1024,7 @@ service cloud.firestore {
       allow update: if isActiveSuiteUser()
         && canUpdateVgfRequest(requestId, request.resource.data, resource.data);
 
-      allow delete: if isSignedIn() && isValidId(requestId) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(requestId) && isBootstrappedAdmin();
 
       match /audit_log/{logId} {
         allow get: if isActiveSuiteUser()
@@ -1062,8 +1062,383 @@ service cloud.firestore {
             || request.auth.uid in get(/databases/$(database)/documents/vgf_requests/$(requestId)).data.reviewerUids
           );
 
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(requestId) && isValidId(logId) && isBootstrappedAdmin();
       }
+    }
+
+    // =========================================================================
+    // Gestione e Certificazione Permuta Primitives & Validation Blueprints
+    // =========================================================================
+    function isValidTradeInId(id) {
+      return id is string && id.size() >= 6 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTradeInCompany(company) {
+      return company in ['PALMUCCI SPA', 'NUOVA 4M SRL', 'PALMUCCI SRL'];
+    }
+
+    function canCreateTradeIn() {
+      return isBootstrappedAdmin()
+        || (isActiveSuiteUser() && hasUserDoc() && !(getUserDoc().role in ['titolare', 'back_office']));
+    }
+
+    // STRICT BUSINESS RULE: ONLY Responsabile Usato (role == 'resp_usato') can certify a Trade-In.
+    // Even Admin / Titolare / Back Office / Resp. Nuovo / Sellers are strictly denied.
+    function canCertifyTradeIn() {
+      return isRespUsato();
+    }
+
+    // STRICT BUSINESS RULE: ONLY Titolare (role == 'titolare') can freeze/unfreeze a Trade-In.
+    function canFreezeTradeIn() {
+      return isTitolare();
+    }
+
+    function canManageTradeInWhatsApp() {
+      return isAdmin() || isRespUsato();
+    }
+
+    function allowedTradeInPhotoSlots() {
+      return [
+        'frontale',
+        'retro',
+        'lato_sx',
+        'lato_dx',
+        'interni',
+        'targa',
+        'cruscotto',
+        'chilometri',
+        'libretto'
+      ];
+    }
+
+    function isValidTradeInPhotoSlot(slot) {
+      return slot is string && slot in allowedTradeInPhotoSlots();
+    }
+
+    function requiredBaseTradeInKeys() {
+      return [
+        'id',
+        'createdAt',
+        'updatedAt',
+        'status',
+        'company',
+        'sellerUid',
+        'sellerName',
+        'customerName',
+        'purchaseType',
+        'purchasedModel',
+        'tradeInBrandModel',
+        'licensePlate',
+        'registrationDate',
+        'registrationYear',
+        'mileageKm',
+        'fuelAndGearbox',
+        'vatRegime',
+        'isVgfReturn',
+        'isForScrapping',
+        'tireConditionPercent',
+        'hasSpareKey',
+        'tradeInOwner',
+        'damageMarkers',
+        'conditionNotes',
+        'proposedValue',
+        'photoSlots',
+        'photoCount',
+        'certifiedValue',
+        'managerNotes',
+        'certificateCode',
+        'certifiedAt',
+        'isFrozen',
+        'frozenNote',
+        'frozenAt'
+      ];
+    }
+
+    function allAllowedTradeInKeys() {
+      return [
+        'id',
+        'createdAt',
+        'updatedAt',
+        'status',
+        'company',
+        'sellerUid',
+        'sellerName',
+        'customerName',
+        'purchaseType',
+        'purchasedModel',
+        'tradeInBrandModel',
+        'licensePlate',
+        'registrationDate',
+        'registrationYear',
+        'mileageKm',
+        'fuelAndGearbox',
+        'vatRegime',
+        'isVgfReturn',
+        'isForScrapping',
+        'tireConditionPercent',
+        'hasSpareKey',
+        'tradeInOwner',
+        'damageMarkers',
+        'conditionNotes',
+        'proposedValue',
+        'customerSignature',
+        'photoSlots',
+        'photoCount',
+        'certifiedValue',
+        'managerNotes',
+        'certificateCode',
+        'certifiedAt',
+        'certifiedByUid',
+        'certifiedByName',
+        'isFrozen',
+        'frozenNote',
+        'frozenAt',
+        'frozenByName'
+      ];
+    }
+
+    function isValidDamageMarkers(markers) {
+      return markers is list
+        && markers.size() <= 30
+        && (
+          markers.size() == 0
+          || (
+            markers[0] is map
+            && markers[0].keys().hasAll(['id', 'x', 'y', 'zone', 'type'])
+            && markers[0].keys().hasOnly(['id', 'x', 'y', 'zone', 'type'])
+            && markers[0].id is string && markers[0].id.size() >= 1 && markers[0].id.size() <= 48
+            && markers[0].x is number && markers[0].x >= 0 && markers[0].x <= 100
+            && markers[0].y is number && markers[0].y >= 0 && markers[0].y <= 100
+            && markers[0].zone is string && markers[0].zone.size() >= 1 && markers[0].zone.size() <= 80
+            && markers[0].type in ['Ammaccatura', 'Graffio', 'Danno']
+          )
+        );
+    }
+
+    function isValidTradeInBase(data, tradeInId) {
+      return data.keys().hasAll(requiredBaseTradeInKeys())
+        && data.keys().hasOnly(allAllowedTradeInKeys())
+        && data.id == tradeInId
+        && data.status in ['IN ATTESA', 'CERTIFICATO']
+        && isValidTradeInCompany(data.company)
+        && isValidId(data.sellerUid)
+        && data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 120
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && data.purchaseType in ['Nuovo', 'Km Zero', 'Usato']
+        && data.purchasedModel is string && data.purchasedModel.size() >= 1 && data.purchasedModel.size() <= 140
+        && data.tradeInBrandModel is string && data.tradeInBrandModel.size() >= 1 && data.tradeInBrandModel.size() <= 140
+        && data.licensePlate is string && data.licensePlate.size() >= 2 && data.licensePlate.size() <= 20
+        && data.registrationDate is string && data.registrationDate.size() == 10 && data.registrationDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.registrationYear is int && data.registrationYear >= 1950 && data.registrationYear <= 2030
+        && data.mileageKm is int && data.mileageKm >= 0 && data.mileageKm <= 2000000
+        && data.fuelAndGearbox is string && data.fuelAndGearbox.size() >= 1 && data.fuelAndGearbox.size() <= 100
+        && data.vatRegime in ['IVA del Margine', 'IVA 22%', 'IVA Detr. 40%']
+        && data.isVgfReturn is bool
+        && data.isForScrapping is bool
+        && data.tireConditionPercent is int && data.tireConditionPercent >= 0 && data.tireConditionPercent <= 100
+        && data.hasSpareKey is bool
+        && data.tradeInOwner is string && data.tradeInOwner.size() >= 1 && data.tradeInOwner.size() <= 120
+        && isValidDamageMarkers(data.damageMarkers)
+        && data.conditionNotes is string && data.conditionNotes.size() <= 1200
+        && data.proposedValue is int && data.proposedValue >= 0 && data.proposedValue <= 10000000
+        && (!('customerSignature' in data) || data.customerSignature == null || (data.customerSignature is string && data.customerSignature.size() >= 30 && data.customerSignature.size() <= 200000 && data.customerSignature.matches('^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$')))
+        && data.photoSlots is list
+        && data.photoSlots.size() <= 9
+        && data.photoSlots.hasOnly(allowedTradeInPhotoSlots())
+        && data.photoCount is int && data.photoCount == data.photoSlots.size()
+        && (data.certifiedValue == null || (data.certifiedValue is int && data.certifiedValue >= 0 && data.certifiedValue <= 10000000))
+        && data.managerNotes is string && data.managerNotes.size() <= 1500
+        && (data.certificateCode == null || (data.certificateCode is string && data.certificateCode.size() >= 14 && data.certificateCode.size() <= 24 && data.certificateCode.matches('^PERM-[0-9]{4}-[A-Z0-9]{6}$')))
+        && (data.certifiedAt == null || data.certifiedAt is timestamp)
+        && (!('certifiedByUid' in data) || data.certifiedByUid == null || (data.certifiedByUid is string && data.certifiedByUid.size() <= 128))
+        && (!('certifiedByName' in data) || data.certifiedByName == null || (data.certifiedByName is string && data.certifiedByName.size() <= 120))
+        && data.isFrozen is bool
+        && data.frozenNote is string && data.frozenNote.size() <= 500
+        && (data.frozenAt == null || data.frozenAt is timestamp)
+        && (!('frozenByName' in data) || data.frozenByName == null || (data.frozenByName is string && data.frozenByName.size() <= 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNewTradeIn(data, tradeInId) {
+      return isValidTradeInBase(data, tradeInId)
+        && data.sellerUid == request.auth.uid
+        && data.status == 'IN ATTESA'
+        && data.certifiedValue == null
+        && data.certificateCode == null
+        && data.certifiedAt == null
+        && (!('certifiedByUid' in data) || data.certifiedByUid == null)
+        && (!('certifiedByName' in data) || data.certifiedByName == null)
+        && data.managerNotes == ''
+        && data.isFrozen == false
+        && data.frozenNote == ''
+        && data.frozenAt == null
+        && (!('frozenByName' in data) || data.frozenByName == null || data.frozenByName == '')
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function isValidCertifiedTradeIn(data, tradeInId) {
+      return isValidTradeInBase(data, tradeInId)
+        && data.status == 'CERTIFICATO'
+        && data.certifiedValue is int && data.certifiedValue >= 0 && data.certifiedValue <= 10000000
+        && data.certificateCode is string
+        && data.certificateCode.size() >= 14
+        && data.certificateCode.size() <= 24
+        && data.certificateCode.matches('^PERM-[0-9]{4}-[A-Z0-9]{6}$')
+        && data.certifiedAt == request.time
+        && data.certifiedByUid is string && data.certifiedByUid == request.auth.uid
+        && data.certifiedByName is string && data.certifiedByName.size() >= 1 && data.certifiedByName.size() <= 120
+        && data.updatedAt == request.time;
+    }
+
+    function isValidTradeInPhotoDoc(data, slotKey) {
+      return data.keys().hasAll(['slot', 'dataUrl', 'updatedAt'])
+        && data.keys().hasOnly(['slot', 'dataUrl', 'updatedAt'])
+        && isValidTradeInPhotoSlot(slotKey)
+        && data.slot == slotKey
+        && data.dataUrl is string
+        && data.dataUrl.size() >= 30
+        && data.dataUrl.size() <= 650000
+        && data.dataUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        && data.updatedAt == request.time;
+    }
+
+    function isValidTradeInWhatsAppConfig(data) {
+      return data.keys().hasAll(['managerWhatsappNumber', 'updatedAt'])
+        && data.keys().hasOnly(['managerWhatsappNumber', 'updatedAt'])
+        && data.managerWhatsappNumber is string
+        && data.managerWhatsappNumber.size() <= 20
+        && data.managerWhatsappNumber.matches('^$|^[0-9]{8,15}$')
+        && data.updatedAt == request.time;
+    }
+
+    // =========================================================================
+    // Collection: /tradeIns/{tradeInId}
+    // =========================================================================
+    match /tradeIns/{tradeInId} {
+      allow get: if isActiveSuiteUser()
+        && isValidTradeInId(tradeInId)
+        && existing().status in ['IN ATTESA', 'CERTIFICATO'];
+
+      allow list: if isActiveSuiteUser()
+        && resource.data.status in ['IN ATTESA', 'CERTIFICATO'];
+
+      allow create: if isSignedIn()
+        && isValidTradeInId(tradeInId)
+        && isValidNewTradeIn(incoming(), tradeInId)
+        && canCreateTradeIn();
+
+      allow update: if isSignedIn()
+        && isValidTradeInId(tradeInId)
+        && isValidTradeInBase(incoming(), tradeInId)
+        && incoming().id == existing().id
+        && incoming().sellerUid == existing().sellerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Official Certification — STRICTLY Responsabile Usato ONLY (blocked if frozen)
+          (
+            canCertifyTradeIn()
+            && existing().status == 'IN ATTESA'
+            && existing().isFrozen == false
+            && isValidCertifiedTradeIn(incoming(), tradeInId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'certifiedValue',
+              'managerNotes',
+              'certificateCode',
+              'certifiedAt',
+              'certifiedByUid',
+              'certifiedByName',
+              'updatedAt'
+            ])
+          )
+          // Action 2: Freeze / Unfreeze — STRICTLY Titolare ONLY
+          || (
+            canFreezeTradeIn()
+            && incoming().status == existing().status
+            && incoming().certifiedValue == existing().certifiedValue
+            && incoming().certificateCode == existing().certificateCode
+            && incoming().isFrozen is bool
+            && incoming().frozenNote is string && incoming().frozenNote.size() <= 500
+            && (
+              (
+                incoming().isFrozen == true
+                && incoming().frozenAt == request.time
+                && incoming().frozenByName is string
+                && incoming().frozenByName.size() >= 1
+                && incoming().frozenByName.size() <= 120
+              )
+              || (
+                incoming().isFrozen == false
+                && incoming().frozenAt == null
+                && incoming().frozenByName == ''
+              )
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'isFrozen',
+              'frozenNote',
+              'frozenAt',
+              'frozenByName',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidTradeInId(tradeInId) && isBootstrappedAdmin();
+
+      match /photos/{slotKey} {
+        allow get: if isActiveSuiteUser()
+          && isValidTradeInId(tradeInId)
+          && isValidTradeInPhotoSlot(slotKey)
+          && exists(/databases/$(database)/documents/tradeIns/$(tradeInId))
+          && isValidTradeInPhotoSlot(existing().slot);
+
+        allow list: if isActiveSuiteUser()
+          && resource.data.slot in [
+            'frontale',
+            'retro',
+            'lato_sx',
+            'lato_dx',
+            'interni',
+            'targa',
+            'cruscotto',
+            'chilometri',
+            'libretto'
+          ];
+
+        allow create: if isSignedIn()
+          && isValidTradeInId(tradeInId)
+          && isValidTradeInPhotoDoc(incoming(), slotKey)
+          && canCreateTradeIn()
+          && (
+            exists(/databases/$(database)/documents/tradeIns/$(tradeInId))
+            || existsAfter(/databases/$(database)/documents/tradeIns/$(tradeInId))
+          );
+
+        allow update: if false;
+        allow delete: if isSignedIn()
+          && isValidTradeInId(tradeInId)
+          && isValidTradeInPhotoSlot(slotKey)
+          && isBootstrappedAdmin();
+      }
+    }
+
+    // =========================================================================
+    // Collection: /appSettings/{configId} (Permuta WhatsApp Recipient Config)
+    // =========================================================================
+    match /appSettings/{configId} {
+      allow get: if isActiveSuiteUser() && configId == 'whatsapp';
+      allow list: if false;
+
+      allow create, update: if isSignedIn()
+        && configId == 'whatsapp'
+        && isValidTradeInWhatsAppConfig(incoming())
+        && canManageTradeInWhatsApp();
+
+      allow delete: if false;
     }
   }
 }

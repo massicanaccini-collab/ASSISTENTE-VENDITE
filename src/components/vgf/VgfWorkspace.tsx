@@ -19,6 +19,7 @@ import {
   VGF_TYPE_ORDER,
   getVgfFormulaAlert,
 } from '../../constants/packages';
+import { isBootstrappedAdminEmail } from '../../services/firestoreService';
 import {
   createVgfRequest,
   deleteVgfRequest,
@@ -81,6 +82,7 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
   const [waSavedMsg, setWaSavedMsg] = useState<string | null>(null);
 
   const isAdmin = userProfile.role === 'admin';
+  const canDeleteTestRows = isBootstrappedAdminEmail(userProfile.email);
   const canCreate = userProfile.role !== 'titolare' && userProfile.role !== 'back_office';
   const canEditWaNuovo = isAdmin || userProfile.role === 'resp_nuovo';
   const canEditWaUsato = isAdmin || userProfile.role === 'resp_usato';
@@ -581,12 +583,12 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
                               </>
                             );
                           })()}
-                          {isAdmin && (
+                          {canDeleteTestRows && (
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteReq(req)}
-                              title="Elimina pratica"
-                              className="p-1.5 text-slate-400 hover:text-[#B00014] rounded-md cursor-pointer"
+                              title="Elimina riga di prova (solo titolare utenza)"
+                              className="p-1.5 text-red-700 bg-red-50 border border-red-200 hover:bg-[#B00014] hover:text-white hover:border-[#B00014] rounded-md transition-colors cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -744,8 +746,8 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
         </div>
       )}
 
-      {/* Confirm Delete Modal */}
-      {confirmDeleteReq && (
+      {/* Confirm Delete Modal (massi.canaccini@gmail.com ONLY) */}
+      {confirmDeleteReq && canDeleteTestRows && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md p-6 space-y-4">
             <h3 className="font-display font-bold text-base text-[#0B1F42]">

@@ -1,0 +1,700 @@
+import React, { useState } from 'react';
+import {
+  AlertCircle,
+  Camera,
+  CheckCircle2,
+  Lock,
+  MessageCircle,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  TRADE_IN_COMPANIES,
+  TRADE_IN_FUEL_GEARBOX_PRESETS,
+  TRADE_IN_PHOTO_SLOTS,
+  TRADE_IN_PURCHASE_TYPES,
+  TRADE_IN_VAT_REGIMES,
+} from '../../constants/packages';
+import {
+  buildTradeInWhatsAppUrl,
+  compressImageFileToDataUrl,
+  createTradeInWithPhotos,
+} from '../../services/tradeInService';
+import type {
+  TradeInCompany,
+  TradeInDamageMarker,
+  TradeInDoc,
+  TradeInPhotoSlotKey,
+  TradeInPurchaseType,
+  TradeInVatRegime,
+  UserProfileDoc,
+} from '../../types';
+import { CarDamageMap } from './CarDamageMap';
+import { CustomerSignatureCanvas } from './CustomerSignatureCanvas';
+
+interface TradeInFormModalProps {
+  userProfile: UserProfileDoc;
+  managerWhatsappNumber: string;
+  onClose: () => void;
+  onCreated: (created: TradeInDoc) => void;
+}
+
+export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
+  userProfile,
+  managerWhatsappNumber,
+  onClose,
+  onCreated,
+}) => {
+  const [company, setCompany] = useState<TradeInCompany>('PALMUCCI SPA');
+  const [customerName, setCustomerName] = useState('');
+  const [purchaseType, setPurchaseType] = useState<TradeInPurchaseType>('Nuovo');
+  const [purchasedModel, setPurchasedModel] = useState('');
+
+  const [tradeInBrandModel, setTradeInBrandModel] = useState('');
+  const [licensePlate, setLicensePlate] = useState('');
+  const [registrationDate, setRegistrationDate] = useState('');
+  const [mileageKm, setMileageKm] = useState('');
+  const [fuelAndGearbox, setFuelAndGearbox] = useState(TRADE_IN_FUEL_GEARBOX_PRESETS[0]);
+  const [vatRegime, setVatRegime] = useState<TradeInVatRegime>('IVA del Margine');
+  const [tradeInOwner, setTradeInOwner] = useState('');
+  const [tireConditionPercent, setTireConditionPercent] = useState(60);
+  const [hasSpareKey, setHasSpareKey] = useState(true);
+  const [isVgfReturn, setIsVgfReturn] = useState(false);
+  const [isForScrapping, setIsForScrapping] = useState(false);
+  const [proposedValue, setProposedValue] = useState('');
+
+  const [damageMarkers, setDamageMarkers] = useState<TradeInDamageMarker[]>([]);
+  const [conditionNotes, setConditionNotes] = useState('');
+  const [photos, setPhotos] = useState<Partial<Record<TradeInPhotoSlotKey, string>>>({});
+  const [compressingSlot, setCompressingSlot] = useState<TradeInPhotoSlotKey | null>(null);
+  const [customerSignature, setCustomerSignature] = useState<string | null>(null);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [createdDoc, setCreatedDoc] = useState<TradeInDoc | null>(null);
+
+  const uploadedPhotoCount = Object.keys(photos).length;
+
+  const handleToggleScrapping = (checked: boolean) => {
+    setIsForScrapping(checked);
+    if (checked) {
+      setProposedValue('0');
+    }
+  };
+
+  const handlePhotoUpload = async (
+    slotKey: TradeInPhotoSlotKey,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setError(null);
+    setCompressingSlot(slotKey);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      setPhotos((prev) => ({ ...prev, [slotKey]: dataUrl }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Errore compressione fotografia.');
+    } finally {
+      setCompressingSlot(null);
+    }
+  };
+
+  const handleRemovePhoto = (slotKey: TradeInPhotoSlotKey) => {
+    setPhotos((prev) => {
+      const next = { ...prev };
+      delete next[slotKey];
+      return next;
+    });
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    const cleanPlate = licensePlate.trim().toUpperCase();
+    if (cleanPlate.length < 2) {
+      setError('Inserisci una targa valida (almeno 2 caratteri).');
+      return;
+    }
+    if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(registrationDate)) {
+      setError('Seleziona la data completa di immatricolazione.');
+      return;
+    }
+    const kmNum = Number.parseInt(mileageKm.replace(/\D+/g, ''), 10);
+    if (Number.isNaN(kmNum) || kmNum < 0 || kmNum > 2000000) {
+      setError('Inserisci un chilometraggio valido (0 – 2.000.000 km).');
+      return;
+    }
+    const propNum = isForScrapping
+      ? 0
+      : Number.parseInt(proposedValue.replace(/\D+/g, ''), 10);
+    if (!isForScrapping && (Number.isNaN(propNum) || propNum < 0 || propNum > 10000000)) {
+      setError('Inserisci un valore permuta proposto valido in euro.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const saved = await createTradeInWithPhotos({
+        company,
+        sellerUid: userProfile.uid,
+        sellerName: userProfile.displayName,
+        customerName: customerName.trim(),
+        purchaseType,
+        purchasedModel: purchasedModel.trim(),
+        tradeInBrandModel: tradeInBrandModel.trim(),
+        licensePlate: cleanPlate,
+        registrationDate,
+        mileageKm: kmNum,
+        fuelAndGearbox: fuelAndGearbox.trim(),
+        vatRegime,
+        isVgfReturn,
+        isForScrapping,
+        tireConditionPercent,
+        hasSpareKey,
+        tradeInOwner: tradeInOwner.trim() || customerName.trim(),
+        damageMarkers,
+        conditionNotes,
+        proposedValue: propNum,
+        customerSignature,
+        photos,
+      });
+      setCreatedDoc(saved);
+      onCreated(saved);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Errore nel salvataggio della pratica permuta.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (createdDoc) {
+    const waUrl = buildTradeInWhatsAppUrl(createdDoc, managerWhatsappNumber);
+    return (
+      <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
+          <div className="bg-[#0B1F42] px-6 py-4 flex items-center justify-between text-white">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+              <h2 className="font-display font-bold text-base">
+                Scheda Permuta Inviata in Certificazione
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1 text-slate-300 hover:text-white cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="p-6 space-y-5">
+            <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1">
+              <p className="text-sm font-bold text-emerald-950">
+                {createdDoc.tradeInBrandModel} · {createdDoc.licensePlate}
+              </p>
+              <p className="text-xs text-emerald-900">
+                La pratica è stata registrata in stato <strong>IN ATTESA</strong>. La stampa del
+                certificato ufficiale si sbloccherà automaticamente non appena il{' '}
+                <strong>Responsabile Usato</strong> avrà certificato il valore.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
+              <a
+                href={waUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+              >
+                <MessageCircle className="w-4 h-4" />
+                Avvisa Resp. Usato su WhatsApp
+              </a>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2.5 bg-[#0B1F42] hover:bg-[#132E5E] text-white text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
+              >
+                Torna all&apos;elenco pratiche
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
+        {/* Modal Header */}
+        <div className="bg-[#0B1F42] px-6 py-4 flex items-center justify-between text-white shrink-0">
+          <div>
+            <h2 className="font-display font-bold text-lg tracking-tight">
+              Nuova Scheda Perizia &amp; Certificazione Permuta
+            </h2>
+            <p className="text-xs text-slate-300 mt-0.5">
+              Consulente: {userProfile.displayName} · Stato iniziale: IN ATTESA di certificazione
+              Resp. Usato
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Chiudi finestra"
+            className="p-1.5 text-slate-300 hover:text-white rounded-lg cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Scrollable Form Body */}
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-7">
+          {error && (
+            <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 text-[#B00014] shrink-0 mt-0.5" />
+              <span className="font-medium break-words">{error}</span>
+            </div>
+          )}
+
+          {/* 01. Azienda & Trattativa */}
+          <section className="space-y-4">
+            <div className="pb-2 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="font-display font-bold text-sm text-[#0B1F42]">
+                01. Azienda e Dati Trattativa
+              </h3>
+              <span className="text-[11px] text-slate-500">Campi contrassegnati con * obbligatori</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                  Azienda del Gruppo *
+                </label>
+                <select
+                  value={company}
+                  onChange={(e) => setCompany(e.target.value as TradeInCompany)}
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900"
+                >
+                  {TRADE_IN_COMPANIES.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                  Venditore Proponente
+                </label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={userProfile.displayName}
+                    readOnly
+                    className="w-full pl-3 pr-8 py-2 text-sm bg-slate-100 border border-slate-300 rounded-lg text-slate-700 font-semibold cursor-not-allowed"
+                  />
+                  <Lock className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2" />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                  Cliente Acquirente *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={120}
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  placeholder="Nome e Cognome / Ragione Sociale"
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                  Tipologia Acquisto *
+                </label>
+                <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200">
+                  {TRADE_IN_PURCHASE_TYPES.map((pt) => (
+                    <button
+                      key={pt}
+                      type="button"
+                      onClick={() => setPurchaseType(pt)}
+                      className={`py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                        purchaseType === pt
+                          ? 'bg-[#0B1F42] text-white'
+                          : 'text-slate-600 hover:text-[#0B1F42]'
+                      }`}
+                    >
+                      {pt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                  Modello Auto Acquistata dal Cliente *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={140}
+                  value={purchasedModel}
+                  onChange={(e) => setPurchasedModel(e.target.value)}
+                  placeholder="Es. Fiat 600 Hybrid La Prima / Volvo EX30 Ultra"
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* 02. Scheda Tecnica Permuta */}
+          <section className="space-y-4">
+            <div className="pb-2 border-b border-slate-200">
+              <h3 className="font-display font-bold text-sm text-[#0B1F42]">
+                02. Scheda Tecnica Vettura in Permuta
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                  Marca, Modello e Allestimento Permuta *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={140}
+                  value={tradeInBrandModel}
+                  onChange={(e) => setTradeInBrandModel(e.target.value)}
+                  placeholder="Es. Jeep Renegade 1.6 Mjt Limited 130cv"
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">Targa *</label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={20}
+                  value={licensePlate}
+                  onChange={(e) => setLicensePlate(e.target.value.toUpperCase())}
+                  placeholder="ES. GB123CD"
+                  className="w-full px-3 py-2 text-sm font-mono uppercase bg-white border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                  Data Immatricolazione *
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={registrationDate}
+                  onChange={(e) => setRegistrationDate(e.target.value)}
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                  Chilometraggio Attuale (km) *
+                </label>
+                <input
+                  type="number"
+                  required
+                  min={0}
+                  max={2000000}
+                  value={mileageKm}
+                  onChange={(e) => setMileageKm(e.target.value)}
+                  placeholder="Es. 68500"
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                  Alimentazione e Cambio *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={100}
+                  list="tradein-fuel-presets"
+                  value={fuelAndGearbox}
+                  onChange={(e) => setFuelAndGearbox(e.target.value)}
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                />
+                <datalist id="tradein-fuel-presets">
+                  {TRADE_IN_FUEL_GEARBOX_PRESETS.map((opt) => (
+                    <option key={opt} value={opt} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                  Regime Fiscale IVA *
+                </label>
+                <select
+                  value={vatRegime}
+                  onChange={(e) => setVatRegime(e.target.value as TradeInVatRegime)}
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                >
+                  {TRADE_IN_VAT_REGIMES.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                  Intestatario Permuta *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={120}
+                  value={tradeInOwner}
+                  onChange={(e) => setTradeInOwner(e.target.value)}
+                  placeholder="Se uguale al cliente, ripeti nominativo"
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                  Valore Permuta Proposto (€) *
+                </label>
+                <div className="relative">
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    max={10000000}
+                    disabled={isForScrapping}
+                    value={isForScrapping ? '0' : proposedValue}
+                    onChange={(e) => setProposedValue(e.target.value)}
+                    placeholder="Es. 12500"
+                    className="w-full px-3 py-2 text-sm font-mono font-bold tabular-nums bg-white border border-slate-300 rounded-lg disabled:bg-slate-100 disabled:text-slate-500"
+                  />
+                </div>
+                {isForScrapping && (
+                  <p className="text-[11px] text-[#B00014] mt-1 font-medium">
+                    Rottamazione attiva: valore bloccato a € 0.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Tire slider + Boolean Flags */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+              <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-[#0B1F42]">Stato Residuo Pneumatici</span>
+                  <span className="font-mono font-bold text-[#0B1F42] tabular-nums">
+                    {tireConditionPercent}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={tireConditionPercent}
+                  onChange={(e) => setTireConditionPercent(Number(e.target.value))}
+                  className="w-full accent-[#0B1F42]"
+                />
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200 flex flex-wrap items-center gap-x-5 gap-y-2.5">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={hasSpareKey}
+                    onChange={(e) => setHasSpareKey(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-300 text-[#0B1F42]"
+                  />
+                  <span>Doppia chiave presente</span>
+                </label>
+
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isVgfReturn}
+                    onChange={(e) => setIsVgfReturn(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-300 text-[#0B1F42]"
+                  />
+                  <span>Rientro da VGF</span>
+                </label>
+
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#B00014] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isForScrapping}
+                    onChange={(e) => handleToggleScrapping(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-300 text-[#B00014]"
+                  />
+                  <span>Destinata a Rottamazione</span>
+                </label>
+              </div>
+            </div>
+          </section>
+
+          {/* 03. Mappa Danni & Note Stato d'Uso */}
+          <section className="space-y-4">
+            <div className="pb-2 border-b border-slate-200">
+              <h3 className="font-display font-bold text-sm text-[#0B1F42]">
+                03. Mappa Danni Carrozzeria e Note Stato d&apos;Uso
+              </h3>
+            </div>
+
+            <CarDamageMap markers={damageMarkers} onChange={setDamageMarkers} />
+
+            <div>
+              <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                Note sullo stato meccanico, interni, tagliandi o danni visibili
+              </label>
+              <textarea
+                rows={3}
+                maxLength={1200}
+                value={conditionNotes}
+                onChange={(e) => setConditionNotes(e.target.value)}
+                placeholder="Indica eventuali spie accese, interventi meccanici necessari, stato interni, cronologia tagliandi..."
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg resize-y"
+              />
+            </div>
+          </section>
+
+          {/* 04. Dossier Fotografico (9 Slot) */}
+          <section className="space-y-4">
+            <div className="pb-2 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="font-display font-bold text-sm text-[#0B1F42] flex items-center gap-2">
+                <Camera className="w-4 h-4 text-[#B00014]" />
+                04. Dossier Fotografico Guidato (9 Slot)
+              </h3>
+              <span className="font-mono text-xs font-bold text-slate-600 tabular-nums">
+                {uploadedPhotoCount} / 9 foto caricate
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {TRADE_IN_PHOTO_SLOTS.map((slot) => {
+                const preview = photos[slot.key];
+                const isCompressing = compressingSlot === slot.key;
+                return (
+                  <div
+                    key={slot.key}
+                    className="border border-slate-200 rounded-xl bg-[#F8FAFC] overflow-hidden flex flex-col"
+                  >
+                    <div className="relative aspect-[4/3] bg-slate-100 flex items-center justify-center overflow-hidden">
+                      {preview ? (
+                        <>
+                          <img
+                            src={preview}
+                            alt={slot.label}
+                            className="w-full h-full object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleRemovePhoto(slot.key)}
+                            title="Rimuovi foto"
+                            className="absolute top-1.5 right-1.5 p-1.5 rounded-lg bg-slate-900/75 hover:bg-[#B00014] text-white cursor-pointer transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      ) : (
+                        <label className="w-full h-full flex flex-col items-center justify-center gap-1.5 p-3 text-center cursor-pointer hover:bg-slate-200/60 transition-colors">
+                          <Upload className="w-5 h-5 text-slate-400" />
+                          <span className="text-[11px] font-semibold text-slate-600">
+                            {isCompressing ? 'Compressione...' : 'Carica o Scatta'}
+                          </span>
+                          <span className="text-[10px] text-slate-400">{slot.hint}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => handlePhotoUpload(slot.key, e)}
+                            className="hidden"
+                          />
+                        </label>
+                      )}
+                    </div>
+                    <div className="px-2.5 py-1.5 bg-white border-t border-slate-200 flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#0B1F42] truncate">{slot.label}</span>
+                      {preview && (
+                        <label className="text-[11px] font-semibold text-[#B00014] hover:underline cursor-pointer shrink-0">
+                          Sostituisci
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => handlePhotoUpload(slot.key, e)}
+                            className="hidden"
+                          />
+                        </label>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* 05. Firma Cliente */}
+          <section className="space-y-3">
+            <div className="pb-2 border-b border-slate-200">
+              <h3 className="font-display font-bold text-sm text-[#0B1F42]">
+                05. Presa Visione Cliente
+              </h3>
+            </div>
+            <CustomerSignatureCanvas value={customerSignature} onChange={setCustomerSignature} />
+          </section>
+
+          {/* Sticky Footer Actions */}
+          <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            <p className="text-[11px] text-slate-500">
+              La pratica sarà inviata al <strong>Responsabile Usato</strong> per la certificazione
+              ufficiale del valore.
+            </p>
+            <div className="flex items-center justify-end gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={submitting}
+                className="px-4 py-2.5 text-xs font-semibold text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
+              >
+                Annulla
+              </button>
+              <button
+                type="submit"
+                disabled={submitting || compressingSlot !== null}
+                className="px-5 py-2.5 text-xs font-semibold text-white bg-[#B00014] hover:bg-[#930011] disabled:opacity-60 rounded-lg cursor-pointer whitespace-nowrap"
+              >
+                {submitting ? 'Salvataggio pratica...' : 'Invia Scheda in Certificazione'}
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};

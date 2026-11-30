@@ -5,6 +5,11 @@ import type {
   InsurancePackage,
   SuiteAppId,
   SuiteRole,
+  TradeInCompany,
+  TradeInDamageType,
+  TradeInPhotoSlotKey,
+  TradeInPurchaseType,
+  TradeInVatRegime,
   UsedAgeTier,
   UsedInsurancePackage,
   VgfDurationMonths,
@@ -52,12 +57,20 @@ export const SUITE_APP_META: Record<
     shortLabel: 'Certificazione VGF',
     description: 'Pratiche VGF, doppia firma digitale Resp. Nuovo/Usato, congelamento e certificati PDF.',
   },
+  certificazione_permuta: {
+    id: 'certificazione_permuta',
+    label: 'Gestione e Certificazione Permuta',
+    shortLabel: 'Certificazione Permuta',
+    description:
+      'Schede perizia permuta con mappa danni, 9 foto, firma cliente, certificazione Resp. Usato e blocco Direzione.',
+  },
 };
 
 export const ALL_SUITE_APPS: SuiteAppId[] = [
   'assistente_nuovo',
   'assistente_usato',
   'certificazione_vgf',
+  'certificazione_permuta',
 ];
 
 export const SUITE_ROLE_META: Record<
@@ -76,63 +89,63 @@ export const SUITE_ROLE_META: Record<
     label: 'F&I Manager / Amministratore Suite',
     shortLabel: 'F&I Manager',
     description: 'Accesso completo a tutti i moduli, listini Excel, certificazioni VGF e gestione utenze.',
-    defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf'],
+    defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
     defaultCanManageExcel: true,
   },
   titolare: {
     role: 'titolare',
     label: 'Titolare / Direzione',
     shortLabel: 'Titolare',
-    description: 'Supervisione completa di tutti i moduli e potere di congelamento/sblocco certificati VGF.',
-    defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf'],
+    description: 'Supervisione completa di tutti i moduli e potere di congelamento/sblocco pratiche VGF e Permute.',
+    defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
     defaultCanManageExcel: false,
   },
   resp_nuovo: {
     role: 'resp_nuovo',
     label: 'Responsabile Nuovo',
     shortLabel: 'Resp. Nuovo',
-    description: 'Gestione reparto Nuovi/Km0 e firma digitale / validazione pratiche VGF lato Nuovo.',
-    defaultApps: ['assistente_nuovo', 'certificazione_vgf'],
+    description: 'Gestione reparto Nuovi/Km0, firma VGF lato Nuovo e inserimento schede permuta.',
+    defaultApps: ['assistente_nuovo', 'certificazione_vgf', 'certificazione_permuta'],
     defaultCanManageExcel: false,
   },
   resp_usato: {
     role: 'resp_usato',
     label: 'Responsabile Usato',
     shortLabel: 'Resp. Usato',
-    description: 'Gestione reparto Usato e firma digitale / validazione pratiche VGF lato Usato.',
-    defaultApps: ['assistente_usato', 'certificazione_vgf'],
+    description: 'Gestione reparto Usato, firma VGF lato Usato e rilascio certificato ufficiale Permuta.',
+    defaultApps: ['assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
     defaultCanManageExcel: false,
   },
   venditore_nuovo: {
     role: 'venditore_nuovo',
     label: 'Venditore Nuovo',
     shortLabel: 'Vend. Nuovo',
-    description: 'Consultazione listini Nuovi/Km0 e inserimento richieste di certificazione VGF.',
-    defaultApps: ['assistente_nuovo', 'certificazione_vgf'],
+    description: 'Consultazione listini Nuovi/Km0, richieste VGF e schede valutazione permuta.',
+    defaultApps: ['assistente_nuovo', 'certificazione_vgf', 'certificazione_permuta'],
     defaultCanManageExcel: false,
   },
   venditore_usato: {
     role: 'venditore_usato',
     label: 'Venditore Usato',
     shortLabel: 'Vend. Usato',
-    description: "Consultazione listini Veicoli d'Occasione e inserimento richieste VGF.",
-    defaultApps: ['assistente_usato', 'certificazione_vgf'],
+    description: "Consultazione listini Veicoli d'Occasione, richieste VGF e schede permuta.",
+    defaultApps: ['assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
     defaultCanManageExcel: false,
   },
   venditore: {
     role: 'venditore',
     label: 'Venditore (Nuovo + Usato)',
     shortLabel: 'Venditore',
-    description: 'Consultazione listini Nuovi e Usato e apertura richieste di certificazione VGF.',
-    defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf'],
+    description: 'Consultazione listini Nuovi e Usato, richieste VGF e schede valutazione permuta.',
+    defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
     defaultCanManageExcel: false,
   },
   back_office: {
     role: 'back_office',
     label: 'Back Office / Amministrazione',
     shortLabel: 'Back Office',
-    description: 'Consultazione listini e archivio certificazioni VGF ufficiali (sola lettura pratiche).',
-    defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf'],
+    description: 'Consultazione listini e archivio certificazioni VGF e Permuta (sola lettura pratiche).',
+    defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
     defaultCanManageExcel: false,
   },
 };
@@ -705,3 +718,67 @@ export const INSURANCE_PACKAGES: InsurancePackage[] = [
     ],
   },
 ];
+
+// ============================================================================
+// Gestione e Certificazione Permuta Constants
+// ============================================================================
+
+export const TRADE_IN_COMPANIES: Array<{
+  value: TradeInCompany;
+  label: string;
+  shortLabel: string;
+}> = [
+  { value: 'PALMUCCI SPA', label: 'Dott. M. Palmucci S.p.A.', shortLabel: 'Palmucci S.p.A.' },
+  { value: 'NUOVA 4M SRL', label: 'Nuova 4M S.r.l.', shortLabel: 'Nuova 4M S.r.l.' },
+  { value: 'PALMUCCI SRL', label: 'Palmucci S.r.l.', shortLabel: 'Palmucci S.r.l.' },
+];
+
+export const TRADE_IN_PURCHASE_TYPES: TradeInPurchaseType[] = ['Nuovo', 'Km Zero', 'Usato'];
+
+export const TRADE_IN_VAT_REGIMES: TradeInVatRegime[] = [
+  'IVA del Margine',
+  'IVA 22%',
+  'IVA Detr. 40%',
+];
+
+export const TRADE_IN_DAMAGE_TYPES: Array<{
+  value: TradeInDamageType;
+  label: string;
+  color: string;
+  bgClass: string;
+}> = [
+  { value: 'Ammaccatura', label: 'Ammaccatura', color: '#D97706', bgClass: 'bg-amber-600' },
+  { value: 'Graffio', label: 'Graffio', color: '#2563EB', bgClass: 'bg-blue-600' },
+  { value: 'Danno', label: 'Danno Grave', color: '#B00014', bgClass: 'bg-[#B00014]' },
+];
+
+export const TRADE_IN_PHOTO_SLOTS: Array<{
+  key: TradeInPhotoSlotKey;
+  label: string;
+  hint: string;
+}> = [
+  { key: 'frontale', label: 'Frontale', hint: 'Vista anteriore completa' },
+  { key: 'retro', label: 'Posteriore', hint: 'Vista retro e paraurti' },
+  { key: 'lato_sx', label: 'Fiancata SX', hint: 'Lato guidatore' },
+  { key: 'lato_dx', label: 'Fiancata DX', hint: 'Lato passeggero' },
+  { key: 'interni', label: 'Interni', hint: 'Sedili e abitacolo' },
+  { key: 'targa', label: 'Targa', hint: 'Dettaglio targa leggibile' },
+  { key: 'cruscotto', label: 'Cruscotto', hint: 'Plancia e comandi' },
+  { key: 'chilometri', label: 'Chilometri', hint: 'Quadro strumenti acceso' },
+  { key: 'libretto', label: 'Libretto', hint: 'Carta di circolazione' },
+];
+
+export const TRADE_IN_FUEL_GEARBOX_PRESETS: string[] = [
+  'Benzina · Manuale',
+  'Benzina · Automatico',
+  'Diesel · Manuale',
+  'Diesel · Automatico',
+  'Mild Hybrid · Manuale',
+  'Mild Hybrid · Automatico',
+  'Full Hybrid · Automatico',
+  'Plug-in Hybrid · Automatico',
+  'Elettrica · Automatico',
+  'GPL · Manuale',
+  'Metano · Manuale',
+];
+

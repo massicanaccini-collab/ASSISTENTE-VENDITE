@@ -35,6 +35,7 @@ import { SalesDocumentFormatsView } from './components/SalesDocumentFormatsView'
 import { SuiteHub } from './components/SuiteHub';
 import { UsedFinancingWorkspace } from './components/UsedFinancingWorkspace';
 import { UserManagementPanel } from './components/UserManagementPanel';
+import { TradeInWorkspace } from './components/permuta/TradeInWorkspace';
 import { VgfWorkspace } from './components/vgf/VgfWorkspace';
 import {
   DEALERSHIP_COMPANIES,
@@ -207,6 +208,7 @@ function SuiteMadreShell() {
     userProfile?.active &&
       (userProfile.role === 'admin' || userProfile.allowedApps.includes('certificazione_vgf'))
   );
+  const canUsePermuta = Boolean(userProfile?.active);
 
   // 1. Firebase Auth listener + Suite Profile Sync
   useEffect(() => {
@@ -977,6 +979,19 @@ function SuiteMadreShell() {
                 Certificazione VGF
               </button>
             )}
+            {canUsePermuta && (
+              <button
+                type="button"
+                onClick={() => openModule('permuta')}
+                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 ${
+                  activeModule === 'permuta'
+                    ? 'text-[#0B1F42] border-[#B00014]'
+                    : 'border-transparent hover:text-[#0B1F42]'
+                }`}
+              >
+                Certificazione Permuta
+              </button>
+            )}
             {(canUseAssistente || canUseVgf || isSuiteAdmin) && (
               <button
                 type="button"
@@ -1064,6 +1079,17 @@ function SuiteMadreShell() {
               }`}
             >
               Certificazione VGF
+            </button>
+          )}
+          {canUsePermuta && (
+            <button
+              type="button"
+              onClick={() => openModule('permuta')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+                activeModule === 'permuta' ? 'bg-[#0B1F42] text-white' : 'text-slate-600'
+              }`}
+            >
+              Certificazione Permuta
             </button>
           )}
           {(canUseAssistente || canUseVgf || isSuiteAdmin) && (
@@ -1225,6 +1251,10 @@ function SuiteMadreShell() {
       ) : activeModule === 'vgf' && canUseVgf ? (
         <main className="flex-1 px-4 sm:px-6 py-5">
           <VgfWorkspace userProfile={userProfile} />
+        </main>
+      ) : activeModule === 'permuta' && canUsePermuta ? (
+        <main className="flex-1 px-4 sm:px-6 py-5">
+          <TradeInWorkspace userProfile={userProfile} />
         </main>
       ) : activeModule === 'assistente' && canUseAssistente ? (
         !showAssistenteWorkspace ? (

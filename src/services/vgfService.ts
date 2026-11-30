@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   query,
   serverTimestamp,
@@ -10,6 +11,7 @@ import {
   Timestamp,
   updateDoc,
   where,
+  writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
@@ -655,7 +657,17 @@ export async function toggleVgfFreeze(params: {
 
 export async function deleteVgfRequest(requestId: string): Promise<void> {
   try {
-    await deleteDoc(doc(db, 'vgf_requests', requestId));
+    const auditSnap = await getDocs(collection(db, 'vgf_requests', requestId, 'audit_log'));
+    if (auditSnap.empty) {
+      await deleteDoc(doc(db, 'vgf_requests', requestId));
+      return;
+    }
+    const batch = writeBatch(db);
+    auditSnap.docs.forEach((logDoc) => {
+      batch.delete(logDoc.ref);
+    });
+    batch.delete(doc(db, 'vgf_requests', requestId));
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `vgf_requests/${requestId}`);
   }

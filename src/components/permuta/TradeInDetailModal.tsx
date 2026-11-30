@@ -1,0 +1,776 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  Camera,
+  CheckCircle2,
+  FileDown,
+  Lock,
+  MessageCircle,
+  ShieldAlert,
+  ShieldCheck,
+  Snowflake,
+  Unlock,
+  X,
+} from 'lucide-react';
+import { TRADE_IN_COMPANIES, TRADE_IN_PHOTO_SLOTS } from '../../constants/packages';
+import {
+  buildTradeInWhatsAppUrl,
+  certifyTradeIn,
+  loadTradeInPhotos,
+  toggleFreezeTradeIn,
+} from '../../services/tradeInService';
+import type { TradeInDoc, TradeInPhotoSlotKey, UserProfileDoc } from '../../types';
+import { formatEuro, formatItalianNumber } from '../../utils/currency';
+import { downloadTradeInCertificatePdf } from '../../utils/tradeInPdfGenerator';
+import { CarDamageMap } from './CarDamageMap';
+
+interface TradeInDetailModalProps {
+  tradeIn: TradeInDoc;
+  userProfile: UserProfileDoc;
+  managerWhatsappNumber: string;
+  onClose: () => void;
+}
+
+function formatTs(ts: unknown): string {
+  if (!ts) return '-';
+  try {
+    if (typeof (ts as { toDate?: () => Date }).toDate === 'function') {
+      return (ts as { toDate: () => Date }).toDate().toLocaleString('it-IT', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    }
+    if (typeof ts === 'string' || typeof ts === 'number') {
+      const d = new Date(ts);
+      if (!Number.isNaN(d.getTime())) {
+        return d.toLocaleString('it-IT', {
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+      }
+    }
+  } catch {
+    return '-';
+  }
+  return '-';
+}
+
+function formatItalianDate(iso: string): string {
+  if (!iso || iso.length !== 10) return iso || '-';
+  const [y, m, d] = iso.split('-');
+  return y && m && d ? `${d}/${m}/${y}` : iso;
+}
+
+export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
+  tradeIn,
+  userProfile,
+  managerWhatsappNumber,
+  onClose,
+}) => {
+  // STRICT BUSINESS RULES:
+  // 1. ONLY Responsabile Usato (role === 'resp_usato') can certify — NOT admin, NOT titolare, NOT back_office, NOT sellers!
+  const canCertify = userProfile.role === 'resp_usato';
+  // 2. ONLY Titolare (role === 'titolare') can freeze / unfreeze!
+  const canFreeze = userProfile.role === 'titolare';
+  // 3. Certificate PDF print/download ONLY AFTER Resp. Usato certification AND NOT frozen!
+  const isCertified =
+    tradeIn.status === 'CERTIFICATO' &&
+    Boolean(tradeIn.certificateCode) &&
+    tradeIn.certifiedValue !== null;
+  const canPrintCertificate = isCertified && !tradeIn.isFrozen;
+
+  const [photos, setPhotos] = useState<Partial<Record<TradeInPhotoSlotKey, string>>>({});
+  const [loadingPhotos, setLoadingPhotos] = useState(tradeIn.photoCount > 0);
+  const [lightboxPhoto, setLightboxPhoto] = useState<{ label: string; src: string } | null>(null);
+
+  // Certification state (Resp. Usato ONLY)
+  const [certValueInput, setCertValueInput] = useState<string>(String(tradeIn.proposedValue ?? 0));
+  const [managerNotesInput, setManagerNotesInput] = useState<string>(tradeIn.managerNotes || '');
+  const [confirmCertStep, setConfirmCertStep] = useState(false);
+
+  // Freeze state (Titolare ONLY)
+  const [freezeNoteInput, setFreezeNoteInput] = useState<string>(tradeIn.frozenNote || '');
+  const [showFreezeBox, setShowFreezeBox] = useState(false);
+
+  // PDF options
+  const [includePhotosInPdf, setIncludePhotosInPdf] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
+    null
+  );
+
+  useEffect(() => {
+    let active = true;
+    if (tradeIn.photoCount === 0) {
+      setPhotos({});
+      setLoadingPhotos(false);
+      return;
+    }
+    setLoadingPhotos(true);
+    loadTradeInPhotos(tradeIn.id)
+      .then((loaded) => {
+        if (active) setPhotos(loaded);
+      })
+      .catch(() => {
+        if (active) setPhotos({});
+      })
+      .finally(() => {
+        if (active) setLoadingPhotos(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tradeIn.id, tradeIn.photoCount]);
+
+  const companyMeta = TRADE_IN_COMPANIES.find((c) => c.value === tradeIn.company);
+  const waUrl = buildTradeInWhatsAppUrl(tradeIn, managerWhatsappNumber);
+
+  const handleCertifySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canCertify || tradeIn.status !== 'IN ATTESA' || tradeIn.isFrozen) return;
+
+    const val = Number.parseInt(certValueInput.replace(/\D+/g, ''), 10);
+    if (Number.isNaN(val) || val < 0 || val > 10000000) {
+      setFeedback({ type: 'error', text: 'Inserisci un valore certificato valido in euro.' });
+      return;
+    }
+
+    if (!confirmCertStep) {
+      setConfirmCertStep(true);
+      setFeedback(null);
+      return;
+    }
+
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const code = await certifyTradeIn({
+        tradeInId: tradeIn.id,
+        certifiedValue: val,
+        managerNotes: managerNotesInput,
+        certifiedByUid: userProfile.uid,
+        certifiedByName: userProfile.displayName,
+      });
+      setConfirmCertStep(false);
+      setFeedback({
+        type: 'success',
+        text: `Certificato ufficiale rilasciato con codice ${code}. La stampa PDF è ora sbloccata.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Errore durante la certificazione.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleFreeze = async (targetFrozen: boolean) => {
+    if (!canFreeze) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await toggleFreezeTradeIn({
+        tradeInId: tradeIn.id,
+        isFrozen: targetFrozen,
+        frozenNote: targetFrozen ? freezeNoteInput : '',
+        frozenByName: userProfile.displayName,
+      });
+      setShowFreezeBox(false);
+      setFeedback({
+        type: 'success',
+        text: targetFrozen
+          ? 'Pratica congelata dalla Direzione: certificazione e stampa PDF sono bloccate.'
+          : 'Pratica sbloccata dalla Direzione.',
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Errore nel cambio stato congelamento.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!canPrintCertificate) return;
+    setPdfBusy(true);
+    setFeedback(null);
+    try {
+      await downloadTradeInCertificatePdf(tradeIn, photos, includePhotosInPdf);
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Impossibile generare il PDF del certificato.',
+      });
+    } finally {
+      setPdfBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden">
+        {/* Top Bar */}
+        <div className="bg-[#0B1F42] px-6 py-4 flex items-center justify-between gap-4 text-white shrink-0">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
+              <span className="font-semibold text-white">{companyMeta?.label || tradeIn.company}</span>
+              <span>·</span>
+              <span>Inserita il {formatTs(tradeIn.createdAt)}</span>
+              {tradeIn.certificateCode && (
+                <>
+                  <span>·</span>
+                  <span className="font-mono font-bold text-emerald-300">
+                    {tradeIn.certificateCode}
+                  </span>
+                </>
+              )}
+            </div>
+            <h2 className="font-display font-extrabold text-lg sm:text-xl tracking-tight truncate mt-0.5">
+              {tradeIn.tradeInBrandModel} — {tradeIn.licensePlate}
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <a
+              href={waUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Invia riepilogo su WhatsApp"
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">WhatsApp</span>
+            </a>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Chiudi scheda"
+              className="p-1.5 text-slate-300 hover:text-white rounded-lg cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Content */}
+        <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
+          {/* Feedback Banner */}
+          {feedback && (
+            <div
+              className={`p-3.5 rounded-xl border text-xs flex items-start gap-2.5 ${
+                feedback.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                  : 'bg-red-50 border-red-200 text-red-900'
+              }`}
+            >
+              {feedback.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-[#B00014] shrink-0 mt-0.5" />
+              )}
+              <span className="font-medium">{feedback.text}</span>
+            </div>
+          )}
+
+          {/* Frozen Banner */}
+          {tradeIn.isFrozen && (
+            <div className="p-4 rounded-xl bg-red-50 border border-red-300 text-red-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <Snowflake className="w-5 h-5 text-[#B00014] shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-display font-bold text-sm text-[#B00014]">
+                    PRATICA CONGELATA / BLOCCATA DALLA DIREZIONE
+                  </div>
+                  <p className="text-xs text-red-900 mt-0.5">
+                    {tradeIn.frozenByName ? `Bloccata da ${tradeIn.frozenByName}` : 'Blocco Direzione'}
+                    {tradeIn.frozenAt ? ` il ${formatTs(tradeIn.frozenAt)}` : ''}
+                    {tradeIn.frozenNote ? ` · Motivo: ${tradeIn.frozenNote}` : ''}
+                  </p>
+                </div>
+              </div>
+              {canFreeze && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleToggleFreeze(false)}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-[#0B1F42] hover:bg-[#132E5E] text-white text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Unlock className="w-3.5 h-3.5" />
+                  Sblocca Pratica
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Valuation Summary Strip */}
+          <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="p-4 rounded-xl bg-[#F8FAFC] border border-slate-200">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Valore Proposto Venditore
+              </div>
+              <div className="font-display text-2xl font-extrabold text-[#0B1F42] tabular-nums mt-1">
+                {formatEuro(tradeIn.proposedValue)}
+              </div>
+              <div className="text-xs text-slate-500 mt-1">
+                Proposto da {tradeIn.sellerName}
+                {tradeIn.isForScrapping ? ' · Rottamazione' : ''}
+              </div>
+            </div>
+
+            <div
+              className={`p-4 rounded-xl border ${
+                isCertified
+                  ? 'bg-emerald-50 border-emerald-300'
+                  : 'bg-amber-50/70 border-amber-200'
+              }`}
+            >
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+                Valore Certificato Resp. Usato
+              </div>
+              <div
+                className={`font-display text-2xl font-extrabold tabular-nums mt-1 ${
+                  isCertified ? 'text-emerald-900' : 'text-amber-900'
+                }`}
+              >
+                {isCertified && tradeIn.certifiedValue !== null
+                  ? formatEuro(tradeIn.certifiedValue)
+                  : 'In attesa'}
+              </div>
+              <div className="text-xs text-slate-600 mt-1">
+                {isCertified
+                  ? `Certificato da ${tradeIn.certifiedByName || 'Resp. Usato'} · ${formatTs(tradeIn.certifiedAt)}`
+                  : 'Certificazione riservata al Responsabile Usato'}
+              </div>
+            </div>
+
+            {/* Print Certificate Card — STRICTLY ONLY AFTER CERTIFICATION */}
+            <div className="p-4 rounded-xl bg-white border border-slate-200 flex flex-col justify-between gap-2.5">
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  Certificato Ufficiale PDF
+                </div>
+                {canPrintCertificate ? (
+                  <p className="text-xs text-emerald-800 font-semibold mt-1">
+                    Pronto per la stampa · Cod. {tradeIn.certificateCode}
+                  </p>
+                ) : tradeIn.isFrozen ? (
+                  <p className="text-xs text-[#B00014] font-semibold mt-1 flex items-center gap-1">
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                    Stampa sospesa (pratica congelata)
+                  </p>
+                ) : (
+                  <p className="text-xs text-slate-500 mt-1 flex items-start gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                    <span>
+                      Stampa abilitata esclusivamente dopo la certificazione del Responsabile Usato.
+                    </span>
+                  </p>
+                )}
+              </div>
+
+              {canPrintCertificate && (
+                <div className="space-y-2">
+                  {tradeIn.photoCount > 0 && (
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={includePhotosInPdf}
+                        onChange={(e) => setIncludePhotosInPdf(e.target.checked)}
+                        className="w-3.5 h-3.5 rounded border-slate-300 text-[#0B1F42]"
+                      />
+                      <span>Includi allegato fotografico ({tradeIn.photoCount} foto)</span>
+                    </label>
+                  )}
+                  <button
+                    type="button"
+                    disabled={pdfBusy || loadingPhotos}
+                    onClick={handleDownloadPdf}
+                    className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-[#0B1F42] hover:bg-[#B00014] disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                  >
+                    <FileDown className="w-4 h-4" />
+                    {pdfBusy ? 'Generazione PDF...' : 'Stampa / Scarica Certificato PDF'}
+                  </button>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Certification Action Panel (STRICTLY Resp. Usato ONLY when IN ATTESA) */}
+          {tradeIn.status === 'IN ATTESA' && (
+            <section className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-5">
+              {canCertify && !tradeIn.isFrozen ? (
+                <form onSubmit={handleCertifySubmit} className="space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                      <h3 className="font-display font-bold text-sm text-[#0B1F42]">
+                        Rilascio Certificato Ufficiale — Area Responsabile Usato
+                      </h3>
+                    </div>
+                    <span className="text-xs text-slate-500">
+                      Firmatario: {userProfile.displayName}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                        Valore Certificato Ufficiale (€) *
+                      </label>
+                      <input
+                        type="number"
+                        required
+                        min={0}
+                        max={10000000}
+                        value={certValueInput}
+                        onChange={(e) => {
+                          setCertValueInput(e.target.value);
+                          setConfirmCertStep(false);
+                        }}
+                        className="w-full px-3 py-2 text-sm font-mono font-bold tabular-nums bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div className="md:col-span-2">
+                      <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                        Note e Condizioni di Ritiro del Responsabile Usato
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={1500}
+                        value={managerNotesInput}
+                        onChange={(e) => setManagerNotesInput(e.target.value)}
+                        placeholder="Eventuali condizioni di ritiro, ripristini o scadenza validità..."
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    {confirmCertStep ? (
+                      <div className="text-xs font-semibold text-[#B00014] flex items-center gap-1.5">
+                        <AlertTriangle className="w-4 h-4 shrink-0" />
+                        <span>
+                          Confermi il rilascio irreversibile del certificato per{' '}
+                          {formatEuro(Number.parseInt(certValueInput || '0', 10))}?
+                        </span>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-500">
+                        Al rilascio verrà generato il codice univoco anti-manomissione e sbloccata la
+                        stampa del certificato PDF.
+                      </p>
+                    )}
+
+                    <div className="flex items-center gap-2">
+                      {confirmCertStep && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmCertStep(false)}
+                          className="px-3.5 py-2 text-xs font-semibold text-slate-600 bg-white border border-slate-300 rounded-lg cursor-pointer"
+                        >
+                          Modifica importo
+                        </button>
+                      )}
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-lg cursor-pointer whitespace-nowrap"
+                      >
+                        {busy
+                          ? 'Certificazione in corso...'
+                          : confirmCertStep
+                            ? 'Conferma e Rilascia Certificato'
+                            : 'Certifica Valore Permuta'}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              ) : canCertify && tradeIn.isFrozen ? (
+                <div className="flex items-start gap-2.5 text-xs text-red-900">
+                  <Lock className="w-4 h-4 text-[#B00014] shrink-0 mt-0.5" />
+                  <span>
+                    Certificazione temporaneamente bloccata perché la pratica è stata congelata dal
+                    Titolare.
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-start gap-2.5 text-xs text-slate-600">
+                  <ShieldAlert className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+                  <span>
+                    <strong>Modalità sola consultazione certificazione:</strong> il rilascio del
+                    certificato ufficiale di permuta è consentito{' '}
+                    <strong>esclusivamente al Responsabile Usato</strong> (non abilitato per il
+                    profilo corrente).
+                  </span>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Certified Manager Notes */}
+          {isCertified && tradeIn.managerNotes && (
+            <section className="p-4 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-1">
+              <div className="text-xs font-bold text-emerald-900">
+                Note e Condizioni del Responsabile Usato
+              </div>
+              <p className="text-sm text-slate-800 whitespace-pre-wrap">{tradeIn.managerNotes}</p>
+            </section>
+          )}
+
+          {/* Titolare-ONLY Freeze Controls */}
+          {canFreeze && !tradeIn.isFrozen && (
+            <section className="p-4 rounded-xl bg-white border border-slate-200 flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#0B1F42]">
+                  <Snowflake className="w-4 h-4 text-[#B00014]" />
+                  <span>Controllo Direzione (Titolare) — Congelamento / Blocco Pratica</span>
+                </div>
+                {!showFreezeBox && (
+                  <button
+                    type="button"
+                    onClick={() => setShowFreezeBox(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-[#B00014] bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg cursor-pointer"
+                  >
+                    <Snowflake className="w-3.5 h-3.5" />
+                    Congela / Blocca Pratica
+                  </button>
+                )}
+              </div>
+
+              {showFreezeBox && (
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-2 border-t border-slate-200">
+                  <input
+                    type="text"
+                    maxLength={500}
+                    value={freezeNoteInput}
+                    onChange={(e) => setFreezeNoteInput(e.target.value)}
+                    placeholder="Motivo del blocco/congelamento (es. Verifica quotazione / controllo sinistri)..."
+                    className="flex-1 px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+                  />
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setShowFreezeBox(false)}
+                      className="px-3 py-2 text-xs font-semibold text-slate-600 bg-white border border-slate-300 rounded-lg cursor-pointer"
+                    >
+                      Annulla
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleToggleFreeze(true)}
+                      className="px-3.5 py-2 text-xs font-semibold text-white bg-[#B00014] hover:bg-[#930011] disabled:opacity-60 rounded-lg cursor-pointer whitespace-nowrap"
+                    >
+                      Conferma Blocco
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Complete Technical Details Table */}
+          <section className="space-y-3">
+            <h3 className="font-display font-bold text-sm text-[#0B1F42] pb-1.5 border-b border-slate-200">
+              Dati Trattativa e Scheda Tecnica Permuta
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3 text-xs">
+              <div>
+                <div className="text-slate-500">Cliente Acquirente</div>
+                <div className="font-semibold text-[#0B1F42] mt-0.5">{tradeIn.customerName}</div>
+              </div>
+              <div>
+                <div className="text-slate-500">Acquisto</div>
+                <div className="font-semibold text-[#0B1F42] mt-0.5">
+                  {tradeIn.purchaseType} · {tradeIn.purchasedModel}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">Consulente Vendite</div>
+                <div className="font-semibold text-[#0B1F42] mt-0.5">{tradeIn.sellerName}</div>
+              </div>
+              <div>
+                <div className="text-slate-500">Targa</div>
+                <div className="font-mono font-bold text-[#0B1F42] mt-0.5">
+                  {tradeIn.licensePlate}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">Immatricolazione</div>
+                <div className="font-semibold text-[#0B1F42] mt-0.5 tabular-nums">
+                  {formatItalianDate(tradeIn.registrationDate)} (Anno {tradeIn.registrationYear})
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">Chilometraggio</div>
+                <div className="font-mono font-semibold text-[#0B1F42] mt-0.5 tabular-nums">
+                  {formatItalianNumber(tradeIn.mileageKm, 0)} km
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">Alimentazione e Cambio</div>
+                <div className="font-semibold text-[#0B1F42] mt-0.5">{tradeIn.fuelAndGearbox}</div>
+              </div>
+              <div>
+                <div className="text-slate-500">Regime IVA</div>
+                <div className="font-semibold text-[#0B1F42] mt-0.5">{tradeIn.vatRegime}</div>
+              </div>
+              <div>
+                <div className="text-slate-500">Intestatario Permuta</div>
+                <div className="font-semibold text-[#0B1F42] mt-0.5">{tradeIn.tradeInOwner}</div>
+              </div>
+              <div>
+                <div className="text-slate-500">Pneumatici Residui</div>
+                <div className="font-mono font-semibold text-[#0B1F42] mt-0.5 tabular-nums">
+                  {tradeIn.tireConditionPercent}%
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">Doppia Chiave</div>
+                <div className="font-semibold text-[#0B1F42] mt-0.5">
+                  {tradeIn.hasSpareKey ? 'Presente' : 'Assente'}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">Flags Operativi</div>
+                <div className="font-semibold text-[#0B1F42] mt-0.5">
+                  {[
+                    tradeIn.isVgfReturn ? 'Rientro VGF' : null,
+                    tradeIn.isForScrapping ? 'Rottamazione' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || 'Ritiro ordinario'}
+                </div>
+              </div>
+            </div>
+
+            {tradeIn.conditionNotes && (
+              <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs">
+                <div className="font-semibold text-[#0B1F42] mb-1">Note Stato d&apos;Uso</div>
+                <p className="text-slate-700 whitespace-pre-wrap leading-relaxed">
+                  {tradeIn.conditionNotes}
+                </p>
+              </div>
+            )}
+          </section>
+
+          {/* Damage Map (Read-Only) */}
+          <section className="space-y-3">
+            <h3 className="font-display font-bold text-sm text-[#0B1F42] pb-1.5 border-b border-slate-200">
+              Mappa Danni Carrozzeria ({tradeIn.damageMarkers.length})
+            </h3>
+            <CarDamageMap markers={tradeIn.damageMarkers} readOnly />
+          </section>
+
+          {/* Photo Dossier Gallery */}
+          <section className="space-y-3">
+            <div className="flex items-center justify-between pb-1.5 border-b border-slate-200">
+              <h3 className="font-display font-bold text-sm text-[#0B1F42] flex items-center gap-2">
+                <Camera className="w-4 h-4 text-[#B00014]" />
+                Dossier Fotografico ({tradeIn.photoCount} / 9)
+              </h3>
+            </div>
+
+            {loadingPhotos ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {Array.from({ length: Math.min(tradeIn.photoCount || 3, 6) }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="aspect-[4/3] rounded-xl bg-slate-100 animate-pulse border border-slate-200"
+                  />
+                ))}
+              </div>
+            ) : tradeIn.photoCount === 0 ? (
+              <p className="text-xs text-slate-500">Nessuna fotografia allegata a questa pratica.</p>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {TRADE_IN_PHOTO_SLOTS.filter((slot) => Boolean(photos[slot.key])).map((slot) => {
+                  const src = photos[slot.key] as string;
+                  return (
+                    <button
+                      key={slot.key}
+                      type="button"
+                      onClick={() => setLightboxPhoto({ label: slot.label, src })}
+                      className="group text-left border border-slate-200 rounded-xl overflow-hidden bg-white hover:border-[#0B1F42] transition-colors cursor-pointer"
+                    >
+                      <div className="aspect-[4/3] bg-slate-100 overflow-hidden">
+                        <img
+                          src={src}
+                          alt={slot.label}
+                          className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
+                        />
+                      </div>
+                      <div className="px-2.5 py-1.5 text-xs font-semibold text-[#0B1F42]">
+                        {slot.label}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Customer Signature Preview */}
+          {tradeIn.customerSignature && (
+            <section className="space-y-2">
+              <h3 className="font-display font-bold text-sm text-[#0B1F42] pb-1.5 border-b border-slate-200">
+                Firma Cliente Acquisita
+              </h3>
+              <div className="p-3 rounded-xl border border-slate-200 bg-white inline-block">
+                <img
+                  src={tradeIn.customerSignature}
+                  alt="Firma cliente"
+                  className="max-h-24 w-auto object-contain"
+                />
+              </div>
+            </section>
+          )}
+        </div>
+      </div>
+
+      {/* Lightbox Photo Preview */}
+      {lightboxPhoto && (
+        <div
+          className="fixed inset-0 z-[60] bg-slate-950/85 flex items-center justify-center p-4"
+          onClick={() => setLightboxPhoto(null)}
+        >
+          <div
+            className="max-w-3xl w-full bg-white rounded-2xl overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#0B1F42] px-4 py-3 flex items-center justify-between text-white">
+              <span className="font-display font-bold text-sm">{lightboxPhoto.label}</span>
+              <button
+                type="button"
+                onClick={() => setLightboxPhoto(null)}
+                className="p-1 text-slate-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="bg-slate-900 flex items-center justify-center p-2">
+              <img
+                src={lightboxPhoto.src}
+                alt={lightboxPhoto.label}
+                className="max-h-[75vh] w-auto object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

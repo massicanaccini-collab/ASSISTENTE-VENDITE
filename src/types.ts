@@ -10,9 +10,13 @@ export type SuiteRole =
   | 'venditore'
   | 'back_office';
 
-export type SuiteAppId = 'assistente_nuovo' | 'assistente_usato' | 'certificazione_vgf';
+export type SuiteAppId =
+  | 'assistente_nuovo'
+  | 'assistente_usato'
+  | 'certificazione_vgf'
+  | 'certificazione_permuta';
 
-export type SuiteModuleView = 'hub' | 'assistente' | 'vgf' | 'documents' | 'users';
+export type SuiteModuleView = 'hub' | 'assistente' | 'vgf' | 'permuta' | 'documents' | 'users';
 
 export type DealershipCompanyId = 'palmucci' | 'nuova-4m';
 
@@ -689,6 +693,92 @@ export interface RiepilogoScontiData {
   // 08. Chiusura & Quadratura
   totaleEffettivo: number;
 }
+
+// ============================================================================
+// Gestione e Certificazione Permuta Types
+// ============================================================================
+
+export type TradeInStatus = 'IN ATTESA' | 'CERTIFICATO';
+
+export type TradeInCompany = 'PALMUCCI SPA' | 'NUOVA 4M SRL' | 'PALMUCCI SRL';
+
+export type TradeInPurchaseType = 'Nuovo' | 'Km Zero' | 'Usato';
+
+export type TradeInVatRegime = 'IVA del Margine' | 'IVA 22%' | 'IVA Detr. 40%';
+
+export type TradeInDamageType = 'Ammaccatura' | 'Graffio' | 'Danno';
+
+export type TradeInPhotoSlotKey =
+  | 'frontale'
+  | 'retro'
+  | 'lato_sx'
+  | 'lato_dx'
+  | 'interni'
+  | 'targa'
+  | 'cruscotto'
+  | 'chilometri'
+  | 'libretto';
+
+export interface TradeInDamageMarker {
+  id: string;
+  x: number; // 0..100 percentage on top-down car SVG
+  y: number; // 0..100 percentage on top-down car SVG
+  zone: string;
+  type: TradeInDamageType;
+}
+
+export interface TradeInDoc {
+  id: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+  status: TradeInStatus;
+  company: TradeInCompany;
+  sellerUid: string;
+  sellerName: string;
+  customerName: string;
+  purchaseType: TradeInPurchaseType;
+  purchasedModel: string;
+  tradeInBrandModel: string;
+  licensePlate: string;
+  registrationDate: string; // YYYY-MM-DD
+  registrationYear: number;
+  mileageKm: number;
+  fuelAndGearbox: string;
+  vatRegime: TradeInVatRegime;
+  isVgfReturn: boolean;
+  isForScrapping: boolean;
+  tireConditionPercent: number;
+  hasSpareKey: boolean;
+  tradeInOwner: string;
+  damageMarkers: TradeInDamageMarker[];
+  conditionNotes: string;
+  proposedValue: number;
+  customerSignature?: string | null;
+  photoSlots: TradeInPhotoSlotKey[];
+  photoCount: number;
+  certifiedValue: number | null;
+  managerNotes: string;
+  certificateCode: string | null;
+  certifiedAt: unknown | null;
+  certifiedByUid?: string | null;
+  certifiedByName?: string | null;
+  isFrozen: boolean;
+  frozenNote: string;
+  frozenAt: unknown | null;
+  frozenByName?: string | null;
+}
+
+export interface TradeInPhotoDoc {
+  slot: TradeInPhotoSlotKey;
+  dataUrl: string;
+  updatedAt?: unknown;
+}
+
+export interface TradeInWhatsAppConfigDoc {
+  managerWhatsappNumber: string;
+  updatedAt?: unknown;
+}
+
 
 
 

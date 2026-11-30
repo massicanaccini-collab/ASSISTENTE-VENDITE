@@ -2,6 +2,7 @@ import React from 'react';
 import {
   ArrowRight,
   Calculator,
+  CarFront,
   FileCheck2,
   Layers,
   ShieldCheck,
@@ -27,6 +28,7 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
   const canUseUsato = isAdmin || userProfile.allowedApps.includes('assistente_usato');
   const canUseAssistente = canUseNuovo || canUseUsato;
   const canUseVgf = isAdmin || userProfile.allowedApps.includes('certificazione_vgf');
+  const canUsePermuta = Boolean(userProfile.active);
 
   const roleMeta = SUITE_ROLE_META[userProfile.role];
   const assistenteScopeLabel =
@@ -81,7 +83,7 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {/* Module 1: Assistente Vendite */}
           {canUseAssistente && (
             <button
@@ -162,9 +164,49 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
             </button>
           )}
 
+          {/* Module 3: Gestione e Certificazione Permuta (Accesso libero a tutti i venditori/utenti attivi) */}
+          {canUsePermuta && (
+            <button
+              type="button"
+              onClick={() => onSelectModule('permuta')}
+              className="group text-left bg-white border border-slate-200/90 hover:border-[#0B1F42] rounded-2xl p-7 shadow-[0_2px_8px_rgba(11,31,66,0.05)] hover:shadow-[0_12px_28px_rgba(11,31,66,0.10)] transition-all duration-200 cursor-pointer flex flex-col justify-between"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-4">
+                  <div className="w-12 h-12 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0">
+                    <CarFront className="w-6 h-6" />
+                  </div>
+                  <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Modulo 03 · Permute
+                  </span>
+                </div>
+
+                <h3 className="font-display text-xl sm:text-2xl font-extrabold text-[#0B1F42] tracking-tight mt-5">
+                  Gestione e Certificazione Permuta
+                </h3>
+                <p className="text-xs font-semibold text-emerald-700 mt-1">
+                  Accesso Libero Venditori · Certificazione Esclusiva Resp. Usato
+                </p>
+                <p className="text-sm text-slate-600 mt-2.5 leading-relaxed">
+                  Perizia permuta con mappatura danni, 9 foto, firma cliente, validazione esclusiva
+                  del Responsabile Usato, blocco Direzione e certificato PDF post-certificazione.
+                </p>
+              </div>
+
+              <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between">
+                <span className="font-display font-bold text-sm text-[#0B1F42] group-hover:text-[#B00014] transition-colors">
+                  Apri Gestione Permuta
+                </span>
+                <span className="w-9 h-9 rounded-lg bg-slate-100 group-hover:bg-[#B00014] text-[#0B1F42] group-hover:text-white flex items-center justify-center transition-colors">
+                  <ArrowRight className="w-4 h-4" />
+                </span>
+              </div>
+            </button>
+          )}
+
         </div>
 
-        {!canUseAssistente && !canUseVgf && (
+        {!canUseAssistente && !canUseVgf && !canUsePermuta && (
           <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center">
             <p className="font-display font-bold text-base text-[#0B1F42]">
               Nessun modulo ancora assegnato al tuo profilo
@@ -227,9 +269,8 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
                 Spazio Futuri Applicativi
               </h3>
               <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                La Suite Madre è predisposta per integrare direttamente nuovi programmi interni
-                (come la Certificazione Valore Permuta) condividendo la stessa anagrafica utenze e
-                gli stessi ruoli.
+                La Suite Madre è predisposta per integrare direttamente ulteriori programmi interni
+                condividendo la stessa anagrafica utenze, l’accesso unico SSO e gli stessi ruoli.
               </p>
             </div>
           </div>

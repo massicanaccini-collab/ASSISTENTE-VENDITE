@@ -1,0 +1,6 @@
+{
+  "name": "GRUPPO PALMUCCI — Certificazione Valore Permuta",
+  "description": "Piattaforma aziendale Gruppo Palmucci per la raccolta, valutazione fotografica e certificazione ufficiale del valore di ritiro permuta.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
