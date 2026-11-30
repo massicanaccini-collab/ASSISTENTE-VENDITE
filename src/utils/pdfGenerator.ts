@@ -1,6 +1,8 @@
 import { jsPDF } from 'jspdf';
 import type { FinanziariaKey } from '../components/BrandLogos';
-import type { UsedAgeTier } from '../types';
+import type { BuybackPactData, UsedAgeTier, VgfRequestDoc } from '../types';
+import { appendBuybackPactPagesToDoc, stampBuybackFooters } from './buybackPdfGenerator';
+import { computeVgfKmTotali, formatEuro, formatItalianNumber } from './currency';
 
 const PARTNER_LOGO_PATHS: Partial<Record<FinanziariaKey, string>> = {
   stellantis: '/assets/aistudio/image_51023467.png',
@@ -15,7 +17,6 @@ const PARTNER_LOGO_PATHS: Partial<Record<FinanziariaKey, string>> = {
 function safePdfText(input: string | undefined | null): string {
   if (!input) return '-';
   return String(input)
-    .replace(/€/g, 'EUR ')
     .replace(/\s{2,}/g, ' ')
     .replace(/[’‘]/g, "'")
     .replace(/[“”]/g, '"')
@@ -23,7 +24,7 @@ function safePdfText(input: string | undefined | null): string {
     .replace(/·/g, '|')
     .replace(/≤/g, '<=')
     .replace(/≥/g, '>=')
-    .replace(/[^\x20-\x7E\xA0-\xFF]/g, '')
+    .replace(/[^\x20-\x7E\xA0-\xFF€]/g, '')
     .trim();
 }
 
@@ -592,8 +593,7 @@ export async function downloadTariffPdf(params: TariffPdfParams): Promise<void> 
 }
 
 function formatPdfCurrency(val: number | undefined | null): string {
-  const num = Number(val) || 0;
-  return `EUR ${num.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return formatEuro(val);
 }
 
 function formatPdfTimestamp(ts: unknown): string {
@@ -657,11 +657,11 @@ function drawSvgSignatureInBox(
   }
 }
 
-export async function downloadVgfCertificatePdf(
-  req: import('../types').VgfRequestDoc,
+function renderVgfCertificateOnDoc(
+  doc: jsPDF,
+  req: VgfRequestDoc,
   tipoVgfLabel: string
-): Promise<void> {
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+): void {
   const pageWidth = doc.internal.pageSize.getWidth();
   const margin = 14;
   const contentWidth = pageWidth - margin * 2;
@@ -701,62 +701,87 @@ export async function downloadVgfCertificatePdf(
     y += 20;
   }
 
-  // Certified Value Hero Plate
+  // Certified / Proposed Value Hero Plate (High-Visibility)
+  const kmTotali = computeVgfKmTotali(req.kmAnnui, req.durataMesi, req.kmTotali);
   const isOfficial = req.isUfficiale && !req.congelato;
   if (isOfficial) {
     doc.setFillColor(236, 253, 245);
     doc.setDrawColor(5, 150, 105);
   } else {
-    doc.setFillColor(248, 250, 252);
+    doc.setFillColor(11, 31, 66);
     doc.setDrawColor(11, 31, 66);
   }
-  doc.setLineWidth(0.75);
-  doc.roundedRect(margin, y, contentWidth, 30, 3, 3, 'FD');
+  doc.setLineWidth(0.85);
+  doc.roundedRect(margin, y, contentWidth, 33, 3, 3, 'FD');
 
   doc.setFillColor(isOfficial ? 5 : 176, isOfficial ? 150 : 0, isOfficial ? 105 : 20);
-  doc.rect(margin, y, 3.5, 30, 'F');
+  doc.rect(margin, y, 4, 33, 'F');
 
-  doc.setTextColor(isOfficial ? 6 : 71, isOfficial ? 95 : 85, isOfficial ? 70 : 105);
+  doc.setTextColor(isOfficial ? 6 : 252, isOfficial ? 95 : 211, isOfficial ? 70 : 77);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
+  doc.setFontSize(8.2);
   doc.text(
     isOfficial
       ? 'VALORE FUTURO GARANTITO CERTIFICATO (DOPPIA FIRMA CONFERMATA)'
-      : 'VALORE FUTURO GARANTITO PROPOSTO (IN ATTESA DI DOPPIA CERTIFICAZIONE)',
-    margin + 8,
-    y + 8
+      : 'VALORE VGF PROPOSTO DA CERTIFICARE',
+    margin + 9,
+    y + 8.2
   );
 
   const heroAmount = req.isUfficiale ? req.vgfFinaleCertificato : req.vgfProposto;
-  doc.setTextColor(11, 31, 66);
+  doc.setTextColor(isOfficial ? 11 : 255, isOfficial ? 31 : 255, isOfficial ? 66 : 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(22);
-  doc.text(formatPdfCurrency(heroAmount), margin + 8, y + 19.5);
+  doc.setFontSize(25);
+  doc.text(formatPdfCurrency(heroAmount), margin + 9, y + 20.8);
 
-  doc.setTextColor(71, 85, 105);
+  doc.setTextColor(isOfficial ? 51 : 226, isOfficial ? 65 : 232, isOfficial ? 85 : 240);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.3);
   doc.text(
-    `Formula: ${safePdfText(tipoVgfLabel)} | Durata: ${req.durataMesi} mesi | ${req.kmAnnui.toLocaleString('it-IT')} km/anno`,
-    margin + 8,
-    y + 26
+    `Formula: ${safePdfText(tipoVgfLabel)} | ${req.durataMesi} mesi | ${formatItalianNumber(kmTotali, 0)} km totali (${formatItalianNumber(req.kmAnnui, 0)} km/anno)`,
+    margin + 9,
+    y + 28.5
   );
 
   // Protocol box on right
-  doc.setTextColor(100, 116, 139);
+  doc.setTextColor(isOfficial ? 100 : 203, isOfficial ? 116 : 213, isOfficial ? 139 : 225);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.2);
   doc.text('PROTOCOLLO', margin + contentWidth - 6, y + 9, { align: 'right' });
-  doc.setTextColor(11, 31, 66);
+  doc.setTextColor(isOfficial ? 11 : 255, isOfficial ? 31 : 255, isOfficial ? 66 : 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.text(safePdfText(req.protocollo), margin + contentWidth - 6, y + 15.5, { align: 'right' });
-  doc.setTextColor(71, 85, 105);
+  doc.setTextColor(isOfficial ? 71 : 203, isOfficial ? 85 : 213, isOfficial ? 105 : 225);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
   doc.text(`Stato: ${safePdfText(req.stato)}`, margin + contentWidth - 6, y + 22, { align: 'right' });
 
-  y += 35;
+  y += 37;
+
+  // Mandatory Formula VGF Notice Banner
+  const isFreeValue = req.tipoVgf === 'FREE_VALUE';
+  const isSafeAndFree = req.tipoVgf === 'SAFE_AND_FREE';
+  if (isFreeValue || !isSafeAndFree) {
+    if (isFreeValue) {
+      doc.setFillColor(254, 242, 242);
+      doc.setDrawColor(176, 0, 20);
+      doc.setTextColor(155, 0, 18);
+    } else {
+      doc.setFillColor(255, 251, 235);
+      doc.setDrawColor(217, 119, 6);
+      doc.setTextColor(146, 64, 14);
+    }
+    doc.setLineWidth(0.75);
+    doc.roundedRect(margin, y, contentWidth, 11, 2, 2, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.2);
+    const noticeText = isFreeValue
+      ? 'NOTA OBBLIGATORIA: PATTO DI RIACQUISTO OBBLIGATORIO'
+      : 'NOTA OPERATIVA: POSSIBILE RESTITUZIONE A STELLANTIS PENALE 5%';
+    doc.text(noticeText, pageWidth / 2, y + 6.9, { align: 'center' });
+    y += 15;
+  }
 
   // Section 1: Client & Vehicle Grid
   doc.setFillColor(11, 31, 66);
@@ -764,10 +789,10 @@ export async function downloadVgfCertificatePdf(
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.2);
-  doc.text('DATI CLIENTE, VEICOLO E PIANO FINANZIARIO', margin + 4, y + 5.1);
+  doc.text('DATI CLIENTE, VEICOLO E PIANO VGF', margin + 4, y + 5.1);
   y += 7.5;
 
-  const fields: Array<{ label: string; value: string }> = [
+  const fields: Array<{ label: string; value: string; highlight?: boolean }> = [
     { label: 'CLIENTE', value: req.clienteNome },
     { label: 'CONSULENTE / SEDE', value: `${req.venditoreNome} (${req.sede})` },
     { label: 'VEICOLO', value: `${req.marca} ${req.modello}` },
@@ -775,13 +800,15 @@ export async function downloadVgfCertificatePdf(
     { label: 'TIPOLOGIA VENDITA', value: req.tipoVendita },
     { label: 'TARGA / TELAIO', value: req.targaOTelaio || 'Non indicato' },
     { label: 'ALIMENTAZIONE / CAMBIO', value: `${req.alimentazione} | ${req.cambio}` },
-    { label: 'KM ATTUALI', value: `${(req.kmAttuali || 0).toLocaleString('it-IT')} km` },
-    { label: 'PREZZO LISTINO', value: req.prezzoListino ? formatPdfCurrency(req.prezzoListino) : '-' },
+    { label: 'KM ATTUALI', value: `${formatItalianNumber(req.kmAttuali || 0, 0)} km` },
     { label: 'PREZZO VENDITA', value: formatPdfCurrency(req.prezzoVendita) },
-    { label: 'ANTICIPO / RATA MENSILE', value: `${req.anticipo ? formatPdfCurrency(req.anticipo) : '-'} / ${req.rataMensile ? formatPdfCurrency(req.rataMensile) : '-'}` },
-    { label: 'RIF. PRATICA / CAMPAGNA', value: `${req.riferimentoPratica || '-'} | ${req.codiceCampagna || '-'}` },
-    { label: 'VGF PROPOSTO (% LISTINO)', value: `${formatPdfCurrency(req.vgfProposto)} (${req.vgfPercentualeListino ?? 0}%)` },
-    { label: 'VALORE RIF. EUROTAX', value: req.valoreRiferimentoEurotax ? formatPdfCurrency(req.valoreRiferimentoEurotax) : '-' },
+    {
+      label: 'VGF PROPOSTO (% VENDITA)',
+      value: `${formatPdfCurrency(req.vgfProposto)} (${formatItalianNumber(req.vgfPercentualeListino ?? 0, 1)}%)`,
+      highlight: true,
+    },
+    { label: 'KILOMETRI TOTALI', value: `${formatItalianNumber(kmTotali, 0)} km` },
+    { label: 'RIF. PRATICA', value: req.riferimentoPratica || '-' },
   ];
 
   const colW = contentWidth / 2;
@@ -793,6 +820,10 @@ export async function downloadVgfCertificatePdf(
     if (Math.floor(i / 2) % 2 === 1) {
       doc.setFillColor(248, 250, 252);
       doc.rect(margin, y, contentWidth, rowH, 'F');
+    }
+    if (right?.highlight) {
+      doc.setFillColor(254, 242, 242);
+      doc.rect(margin + colW, y, colW, rowH, 'F');
     }
     doc.setDrawColor(203, 213, 225);
     doc.setLineWidth(0.28);
@@ -809,13 +840,13 @@ export async function downloadVgfCertificatePdf(
     doc.text(safePdfText(left.value).slice(0, 48), margin + 3.5, y + 8.9);
 
     if (right) {
-      doc.setTextColor(100, 116, 139);
+      doc.setTextColor(right.highlight ? 176 : 100, right.highlight ? 0 : 116, right.highlight ? 20 : 139);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(6.8);
       doc.text(safePdfText(right.label), margin + colW + 3.5, y + 4.1);
-      doc.setTextColor(11, 31, 66);
+      doc.setTextColor(right.highlight ? 155 : 11, right.highlight ? 0 : 31, right.highlight ? 18 : 66);
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.8);
+      doc.setFontSize(right.highlight ? 9.8 : 8.8);
       doc.text(safePdfText(right.value).slice(0, 48), margin + colW + 3.5, y + 8.9);
     }
 
@@ -913,7 +944,43 @@ export async function downloadVgfCertificatePdf(
   });
 
   drawFooter(doc, todayStr);
+}
+
+export async function downloadVgfCertificatePdf(
+  req: VgfRequestDoc,
+  tipoVgfLabel: string
+): Promise<void> {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  renderVgfCertificateOnDoc(doc, req, tipoVgfLabel);
 
   const slug = sanitizeFilenamePart(`${req.protocollo}_${req.clienteNome}`) || req.protocollo;
   doc.save(`Certificato_VGF_${slug}.pdf`);
 }
+
+export async function downloadCombinedVgfAndBuybackPdf(
+  req: VgfRequestDoc,
+  tipoVgfLabel: string,
+  buybackData: BuybackPactData
+): Promise<void> {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  renderVgfCertificateOnDoc(doc, req, tipoVgfLabel);
+
+  const { startPage, endPage } = appendBuybackPactPagesToDoc(doc, buybackData, true);
+  stampBuybackFooters(doc, buybackData, startPage, endPage);
+
+  // Also stamp page counter on Page 1 (Certificato VGF)
+  const totalPages = doc.getNumberOfPages();
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  doc.setPage(1);
+  doc.setTextColor(71, 85, 105);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.4);
+  doc.text(`Pagina 1 di ${totalPages}`, pageWidth - 14, pageHeight - 8.2, { align: 'right' });
+
+  const slug =
+    sanitizeFilenamePart(`${req.protocollo}_${buybackData.clienteNome}_${buybackData.marca}_${buybackData.modello}`) ||
+    req.protocollo;
+  doc.save(`Certificato_VGF_e_Patto_Riacquisto_${slug}.pdf`);
+}
+

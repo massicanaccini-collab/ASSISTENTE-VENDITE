@@ -105,11 +105,9 @@ export function isBootstrappedAdminEmail(email?: string | null): boolean {
 }
 
 export async function checkIsAdmin(user: User): Promise<boolean> {
-  if (!user.emailVerified) return false;
   if (isBootstrappedAdminEmail(user.email)) {
-    return true;
+    return Boolean(user.emailVerified);
   }
-  const path = `admins/${user.uid}`;
   try {
     const snap = await getDoc(doc(db, 'admins', user.uid));
     return snap.exists();
@@ -125,13 +123,13 @@ export async function checkIsAdmin(user: User): Promise<boolean> {
  * - Unknown self-registrations are created as active: false, allowedApps: [] until Admin approves them.
  */
 export async function syncSuiteUserProfile(user: User): Promise<UserProfileDoc | null> {
-  if (!user.emailVerified || !user.email) {
+  if (!user.email) {
     return null;
   }
 
   const normalizedEmail = user.email.trim().toLowerCase();
   const tokenEmail = user.email.trim();
-  const isOwnerAdmin = isBootstrappedAdminEmail(tokenEmail);
+  const isOwnerAdmin = isBootstrappedAdminEmail(tokenEmail) && Boolean(user.emailVerified);
   const userRef = doc(db, 'users', user.uid);
   const staffRef = doc(db, 'staff_directory', user.uid);
   const fallbackName = (user.displayName || tokenEmail.split('@')[0] || 'Collaboratore')

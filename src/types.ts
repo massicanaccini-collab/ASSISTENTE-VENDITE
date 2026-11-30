@@ -12,7 +12,7 @@ export type SuiteRole =
 
 export type SuiteAppId = 'assistente_nuovo' | 'assistente_usato' | 'certificazione_vgf';
 
-export type SuiteModuleView = 'hub' | 'assistente' | 'vgf' | 'users';
+export type SuiteModuleView = 'hub' | 'assistente' | 'vgf' | 'documents' | 'users';
 
 export interface RowCounts {
   L: number;
@@ -214,6 +214,7 @@ export interface VgfRequestDoc {
   prezzoVendita: number;
   durataMesi: VgfDurationMonths;
   kmAnnui: number;
+  kmTotali?: number;
   anticipo?: number;
   rataMensile?: number;
   codiceCampagna?: string;
@@ -268,3 +269,78 @@ export interface ApproverWhatsAppContactDoc {
   updatedByUid: string;
   updatedAt?: unknown;
 }
+
+// ============================================================================
+// Patto di Riacquisto (Free-Value) Types
+// ============================================================================
+
+export type BuybackCustomerKind = 'PRIVATO' | 'AZIENDA';
+
+export interface BuybackClausesSettingsDoc {
+  costoEccedenzaKm: number; // €/km IVA inclusa (default 0.20)
+  tolleranzaKm: number; // km di franchigia tollerata (default 0)
+  sogliaDecadenzaKmPercent: number; // % eccedenza massima (default 10)
+  giorniPreavviso: number; // giorni preavviso scritto (default 60)
+  speseVolturaACarico: 'CLIENTE' | 'CONCESSIONARIA';
+  franchigiaDanni: number; // € franchigia massima normale usura / danni (default 250)
+  penaleMancataManutenzione: number; // € penale forfettaria per tagliando mancante (default 500)
+  battistradaMinMm: number; // mm minimi pneumatici (default 3)
+  manutenzioneReteUfficiale: boolean; // default true
+  foroCompetente: string; // default 'Prato'
+  clausoleAggiuntive: string;
+  updatedBy?: string;
+  updatedAt?: unknown;
+}
+
+export interface BuybackPactData {
+  // Documento & Concessionaria
+  numeroPatto: string;
+  dataStipula: string; // YYYY-MM-DD
+  concessionariaRagioneSociale: string;
+  concessionariaSede: string;
+  concessionariaIndirizzo: string;
+  concessionariaPiva: string;
+  consulenteNome: string;
+  protocolloVgf: string;
+
+  // Cliente
+  clienteTipo: BuybackCustomerKind;
+  clienteNome: string;
+  clienteCodiceFiscale: string;
+  clienteLuogoDataNascita: string;
+  clienteIndirizzo: string;
+  clienteDocumento: string;
+  clienteTelefono: string;
+  clienteEmail: string;
+
+  // Veicolo & Piano Free-Value
+  tipoVendita: VgfSaleType;
+  marca: string;
+  modello: string;
+  allestimento: string;
+  alimentazione: string;
+  cambio: string;
+  targa: string;
+  telaio: string;
+  kmConsegna: number;
+  durataMesi: VgfDurationMonths;
+  prezzoVendita: number;
+  valoreRiacquistoGarantito: number;
+  kmAnnui: number;
+  kmTotali: number;
+
+  // Clausole Economiche & Legali (Admin-only editable)
+  costoEccedenzaKm: number;
+  tolleranzaKm: number;
+  sogliaDecadenzaKmPercent: number;
+  speseVolturaACarico: 'CLIENTE' | 'CONCESSIONARIA';
+  franchigiaDanni: number;
+  battistradaMinMm: number;
+  giorniPreavviso: number;
+  manutenzioneReteUfficiale: boolean;
+  penaleMancataManutenzione: number;
+  foroCompetente: string;
+  clausoleAggiuntive: string;
+}
+
+

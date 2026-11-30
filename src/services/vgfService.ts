@@ -13,10 +13,12 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { formatEuro } from '../utils/currency';
 import { isBootstrappedAdminEmail } from './firestoreService';
 import type {
   ApprovalSignatureDoc,
   ApproverWhatsAppContactDoc,
+  BuybackClausesSettingsDoc,
   SignatureMode,
   StaffDirectoryEntryDoc,
   SuiteRole,
@@ -300,15 +302,11 @@ export interface VgfRequestFormInput {
   cambio: VgfGearboxType;
   targaOTelaio: string;
   kmAttuali: number;
-  prezzoListino: number;
   prezzoVendita: number;
   durataMesi: VgfDurationMonths;
   kmAnnui: number;
-  anticipo: number;
-  rataMensile: number;
-  codiceCampagna: string;
+  kmTotali: number;
   vgfProposto: number;
-  valoreRiferimentoEurotax: number;
   noteVenditore: string;
 }
 
@@ -324,13 +322,25 @@ export async function createVgfRequest(
   const clienteNomeProp = input.clienteNomeProp.trim().slice(0, 80);
   const clienteCognome = input.clienteCognome.trim().slice(0, 80);
   const clienteNome = `${clienteNomeProp} ${clienteCognome}`.trim().slice(0, 120);
-  const prezzoListino = Math.max(0, Math.min(1000000, Number(input.prezzoListino) || 0));
-  const prezzoVendita = Math.max(1, Math.min(1000000, Number(input.prezzoVendita) || 1));
-  const vgfProposto = Math.max(1, Math.min(1000000, Number(input.vgfProposto) || 1));
-  const baseForPct = prezzoListino > 0 ? prezzoListino : prezzoVendita;
+  const prezzoVendita = Math.max(
+    0.01,
+    Math.min(1000000, Math.round((Number(input.prezzoVendita) || 1) * 100) / 100)
+  );
+  const vgfProposto = Math.max(
+    0.01,
+    Math.min(1000000, Math.round((Number(input.vgfProposto) || 1) * 100) / 100)
+  );
+  const kmAnnui = Math.max(5000, Math.min(100000, Math.round(Number(input.kmAnnui) || 10000)));
+  const kmTotali = Math.max(
+    0,
+    Math.min(
+      1000000,
+      Math.round(Number(input.kmTotali) || Math.round(kmAnnui * (input.durataMesi / 12)))
+    )
+  );
   const vgfPercentualeListino = Math.min(
     100,
-    Math.max(0, Math.round((vgfProposto / baseForPct) * 1000) / 10)
+    Math.max(0, Math.round((vgfProposto / prezzoVendita) * 1000) / 10)
   );
 
   const payload: VgfRequestDoc = {
@@ -352,20 +362,13 @@ export async function createVgfRequest(
     alimentazione: input.alimentazione,
     cambio: input.cambio,
     targaOTelaio: input.targaOTelaio.trim().toUpperCase().slice(0, 40),
-    kmAttuali: Math.max(0, Math.min(500000, Number(input.kmAttuali) || 0)),
-    prezzoListino,
+    kmAttuali: Math.max(0, Math.min(500000, Math.round(Number(input.kmAttuali) || 0))),
     prezzoVendita,
     durataMesi: input.durataMesi,
-    kmAnnui: Math.max(5000, Math.min(100000, Number(input.kmAnnui) || 10000)),
-    anticipo: Math.max(0, Math.min(1000000, Number(input.anticipo) || 0)),
-    rataMensile: Math.max(0, Math.min(50000, Number(input.rataMensile) || 0)),
-    codiceCampagna: input.codiceCampagna.trim().slice(0, 60),
+    kmAnnui,
+    kmTotali,
     vgfProposto,
     vgfPercentualeListino,
-    valoreRiferimentoEurotax: Math.max(
-      0,
-      Math.min(1000000, Number(input.valoreRiferimentoEurotax) || 0)
-    ),
     noteVenditore: input.noteVenditore.trim().slice(0, 1000),
     stato: 'IN_ATTESA',
     isUfficiale: false,
@@ -408,13 +411,25 @@ export async function updateVgfRequestDetails(
   const clienteNomeProp = input.clienteNomeProp.trim().slice(0, 80);
   const clienteCognome = input.clienteCognome.trim().slice(0, 80);
   const clienteNome = `${clienteNomeProp} ${clienteCognome}`.trim().slice(0, 120);
-  const prezzoListino = Math.max(0, Math.min(1000000, Number(input.prezzoListino) || 0));
-  const prezzoVendita = Math.max(1, Math.min(1000000, Number(input.prezzoVendita) || 1));
-  const vgfProposto = Math.max(1, Math.min(1000000, Number(input.vgfProposto) || 1));
-  const baseForPct = prezzoListino > 0 ? prezzoListino : prezzoVendita;
+  const prezzoVendita = Math.max(
+    0.01,
+    Math.min(1000000, Math.round((Number(input.prezzoVendita) || 1) * 100) / 100)
+  );
+  const vgfProposto = Math.max(
+    0.01,
+    Math.min(1000000, Math.round((Number(input.vgfProposto) || 1) * 100) / 100)
+  );
+  const kmAnnui = Math.max(5000, Math.min(100000, Math.round(Number(input.kmAnnui) || 10000)));
+  const kmTotali = Math.max(
+    0,
+    Math.min(
+      1000000,
+      Math.round(Number(input.kmTotali) || Math.round(kmAnnui * (input.durataMesi / 12)))
+    )
+  );
   const vgfPercentualeListino = Math.min(
     100,
-    Math.max(0, Math.round((vgfProposto / baseForPct) * 1000) / 10)
+    Math.max(0, Math.round((vgfProposto / prezzoVendita) * 1000) / 10)
   );
 
   try {
@@ -432,20 +447,13 @@ export async function updateVgfRequestDetails(
       alimentazione: input.alimentazione,
       cambio: input.cambio,
       targaOTelaio: input.targaOTelaio.trim().toUpperCase().slice(0, 40),
-      kmAttuali: Math.max(0, Math.min(500000, Number(input.kmAttuali) || 0)),
-      prezzoListino,
+      kmAttuali: Math.max(0, Math.min(500000, Math.round(Number(input.kmAttuali) || 0))),
       prezzoVendita,
       durataMesi: input.durataMesi,
-      kmAnnui: Math.max(5000, Math.min(100000, Number(input.kmAnnui) || 10000)),
-      anticipo: Math.max(0, Math.min(1000000, Number(input.anticipo) || 0)),
-      rataMensile: Math.max(0, Math.min(50000, Number(input.rataMensile) || 0)),
-      codiceCampagna: input.codiceCampagna.trim().slice(0, 60),
+      kmAnnui,
+      kmTotali,
       vgfProposto,
       vgfPercentualeListino,
-      valoreRiferimentoEurotax: Math.max(
-        0,
-        Math.min(1000000, Number(input.valoreRiferimentoEurotax) || 0)
-      ),
       noteVenditore: input.noteVenditore.trim().slice(0, 1000),
       stato: 'IN_ATTESA',
       isUfficiale: false,
@@ -461,7 +469,7 @@ export async function updateVgfRequestDetails(
       actor,
       azione: 'RICHIESTA_AGGIORNATA',
       vgfValore: vgfProposto,
-      dettagli: `Dati pratica aggiornati (VGF proposto € ${vgfProposto.toLocaleString('it-IT')}). Firme reimpostate in attesa.`,
+      dettagli: `Dati pratica aggiornati (VGF proposto ${formatEuro(vgfProposto)}). Firme reimpostate in attesa.`,
       visibleToUids: buildVisibleAuditUids({ venditoreUid: existing.venditoreUid, reviewerUids }, actor.uid),
     });
   } catch (error) {
@@ -482,7 +490,10 @@ export async function submitVgfApproval(params: {
   const { request, side, decision, actor } = params;
   const nowTs = Timestamp.now();
   const safeNote = params.note.trim().slice(0, 600);
-  const safeAmount = Math.max(1, Math.min(1000000, Math.round(Number(params.vgfAmount) || 0)));
+  const safeAmount = Math.max(
+    0.01,
+    Math.min(1000000, Math.round((Number(params.vgfAmount) || 0) * 100) / 100)
+  );
 
   let newSig: ApprovalSignatureDoc;
   if (decision === 'RESPINTO') {
@@ -591,10 +602,10 @@ export async function submitVgfApproval(params: {
       decision === 'RESPINTO'
         ? `${sideLabel} ha respinto la pratica. ${safeNote}`
         : isUfficiale
-          ? `Doppia firma completata (${sideLabel}, cod. ${newSig.codiceFirma}). Certificato Ufficiale emesso per € ${vgfFinaleCertificato.toLocaleString('it-IT')}.`
+          ? `Doppia firma completata (${sideLabel}, cod. ${newSig.codiceFirma}). Certificato Ufficiale emesso per ${formatEuro(vgfFinaleCertificato)}.`
           : decision === 'RETTIFICATO'
-            ? `${sideLabel} ha rettificato il VGF a € ${safeAmount.toLocaleString('it-IT')} (cod. ${newSig.codiceFirma}). ${safeNote}`
-            : `${sideLabel} ha validato € ${safeAmount.toLocaleString('it-IT')} (cod. ${newSig.codiceFirma}). ${safeNote}`;
+            ? `${sideLabel} ha rettificato il VGF a ${formatEuro(safeAmount)} (cod. ${newSig.codiceFirma}). ${safeNote}`
+            : `${sideLabel} ha validato ${formatEuro(safeAmount)} (cod. ${newSig.codiceFirma}). ${safeNote}`;
 
     await appendAuditLog({
       requestId: request.id,
@@ -689,3 +700,69 @@ export async function saveWhatsAppContact(params: {
     handleFirestoreError(error, OperationType.WRITE, `whatsapp_confermatori/${params.side}`);
   }
 }
+
+export const DEFAULT_BUYBACK_CLAUSES: BuybackClausesSettingsDoc = {
+  costoEccedenzaKm: 0.2,
+  tolleranzaKm: 0,
+  sogliaDecadenzaKmPercent: 10,
+  giorniPreavviso: 60,
+  speseVolturaACarico: 'CLIENTE',
+  franchigiaDanni: 250,
+  penaleMancataManutenzione: 500,
+  battistradaMinMm: 3,
+  manutenzioneReteUfficiale: true,
+  foroCompetente: 'Prato',
+  clausoleAggiuntive: '',
+};
+
+export function subscribeBuybackClausesSettings(
+  onData: (clauses: BuybackClausesSettingsDoc) => void
+): Unsubscribe {
+  const ref = doc(db, 'buyback_settings', 'default');
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onData(DEFAULT_BUYBACK_CLAUSES);
+        return;
+      }
+      const raw = snap.data() as Partial<BuybackClausesSettingsDoc>;
+      onData({
+        ...DEFAULT_BUYBACK_CLAUSES,
+        ...raw,
+      });
+    },
+    () => {
+      onData(DEFAULT_BUYBACK_CLAUSES);
+    }
+  );
+}
+
+export async function saveBuybackClausesSettings(
+  clauses: Omit<BuybackClausesSettingsDoc, 'updatedBy' | 'updatedAt'>,
+  actorUid: string
+): Promise<void> {
+  const ref = doc(db, 'buyback_settings', 'default');
+  const payload = {
+    costoEccedenzaKm: Math.max(0, Math.min(50, Math.round((Number(clauses.costoEccedenzaKm) || 0) * 100) / 100)),
+    tolleranzaKm: Math.max(0, Math.min(20000, Math.round(Number(clauses.tolleranzaKm) || 0))),
+    sogliaDecadenzaKmPercent: Math.max(1, Math.min(100, Math.round(Number(clauses.sogliaDecadenzaKmPercent) || 10))),
+    giorniPreavviso: Math.max(1, Math.min(180, Math.round(Number(clauses.giorniPreavviso) || 60))),
+    speseVolturaACarico: clauses.speseVolturaACarico === 'CONCESSIONARIA' ? 'CONCESSIONARIA' : 'CLIENTE',
+    franchigiaDanni: Math.max(0, Math.min(10000, Math.round((Number(clauses.franchigiaDanni) || 0) * 100) / 100)),
+    penaleMancataManutenzione: Math.max(0, Math.min(10000, Math.round((Number(clauses.penaleMancataManutenzione) || 0) * 100) / 100)),
+    battistradaMinMm: Math.max(1.6, Math.min(10, Math.round((Number(clauses.battistradaMinMm) || 3) * 10) / 10)),
+    manutenzioneReteUfficiale: Boolean(clauses.manutenzioneReteUfficiale),
+    foroCompetente: (clauses.foroCompetente || 'Prato').trim().slice(0, 80) || 'Prato',
+    clausoleAggiuntive: (clauses.clausoleAggiuntive || '').trim().slice(0, 800),
+    updatedBy: actorUid,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(ref, payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'buyback_settings/default');
+  }
+}
+

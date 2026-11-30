@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   Download,
   Edit3,
+  FileSignature,
   History,
   Lock,
   MessageCircle,
@@ -13,7 +15,12 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { SUITE_ROLE_META, VGF_STATUS_META, VGF_TYPE_META } from '../../constants/packages';
+import {
+  SUITE_ROLE_META,
+  VGF_STATUS_META,
+  VGF_TYPE_META,
+  getVgfFormulaAlert,
+} from '../../constants/packages';
 import {
   formatTimestamp,
   submitVgfApproval,
@@ -28,7 +35,9 @@ import type {
   VgfAuditLogDoc,
   VgfRequestDoc,
 } from '../../types';
+import { computeVgfKmTotali, formatEuro, formatItalianNumber } from '../../utils/currency';
 import { downloadVgfCertificatePdf } from '../../utils/pdfGenerator';
+import { CurrencyInput } from './CurrencyInput';
 import { SignaturePad } from './SignaturePad';
 
 interface VgfDetailModalProps {
@@ -40,6 +49,7 @@ interface VgfDetailModalProps {
   };
   onClose: () => void;
   onEditRequest: (req: VgfRequestDoc) => void;
+  onOpenBuybackPact?: (req: VgfRequestDoc) => void;
 }
 
 function buildWhatsAppUrl(phone: string, text: string): string {
@@ -54,13 +64,14 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
   whatsAppContacts,
   onClose,
   onEditRequest,
+  onOpenBuybackPact,
 }) => {
   const [auditLogs, setAuditLogs] = useState<VgfAuditLogDoc[]>([]);
 
   // Approval panel state
   const [signingSide, setSigningSide] = useState<'nuovo' | 'usato' | null>(null);
   const [decision, setDecision] = useState<'APPROVATO' | 'RETTIFICATO' | 'RESPINTO'>('APPROVATO');
-  const [vgfAmount, setVgfAmount] = useState<string>(String(request.vgfProposto));
+  const [vgfAmount, setVgfAmount] = useState<number>(request.vgfProposto);
   const [sigMode, setSigMode] = useState<SignatureMode>('FIRMA_DIGITALE');
   const [firmaSvgPath, setFirmaSvgPath] = useState('');
   const [sigNote, setSigNote] = useState('');
@@ -86,6 +97,7 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
 
   const isFrozen = Boolean(request.congelato);
   const isFinalized = request.stato === 'CERTIFICATO' || request.stato === 'RESPINTO';
+  const isCertifiedReady = Boolean(request.isUfficiale && !isFrozen);
 
   const canSignNuovo =
     !isFrozen &&
@@ -117,7 +129,7 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
         : request.vgfProposto;
     setSigningSide(side);
     setDecision('APPROVATO');
-    setVgfAmount(String(suggested));
+    setVgfAmount(suggested);
     setSigMode('FIRMA_DIGITALE');
     setFirmaSvgPath('');
     setSigNote('');
@@ -132,7 +144,7 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
     setInfoMsg(null);
 
     if (decision !== 'RESPINTO') {
-      if (Number(vgfAmount) <= 0) {
+      if (vgfAmount <= 0) {
         setErrorMsg('Inserisci un importo VGF valido maggiore di zero.');
         return;
       }
@@ -148,7 +160,7 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
         request,
         side: signingSide,
         decision,
-        vgfAmount: Number(vgfAmount) || 0,
+        vgfAmount,
         signatureMode: sigMode,
         firmaSvgPath,
         note: sigNote,
@@ -187,6 +199,7 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
   };
 
   const handleDownloadPdf = async () => {
+    if (!isCertifiedReady) return;
     const tipoLabel = VGF_TYPE_META[request.tipoVgf]?.label || request.tipoVgf;
     await downloadVgfCertificatePdf(request, tipoLabel);
   };
@@ -200,7 +213,7 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
     const isApproved =
       sig.validazioneFlag && (sig.stato === 'APPROVATO' || sig.stato === 'RETTIFICATO');
     const waContact = whatsAppContacts[side];
-    const waMessage = `Gruppo Palmucci - Richiesta firma VGF (${request.protocollo}): Cliente ${request.clienteNome}, ${request.marca} ${request.modello}, VGF proposto € ${request.vgfProposto.toLocaleString('it-IT')}.`;
+    const waMessage = `Gruppo Palmucci - Richiesta firma VGF (${request.protocollo}): Cliente ${request.clienteNome}, ${request.marca} ${request.modello}, VGF proposto ${formatEuro(request.vgfProposto)}.`;
 
     return (
       <div
@@ -238,7 +251,7 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
           <div>
             <span className="text-slate-500 block text-[11px]">VGF Validato</span>
             <span className="font-mono font-bold text-[#0B1F42] tabular-nums">
-              {sig.vgfCertificato > 0 ? `€ ${sig.vgfCertificato.toLocaleString('it-IT')}` : '-'}
+              {sig.vgfCertificato > 0 ? formatEuro(sig.vgfCertificato) : '-'}
             </span>
           </div>
           <div>
@@ -303,6 +316,7 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
   };
 
   const statusMeta = VGF_STATUS_META[request.stato];
+  const kmTotali = computeVgfKmTotali(request.kmAnnui, request.durataMesi, request.kmTotali);
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
@@ -324,14 +338,36 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
             </h2>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenBuybackPact && (
+              <button
+                type="button"
+                disabled={!isCertifiedReady}
+                onClick={() => onOpenBuybackPact(request)}
+                title={
+                  isCertifiedReady
+                    ? 'Compila e stampa il Patto di Riacquisto con i dati della certificazione VGF'
+                    : 'Abilitato non appena la Certificazione VGF è stata emessa'
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-400 hover:bg-amber-300 disabled:opacity-40 disabled:cursor-not-allowed text-[#0B1F42] text-xs font-bold rounded-lg cursor-pointer whitespace-nowrap"
+              >
+                <FileSignature className="w-3.5 h-3.5" />
+                Compila Patto di Riacquisto
+              </button>
+            )}
             <button
               type="button"
+              disabled={!isCertifiedReady}
               onClick={handleDownloadPdf}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#B00014] hover:bg-[#930011] text-white text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
+              title={
+                isCertifiedReady
+                  ? 'Stampa Certificato Ufficiale VGF in PDF'
+                  : 'Stampa abilitata solo al ricevimento della doppia firma VGF'
+              }
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#B00014] hover:bg-[#930011] disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
-              {request.isUfficiale ? 'Scarica Certificato PDF' : 'Scarica Bozza PDF'}
+              {isCertifiedReady ? 'Stampa Certificato VGF PDF' : 'Certificato in attesa firme'}
             </button>
             {canEdit && (
               <button
@@ -398,51 +434,155 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
             </div>
           )}
 
-          {/* Value & Status Summary Row */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="p-4 rounded-xl bg-[#F8FAFC] border border-slate-200">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                {request.isUfficiale ? 'VGF Ufficiale Certificato' : 'VGF Proposto'}
-              </span>
-              <div className="font-display text-2xl font-extrabold text-[#0B1F42] tabular-nums mt-1">
-                € {(request.isUfficiale ? request.vgfFinaleCertificato : request.vgfProposto).toLocaleString('it-IT')}
+          {/* Mandatory Formula Notice */}
+          {(() => {
+            const formulaAlert = getVgfFormulaAlert(request.tipoVgf);
+            if (!formulaAlert) return null;
+            return (
+              <div
+                className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 text-xs font-bold tracking-wide ${
+                  formulaAlert.severity === 'critical'
+                    ? 'bg-red-50 border-[#B00014]/40 text-[#9B0012]'
+                    : 'bg-amber-50 border-amber-300 text-amber-950'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <AlertTriangle
+                    className={`w-4 h-4 shrink-0 ${
+                      formulaAlert.severity === 'critical' ? 'text-[#B00014]' : 'text-amber-700'
+                    }`}
+                  />
+                  <span>
+                    NOTA FORMULA ({VGF_TYPE_META[request.tipoVgf]?.label}): {formulaAlert.text}
+                  </span>
+                </div>
+                {request.tipoVgf === 'FREE_VALUE' && onOpenBuybackPact && (
+                  <button
+                    type="button"
+                    disabled={!isCertifiedReady}
+                    onClick={() => onOpenBuybackPact(request)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B1F42] hover:bg-[#132E5E] disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap tracking-normal"
+                  >
+                    <FileSignature className="w-3.5 h-3.5" />
+                    {isCertifiedReady
+                      ? 'Compila e Stampa Patto di Riacquisto'
+                      : 'Abilitato a Certificazione Emessa'}
+                  </button>
+                )}
               </div>
-              <div className="text-xs text-slate-500 mt-1 tabular-nums">
-                {request.durataMesi} mesi · {request.kmAnnui.toLocaleString('it-IT')} km/anno
-                {request.vgfPercentualeListino ? ` · ${request.vgfPercentualeListino}% listino` : ''}
+            );
+          })()}
+
+          {/* Official Certified Documents Ready Bar */}
+          {isCertifiedReady && (
+            <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 text-xs text-emerald-950">
+                <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold text-sm text-emerald-950">
+                    Certificazione VGF Ufficiale Emessa ({request.tipoVendita}) — Documenti Abilitati
+                  </p>
+                  <p className="text-emerald-900 mt-0.5">
+                    Puoi stampare il <strong>Certificato VGF</strong> e compilare il{' '}
+                    <strong>Patto di Riacquisto</strong> con tutti i dati veicolo e valore già
+                    precompilati dalla certificazione.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0B1F42] hover:bg-[#132E5E] text-white text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  1. Stampa Certificato VGF
+                </button>
+                {onOpenBuybackPact && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenBuybackPact(request)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#B00014] hover:bg-[#930011] text-white text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
+                  >
+                    <FileSignature className="w-3.5 h-3.5" />
+                    2. Compila Patto di Riacquisto
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Value & Status Summary Row */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+            {/* High-Contrast Prominent VGF Hero Card */}
+            <div
+              className={`md:col-span-5 p-5 rounded-xl shadow-md border-l-4 flex flex-col justify-between ${
+                request.isUfficiale && !isFrozen
+                  ? 'bg-emerald-950 text-white border-emerald-400'
+                  : 'bg-[#0B1F42] text-white border-[#B00014]'
+              }`}
+            >
+              <div>
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
+                  {request.isUfficiale
+                    ? 'Valore VGF Ufficiale Certificato'
+                    : 'Valore VGF Proposto da Certificare'}
+                </span>
+                <div className="font-display text-3xl font-extrabold text-white tabular-nums tracking-tight mt-1">
+                  {formatEuro(
+                    request.isUfficiale ? request.vgfFinaleCertificato : request.vgfProposto
+                  )}
+                </div>
+                {request.isUfficiale && request.vgfFinaleCertificato !== request.vgfProposto && (
+                  <div className="text-xs text-slate-300 mt-0.5 tabular-nums">
+                    VGF Proposto iniziale:{' '}
+                    <strong className="text-white">{formatEuro(request.vgfProposto)}</strong>
+                  </div>
+                )}
+              </div>
+              <div className="text-xs text-slate-200 mt-3 pt-2.5 border-t border-white/15 tabular-nums">
+                {request.durataMesi} mesi ·{' '}
+                <strong className="text-white">{formatItalianNumber(kmTotali, 0)} km totali</strong>{' '}
+                ({formatItalianNumber(request.kmAnnui, 0)} km/anno)
+                {request.vgfPercentualeListino
+                  ? ` · ${formatItalianNumber(request.vgfPercentualeListino, 1)}% vendita`
+                  : ''}
               </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-[#F8FAFC] border border-slate-200">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Stato Certificazione
-              </span>
-              <div className={`font-display text-lg font-extrabold mt-1 flex items-center gap-2 ${statusMeta.textClass}`}>
-                <span className={`w-2.5 h-2.5 rounded-full ${statusMeta.dotClass}`} />
-                {statusMeta.label}
+            <div className="md:col-span-3 p-4 rounded-xl bg-[#F8FAFC] border border-slate-200 flex flex-col justify-between">
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Stato Certificazione
+                </span>
+                <div
+                  className={`font-display text-lg font-extrabold mt-1 flex items-center gap-2 ${statusMeta.textClass}`}
+                >
+                  <span className={`w-2.5 h-2.5 rounded-full ${statusMeta.dotClass}`} />
+                  {statusMeta.label}
+                </div>
               </div>
-              <div className="text-xs text-slate-500 mt-1 tabular-nums">
+              <div className="text-xs text-slate-500 mt-2 tabular-nums">
                 {request.dataCertificazioneFinale
                   ? `Emesso il ${formatTimestamp(request.dataCertificazioneFinale)}`
                   : `Aggiornato il ${formatTimestamp(request.updatedAt)}`}
               </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-[#F8FAFC] border border-slate-200 flex flex-col justify-between">
+            <div className="md:col-span-4 p-4 rounded-xl bg-[#F8FAFC] border border-slate-200 flex flex-col justify-between">
               <div>
                 <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  Prezzi Veicolo
+                  Prezzo Vendita
                 </span>
-                <div className="text-sm font-bold text-[#0B1F42] mt-1 tabular-nums">
-                  Vendita: € {request.prezzoVendita.toLocaleString('it-IT')}
+                <div className="font-display text-2xl font-extrabold text-[#0B1F42] mt-1 tabular-nums">
+                  {formatEuro(request.prezzoVendita)}
                 </div>
-                <div className="text-xs text-slate-500 tabular-nums">
-                  Listino:{' '}
-                  {request.prezzoListino ? `€ ${request.prezzoListino.toLocaleString('it-IT')}` : '-'}{' '}
-                  · Eurotax:{' '}
-                  {request.valoreRiferimentoEurotax
-                    ? `€ ${request.valoreRiferimentoEurotax.toLocaleString('it-IT')}`
-                    : '-'}
+                <div className="text-xs text-slate-600 mt-1.5 tabular-nums">
+                  Kilometri totali:{' '}
+                  <strong className="text-[#0B1F42]">
+                    {formatItalianNumber(kmTotali, 0)} km
+                  </strong>
+                  {request.riferimentoPratica ? ` · Rif. ${request.riferimentoPratica}` : ''}
                 </div>
               </div>
               {canFreeze && !isFrozen && (
@@ -528,6 +668,15 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
                 </button>
               </div>
 
+              <div className="px-3.5 py-2.5 rounded-lg bg-[#0B1F42] text-white flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-slate-200">
+                  Valore VGF Proposto dal Consulente:
+                </span>
+                <span className="font-display text-base font-extrabold text-amber-300 tabular-nums">
+                  {formatEuro(request.vgfProposto)}
+                </span>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-[#0B1F42] mb-1">Esito</label>
@@ -550,14 +699,12 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
                       <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
                         Importo VGF Certificato (€)
                       </label>
-                      <input
-                        type="number"
+                      <CurrencyInput
                         required
-                        min={1}
-                        max={1000000}
+                        variant="compact"
                         value={vgfAmount}
-                        onChange={(e) => setVgfAmount(e.target.value)}
-                        className="w-full px-3 py-2 text-xs font-mono font-bold tabular-nums bg-white border border-slate-300 rounded-lg"
+                        onChange={setVgfAmount}
+                        placeholder="15.000,00"
                       />
                     </div>
                     <div>
@@ -646,10 +793,10 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
                 </span>
               </div>
               <div className="p-3">
-                <span className="text-slate-500 block text-[11px]">Anticipo / Rata</span>
+                <span className="text-slate-500 block text-[11px]">Km Attuali / Totali Piano</span>
                 <span className="font-mono font-semibold text-[#0B1F42] tabular-nums">
-                  {request.anticipo ? `€ ${request.anticipo.toLocaleString('it-IT')}` : '-'} /{' '}
-                  {request.rataMensile ? `€ ${request.rataMensile.toLocaleString('it-IT')}` : '-'}
+                  {formatItalianNumber(request.kmAttuali || 0, 0)} km ·{' '}
+                  <strong>{formatItalianNumber(kmTotali, 0)} km tot</strong>
                 </span>
               </div>
             </div>

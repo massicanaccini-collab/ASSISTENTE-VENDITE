@@ -5,6 +5,7 @@ import {
   Download,
   Eye,
   FileCheck2,
+  FileSignature,
   Lock,
   MessageCircle,
   Plus,
@@ -16,6 +17,7 @@ import {
   VGF_STATUS_META,
   VGF_TYPE_META,
   VGF_TYPE_ORDER,
+  getVgfFormulaAlert,
 } from '../../constants/packages';
 import {
   createVgfRequest,
@@ -36,7 +38,9 @@ import type {
   VgfStatus,
   VgfType,
 } from '../../types';
+import { computeVgfKmTotali, formatEuro, formatItalianNumber } from '../../utils/currency';
 import { downloadVgfCertificatePdf } from '../../utils/pdfGenerator';
+import { BuybackPactModal } from './BuybackPactModal';
 import { VgfDetailModal } from './VgfDetailModal';
 import { VgfFormModal } from './VgfFormModal';
 
@@ -60,6 +64,8 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
   const [editingRequest, setEditingRequest] = useState<VgfRequestDoc | null>(null);
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
   const [confirmDeleteReq, setConfirmDeleteReq] = useState<VgfRequestDoc | null>(null);
+  const [buybackModalOpen, setBuybackModalOpen] = useState(false);
+  const [buybackSourceReq, setBuybackSourceReq] = useState<VgfRequestDoc | null>(null);
 
   // WhatsApp contacts
   const [waContacts, setWaContacts] = useState<{
@@ -293,7 +299,7 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
               Valore VGF Certificato
             </div>
             <div className="font-display text-2xl font-extrabold text-[#0B1F42] tabular-nums mt-0.5">
-              € {kpis.certifiedTotal.toLocaleString('it-IT')}
+              {formatEuro(kpis.certifiedTotal)}
             </div>
           </div>
         </div>
@@ -368,7 +374,7 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
                 <th className="py-2.5 px-3 font-semibold">Cliente &amp; Consulente</th>
                 <th className="py-2.5 px-3 font-semibold">Veicolo</th>
                 <th className="py-2.5 px-3 font-semibold">Formula &amp; Piano</th>
-                <th className="py-2.5 px-3 font-semibold text-right">Importo VGF</th>
+                <th className="py-2.5 px-3 font-semibold text-right">Valore VGF</th>
                 <th className="py-2.5 px-3 font-semibold">Firme (N / U)</th>
                 <th className="py-2.5 px-3 font-semibold">Stato</th>
                 <th className="py-2.5 px-3.5 font-semibold text-right">Azioni</th>
@@ -438,17 +444,55 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
                           {VGF_TYPE_META[req.tipoVgf]?.shortLabel || req.tipoVgf}
                         </div>
                         <div className="text-[11px] text-slate-500 tabular-nums">
-                          {req.durataMesi} mesi · {req.kmAnnui.toLocaleString('it-IT')} km/anno
+                          {req.durataMesi} mesi ·{' '}
+                          <strong className="text-slate-700">
+                            {formatItalianNumber(
+                              computeVgfKmTotali(req.kmAnnui, req.durataMesi, req.kmTotali),
+                              0
+                            )}{' '}
+                            km tot
+                          </strong>{' '}
+                          ({formatItalianNumber(req.kmAnnui, 0)} km/a)
                         </div>
+                        {(() => {
+                          const alert = getVgfFormulaAlert(req.tipoVgf);
+                          if (!alert) return null;
+                          return (
+                            <div
+                              className={`text-[10px] font-bold mt-0.5 ${
+                                alert.severity === 'critical'
+                                  ? 'text-[#B00014]'
+                                  : 'text-amber-800'
+                              }`}
+                            >
+                              {alert.text}
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       <td className="py-3 px-3 text-right whitespace-nowrap">
-                        <div className="font-mono font-bold text-sm text-[#0B1F42] tabular-nums">
-                          € {displayVal.toLocaleString('it-IT')}
+                        <div
+                          className={`inline-flex flex-col items-end px-3 py-1.5 rounded-lg border ${
+                            req.isUfficiale
+                              ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                              : 'bg-[#0B1F42] border-[#0B1F42] border-l-4 border-l-[#B00014] text-white'
+                          }`}
+                        >
+                          <span
+                            className={`text-[9px] font-bold uppercase tracking-wider ${
+                              req.isUfficiale ? 'text-emerald-700' : 'text-amber-300'
+                            }`}
+                          >
+                            {req.isUfficiale ? 'VGF Certificato' : 'VGF Proposto'}
+                          </span>
+                          <span className="font-mono font-extrabold text-sm sm:text-base tabular-nums leading-tight">
+                            {formatEuro(displayVal)}
+                          </span>
                         </div>
                         {req.isUfficiale && req.vgfFinaleCertificato !== req.vgfProposto && (
-                          <div className="text-[10px] text-slate-400 line-through tabular-nums">
-                            € {req.vgfProposto.toLocaleString('it-IT')}
+                          <div className="text-[10px] text-slate-500 mt-0.5 tabular-nums">
+                            Proposto: {formatEuro(req.vgfProposto)}
                           </div>
                         )}
                       </td>
@@ -492,19 +536,51 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
                             <Eye className="w-3.5 h-3.5" />
                             Apri
                           </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              downloadVgfCertificatePdf(
-                                req,
-                                VGF_TYPE_META[req.tipoVgf]?.label || req.tipoVgf
-                              )
-                            }
-                            title="Scarica PDF"
-                            className="p-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-[#0B1F42] rounded-md cursor-pointer"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                          </button>
+                          {(() => {
+                            const isCertifiedReady = Boolean(req.isUfficiale && !req.congelato);
+                            return (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={!isCertifiedReady}
+                                  onClick={() => {
+                                    setBuybackSourceReq(req);
+                                    setBuybackModalOpen(true);
+                                  }}
+                                  title={
+                                    isCertifiedReady
+                                      ? 'Compila e stampa Patto di Riacquisto con i dati VGF'
+                                      : 'Patto di Riacquisto abilitato a certificazione VGF emessa'
+                                  }
+                                  className={`p-1.5 border rounded-md cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                                    req.tipoVgf === 'FREE_VALUE'
+                                      ? 'bg-amber-50 border-amber-300 hover:bg-amber-100 text-[#0B1F42]'
+                                      : 'bg-white border-slate-300 hover:bg-slate-50 text-[#0B1F42]'
+                                  }`}
+                                >
+                                  <FileSignature className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!isCertifiedReady}
+                                  onClick={() =>
+                                    downloadVgfCertificatePdf(
+                                      req,
+                                      VGF_TYPE_META[req.tipoVgf]?.label || req.tipoVgf
+                                    )
+                                  }
+                                  title={
+                                    isCertifiedReady
+                                      ? 'Stampa Certificato Ufficiale VGF PDF'
+                                      : 'Stampa certificato abilitata al completamento delle firme VGF'
+                                  }
+                                  className="p-1.5 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-35 disabled:cursor-not-allowed text-[#0B1F42] rounded-md cursor-pointer"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            );
+                          })()}
                           {isAdmin && (
                             <button
                               type="button"
@@ -550,6 +626,23 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
             setSelectedRequestId(null);
             setEditingRequest(req);
             setFormModalOpen(true);
+          }}
+          onOpenBuybackPact={(req) => {
+            setSelectedRequestId(null);
+            setBuybackSourceReq(req);
+            setBuybackModalOpen(true);
+          }}
+        />
+      )}
+
+      {/* Patto di Riacquisto Free-Value Modal */}
+      {buybackModalOpen && (
+        <BuybackPactModal
+          userProfile={userProfile}
+          sourceRequest={buybackSourceReq}
+          onClose={() => {
+            setBuybackModalOpen(false);
+            setBuybackSourceReq(null);
           }}
         />
       )}

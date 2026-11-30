@@ -5,6 +5,7 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   FileSpreadsheet,
+  FileText,
   Lock,
   LogOut,
   Menu,
@@ -28,6 +29,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { FinancingWorkspace } from './components/FinancingWorkspace';
 import { InsuranceLegend } from './components/InsuranceLegend';
 import { PortalFooter } from './components/PortalFooter';
+import { SalesDocumentFormatsView } from './components/SalesDocumentFormatsView';
 import { SuiteHub } from './components/SuiteHub';
 import { UsedFinancingWorkspace } from './components/UsedFinancingWorkspace';
 import { UserManagementPanel } from './components/UserManagementPanel';
@@ -74,7 +76,6 @@ function SuiteMadreShell() {
   // 1. Suite Madre Authentication & Profile State (Single Sign-On)
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [emailVerified, setEmailVerified] = useState(false);
   const [userProfile, setUserProfile] = useState<UserProfileDoc | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -162,7 +163,6 @@ function SuiteMadreShell() {
       }
 
       setUser(firebaseUser);
-      setEmailVerified(Boolean(firebaseUser?.emailVerified));
       setProfileError(null);
 
       if (!firebaseUser) {
@@ -170,13 +170,6 @@ function SuiteMadreShell() {
         setProfileLoading(false);
         setActiveModule('hub');
         setDepartment(null);
-        setAuthReady(true);
-        return;
-      }
-
-      if (!firebaseUser.emailVerified) {
-        setUserProfile(null);
-        setProfileLoading(false);
         setAuthReady(true);
         return;
       }
@@ -208,25 +201,6 @@ function SuiteMadreShell() {
       if (unsubOwnProfile) unsubOwnProfile();
     };
   }, []);
-
-  const handleReloadUserVerification = async () => {
-    const activeUser = auth.currentUser;
-    if (!activeUser) return;
-    await activeUser.reload();
-    const refreshed = auth.currentUser;
-    if (refreshed?.emailVerified) {
-      await refreshed.getIdToken(true);
-      setEmailVerified(true);
-      setUser(refreshed);
-      setProfileLoading(true);
-      try {
-        const synced = await syncSuiteUserProfile(refreshed);
-        setUserProfile(synced);
-      } finally {
-        setProfileLoading(false);
-      }
-    }
-  };
 
   // 2. Admin-only real-time subscriptions for User Management & Pending Count
   useEffect(() => {
@@ -452,7 +426,7 @@ function SuiteMadreShell() {
   );
 
   // ========================================================================
-  // Suite Madre Entry Gates (Mandatory Login -> Email Verified -> Active)
+  // Suite Madre Entry Gates (Mandatory Login -> Active Authorization)
   // ========================================================================
 
   if (!authReady || profileLoading) {
@@ -473,16 +447,6 @@ function SuiteMadreShell() {
 
   if (!user) {
     return <AuthScreen />;
-  }
-
-  if (!emailVerified) {
-    return (
-      <AuthScreen
-        currentUser={user}
-        needsVerification
-        onReloadVerification={handleReloadUserVerification}
-      />
-    );
   }
 
   if (profileError) {
@@ -886,6 +850,20 @@ function SuiteMadreShell() {
                 Certificazione VGF
               </button>
             )}
+            {(canUseAssistente || canUseVgf || isSuiteAdmin) && (
+              <button
+                type="button"
+                onClick={() => openModule('documents')}
+                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 inline-flex items-center gap-1.5 ${
+                  activeModule === 'documents'
+                    ? 'text-[#0B1F42] border-[#B00014]'
+                    : 'border-transparent hover:text-[#0B1F42]'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5 text-[#B00014]" />
+                <span>Format Documenti</span>
+              </button>
+            )}
             {isSuiteAdmin && (
               <button
                 type="button"
@@ -959,6 +937,17 @@ function SuiteMadreShell() {
               }`}
             >
               Certificazione VGF
+            </button>
+          )}
+          {(canUseAssistente || canUseVgf || isSuiteAdmin) && (
+            <button
+              type="button"
+              onClick={() => openModule('documents')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+                activeModule === 'documents' ? 'bg-[#0B1F42] text-white' : 'text-slate-600'
+              }`}
+            >
+              Format Documenti
             </button>
           )}
           {isSuiteAdmin && (
@@ -1077,6 +1066,14 @@ function SuiteMadreShell() {
             userProfile={userProfile}
             onSelectModule={openModule}
             pendingUsersCount={pendingUsersCount}
+          />
+        </main>
+      ) : activeModule === 'documents' && (canUseAssistente || canUseVgf || isSuiteAdmin) ? (
+        <main className="flex-1 px-4 sm:px-6 py-5">
+          <SalesDocumentFormatsView
+            userProfile={userProfile}
+            canUseVgf={canUseVgf}
+            onOpenVgf={() => openModule('vgf')}
           />
         </main>
       ) : activeModule === 'users' && isSuiteAdmin ? (

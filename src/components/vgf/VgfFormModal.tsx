@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AlertCircle, Save, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Save, X } from 'lucide-react';
 import {
   VGF_DURATION_OPTIONS,
   VGF_FUEL_OPTIONS,
@@ -7,6 +7,7 @@ import {
   VGF_SALE_TYPES,
   VGF_TYPE_META,
   VGF_TYPE_ORDER,
+  getVgfFormulaAlert,
 } from '../../constants/packages';
 import type { VgfRequestFormInput } from '../../services/vgfService';
 import type {
@@ -18,6 +19,8 @@ import type {
   VgfSaleType,
   VgfType,
 } from '../../types';
+import { computeVgfKmTotali, formatEuro, formatItalianNumber } from '../../utils/currency';
+import { CurrencyInput } from './CurrencyInput';
 
 interface VgfFormModalProps {
   userProfile: UserProfileDoc;
@@ -65,40 +68,46 @@ export const VgfFormModal: React.FC<VgfFormModalProps> = ({
   const [cambio, setCambio] = useState<VgfGearboxType>(initialRequest?.cambio || 'Automatico');
   const [targaOTelaio, setTargaOTelaio] = useState(initialRequest?.targaOTelaio || '');
   const [kmAttuali, setKmAttuali] = useState<string>(String(initialRequest?.kmAttuali ?? 0));
-  const [prezzoListino, setPrezzoListino] = useState<string>(
-    initialRequest?.prezzoListino ? String(initialRequest.prezzoListino) : ''
-  );
-  const [prezzoVendita, setPrezzoVendita] = useState<string>(
-    initialRequest?.prezzoVendita ? String(initialRequest.prezzoVendita) : ''
-  );
+  const [prezzoVendita, setPrezzoVendita] = useState<number>(initialRequest?.prezzoVendita ?? 0);
   const [durataMesi, setDurataMesi] = useState<VgfDurationMonths>(
     initialRequest?.durataMesi || 36
   );
   const [kmAnnui, setKmAnnui] = useState<string>(String(initialRequest?.kmAnnui ?? 15000));
-  const [anticipo, setAnticipo] = useState<string>(
-    initialRequest?.anticipo ? String(initialRequest.anticipo) : ''
+  const [kmTotali, setKmTotali] = useState<string>(
+    String(
+      computeVgfKmTotali(
+        initialRequest?.kmAnnui ?? 15000,
+        initialRequest?.durataMesi ?? 36,
+        initialRequest?.kmTotali
+      )
+    )
   );
-  const [rataMensile, setRataMensile] = useState<string>(
-    initialRequest?.rataMensile ? String(initialRequest.rataMensile) : ''
-  );
-  const [codiceCampagna, setCodiceCampagna] = useState(initialRequest?.codiceCampagna || '');
-  const [vgfProposto, setVgfProposto] = useState<string>(
-    initialRequest?.vgfProposto ? String(initialRequest.vgfProposto) : ''
-  );
-  const [valoreRiferimentoEurotax, setValoreRiferimentoEurotax] = useState<string>(
-    initialRequest?.valoreRiferimentoEurotax ? String(initialRequest.valoreRiferimentoEurotax) : ''
-  );
+  const [vgfProposto, setVgfProposto] = useState<number>(initialRequest?.vgfProposto ?? 0);
   const [noteVenditore, setNoteVenditore] = useState(initialRequest?.noteVenditore || '');
 
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const formulaAlert = useMemo(() => getVgfFormulaAlert(tipoVgf), [tipoVgf]);
+
   const vgfPctPreview = useMemo(() => {
-    const base = Number(prezzoListino) || Number(prezzoVendita) || 0;
+    const base = Number(prezzoVendita) || 0;
     const vgf = Number(vgfProposto) || 0;
     if (base <= 0 || vgf <= 0) return null;
     return Math.round((vgf / base) * 1000) / 10;
-  }, [prezzoListino, prezzoVendita, vgfProposto]);
+  }, [prezzoVendita, vgfProposto]);
+
+  const handleDurataChange = (nextDurata: VgfDurationMonths) => {
+    setDurataMesi(nextDurata);
+    const annual = Number(kmAnnui) || 0;
+    setKmTotali(String(Math.round(annual * (nextDurata / 12))));
+  };
+
+  const handleKmAnnuiChange = (nextValue: string) => {
+    setKmAnnui(nextValue);
+    const annual = Number(nextValue) || 0;
+    setKmTotali(String(Math.round(annual * (durataMesi / 12))));
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -108,12 +117,16 @@ export const VgfFormModal: React.FC<VgfFormModalProps> = ({
       setErrorMsg('Inserisci almeno nome o cognome del cliente.');
       return;
     }
-    if (Number(prezzoVendita) <= 0) {
+    if (prezzoVendita <= 0) {
       setErrorMsg('Inserisci un prezzo di vendita valido maggiore di zero.');
       return;
     }
-    if (Number(vgfProposto) <= 0) {
+    if (vgfProposto <= 0) {
       setErrorMsg('Inserisci un valore VGF proposto maggiore di zero.');
+      return;
+    }
+    if ((Number(kmTotali) || 0) <= 0) {
+      setErrorMsg('Inserisci i kilometri totali del piano VGF.');
       return;
     }
 
@@ -132,15 +145,11 @@ export const VgfFormModal: React.FC<VgfFormModalProps> = ({
         cambio,
         targaOTelaio,
         kmAttuali: Number(kmAttuali) || 0,
-        prezzoListino: Number(prezzoListino) || 0,
-        prezzoVendita: Number(prezzoVendita) || 0,
+        prezzoVendita,
         durataMesi,
         kmAnnui: Number(kmAnnui) || 15000,
-        anticipo: Number(anticipo) || 0,
-        rataMensile: Number(rataMensile) || 0,
-        codiceCampagna,
-        vgfProposto: Number(vgfProposto) || 0,
-        valoreRiferimentoEurotax: Number(valoreRiferimentoEurotax) || 0,
+        kmTotali: Number(kmTotali) || Math.round((Number(kmAnnui) || 15000) * (durataMesi / 12)),
+        vgfProposto,
         noteVenditore,
       });
       onClose();
@@ -223,7 +232,7 @@ export const VgfFormModal: React.FC<VgfFormModalProps> = ({
                 <select
                   value={tipoVgf}
                   onChange={(e) => setTipoVgf(e.target.value as VgfType)}
-                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg font-semibold text-[#0B1F42]"
                 >
                   {VGF_TYPE_ORDER.map((t) => (
                     <option key={t} value={t}>
@@ -246,7 +255,24 @@ export const VgfFormModal: React.FC<VgfFormModalProps> = ({
                 />
               </div>
             </div>
-            <p className="text-[11px] text-slate-500">{VGF_TYPE_META[tipoVgf].note}</p>
+
+            {/* Dynamic Mandatory Formula Notice */}
+            {formulaAlert && (
+              <div
+                className={`p-3.5 rounded-xl border flex items-center gap-2.5 text-xs font-bold tracking-wide ${
+                  formulaAlert.severity === 'critical'
+                    ? 'bg-red-50 border-[#B00014]/40 text-[#9B0012]'
+                    : 'bg-amber-50 border-amber-300 text-amber-950'
+                }`}
+              >
+                <AlertTriangle
+                  className={`w-4 h-4 shrink-0 ${
+                    formulaAlert.severity === 'critical' ? 'text-[#B00014]' : 'text-amber-700'
+                  }`}
+                />
+                <span>NOTA: {formulaAlert.text}</span>
+              </div>
+            )}
           </div>
 
           {/* Section 2: Dati Veicolo */}
@@ -371,7 +397,7 @@ export const VgfFormModal: React.FC<VgfFormModalProps> = ({
             </div>
           </div>
 
-          {/* Section 3: Piano Finanziario e VGF */}
+          {/* Section 3: Parametri Economici e VGF */}
           <div className="space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#0B1F42] border-b border-slate-200 pb-1.5">
               3. Parametri Economici e VGF Proposto
@@ -379,33 +405,13 @@ export const VgfFormModal: React.FC<VgfFormModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Prezzo Listino (€)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={1000000}
-                  step="1"
-                  value={prezzoListino}
-                  onChange={(e) => setPrezzoListino(e.target.value)}
-                  placeholder="24500"
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Prezzo Vendita (€) *
                 </label>
-                <input
-                  type="number"
+                <CurrencyInput
                   required
-                  min={1}
-                  max={1000000}
-                  step="1"
                   value={prezzoVendita}
-                  onChange={(e) => setPrezzoVendita(e.target.value)}
-                  placeholder="21900"
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
+                  onChange={setPrezzoVendita}
+                  placeholder="21.900,00"
                 />
               </div>
               <div>
@@ -414,7 +420,7 @@ export const VgfFormModal: React.FC<VgfFormModalProps> = ({
                 </label>
                 <select
                   value={durataMesi}
-                  onChange={(e) => setDurataMesi(Number(e.target.value) as VgfDurationMonths)}
+                  onChange={(e) => handleDurataChange(Number(e.target.value) as VgfDurationMonths)}
                   className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
                 >
                   {VGF_DURATION_OPTIONS.map((m) => (
@@ -435,100 +441,66 @@ export const VgfFormModal: React.FC<VgfFormModalProps> = ({
                   max={100000}
                   step={1000}
                   value={kmAnnui}
-                  onChange={(e) => setKmAnnui(e.target.value)}
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Anticipo (€)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={1000000}
-                  step="1"
-                  value={anticipo}
-                  onChange={(e) => setAnticipo(e.target.value)}
-                  placeholder="3000"
+                  onChange={(e) => handleKmAnnuiChange(e.target.value)}
                   className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
                 />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Rata Mensile (€)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={50000}
-                  step="0.01"
-                  value={rataMensile}
-                  onChange={(e) => setRataMensile(e.target.value)}
-                  placeholder="249"
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Valore Rif. Eurotax (€)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={1000000}
-                  step="1"
-                  value={valoreRiferimentoEurotax}
-                  onChange={(e) => setValoreRiferimentoEurotax(e.target.value)}
-                  placeholder="Opzionale"
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Codice Campagna
-                </label>
-                <input
-                  type="text"
-                  value={codiceCampagna}
-                  onChange={(e) => setCodiceCampagna(e.target.value)}
-                  maxLength={60}
-                  placeholder="Opzionale"
-                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
-                />
-              </div>
-            </div>
-
-            {/* Highlighted VGF Proposto Box */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
-              <div className="sm:col-span-5">
-                <label className="block text-xs font-bold text-[#B00014] uppercase tracking-wider mb-1">
-                  VGF Proposto da Certificare (€) *
+                  Kilometri Totali *
                 </label>
                 <input
                   type="number"
                   required
-                  min={1}
+                  min={1000}
                   max={1000000}
-                  step="1"
+                  step={1000}
+                  value={kmTotali}
+                  onChange={(e) => setKmTotali(e.target.value)}
+                  placeholder="45000"
+                  className="w-full px-3 py-2 text-sm font-mono font-bold tabular-nums bg-white border border-slate-300 rounded-lg text-[#0B1F42]"
+                />
+                <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                  {formatItalianNumber(Number(kmTotali) || 0, 0)} km nel piano
+                </div>
+              </div>
+            </div>
+
+            {/* Highly Visible VGF Proposto Hero Box */}
+            <div className="p-5 rounded-xl bg-[#0B1F42] text-white border-l-4 border-[#B00014] shadow-md grid grid-cols-1 sm:grid-cols-12 gap-5 items-center">
+              <div className="sm:col-span-6">
+                <label className="block text-xs font-extrabold text-amber-300 uppercase tracking-wider mb-1.5">
+                  Valore VGF Proposto da Certificare *
+                </label>
+                <CurrencyInput
+                  required
+                  variant="hero"
                   value={vgfProposto}
-                  onChange={(e) => setVgfProposto(e.target.value)}
-                  placeholder="Es. 12500"
-                  className="w-full px-3.5 py-2.5 text-base font-mono font-bold tabular-nums bg-white border-2 border-[#0B1F42] rounded-lg text-[#0B1F42]"
+                  onChange={setVgfProposto}
+                  placeholder="15.000,00"
                 />
               </div>
-              <div className="sm:col-span-7 text-xs text-slate-600 space-y-1">
-                <div className="font-semibold text-[#0B1F42]">
-                  Incidenza su Listino / Vendita:{' '}
-                  <span className="font-mono font-bold text-[#B00014] tabular-nums">
-                    {vgfPctPreview !== null ? `${vgfPctPreview}%` : '-'}
+              <div className="sm:col-span-6 sm:border-l sm:border-white/15 sm:pl-5 space-y-1.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                  Importo VGF in Certificazione
+                </div>
+                <div className="font-display text-2xl sm:text-3xl font-extrabold text-white tabular-nums tracking-tight">
+                  {vgfProposto > 0 ? formatEuro(vgfProposto) : '€ 0,00'}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-200 pt-0.5 tabular-nums">
+                  <span>
+                    Incidenza vendita:{' '}
+                    <strong className="text-amber-300 font-mono">
+                      {vgfPctPreview !== null ? `${formatItalianNumber(vgfPctPreview, 1)}%` : '-'}
+                    </strong>
+                  </span>
+                  <span>
+                    Km totali:{' '}
+                    <strong className="text-white font-mono">
+                      {formatItalianNumber(Number(kmTotali) || 0, 0)} km
+                    </strong>
                   </span>
                 </div>
-                <p>
-                  Una volta salvata, la richiesta sarà visibile al Responsabile Nuovo e al
-                  Responsabile Usato per la doppia validazione ufficiale.
-                </p>
               </div>
             </div>
 

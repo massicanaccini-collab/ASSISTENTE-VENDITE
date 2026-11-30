@@ -159,6 +159,7 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
               </div>
             </button>
           )}
+
         </div>
 
         {!canUseAssistente && !canUseVgf && (

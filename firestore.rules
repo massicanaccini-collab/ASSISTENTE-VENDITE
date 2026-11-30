@@ -48,18 +48,18 @@ service cloud.firestore {
 
     function isAdmin() {
       return isBootstrappedAdmin()
-        || (isEmailVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
-        || (isEmailVerified() && hasUserDoc() && getUserDoc().role == 'admin' && getUserDoc().active == true);
+        || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
+        || (isSignedIn() && hasUserDoc() && getUserDoc().role == 'admin' && getUserDoc().active == true);
     }
 
     function canManageExcelCatalog() {
       return isAdmin()
-        || (isEmailVerified() && hasUserDoc() && getUserDoc().active == true && getUserDoc().canManageExcel == true);
+        || (isSignedIn() && hasUserDoc() && getUserDoc().active == true && getUserDoc().canManageExcel == true);
     }
 
     function isActiveSuiteUser() {
       return isBootstrappedAdmin()
-        || (isEmailVerified() && hasUserDoc() && getUserDoc().active == true);
+        || (isSignedIn() && hasUserDoc() && getUserDoc().active == true);
     }
 
     function isRespNuovo() {
@@ -86,7 +86,7 @@ service cloud.firestore {
     function isStaffActive() {
       return isBootstrappedAdmin()
         || (
-          isEmailVerified()
+          isSignedIn()
           && exists(/databases/$(database)/documents/staff_directory/$(request.auth.uid))
           && get(/databases/$(database)/documents/staff_directory/$(request.auth.uid)).data.active == true
         );
@@ -116,7 +116,8 @@ service cloud.firestore {
     }
 
     function hasMatchingRoleInvite(inviteId, claimedRole, claimedApps, claimedExcel) {
-      return isEmailVerified()
+      return isSignedIn()
+        && (claimedRole != 'admin' || isEmailVerified())
         && request.auth.token.email is string
         && inviteId is string
         && isValidId(inviteId)
@@ -128,7 +129,8 @@ service cloud.firestore {
     }
 
     function hasMatchingStaffInvite(inviteId, claimedRole) {
-      return isEmailVerified()
+      return isSignedIn()
+        && (claimedRole != 'admin' || isEmailVerified())
         && request.auth.token.email is string
         && inviteId is string
         && isValidId(inviteId)
@@ -294,6 +296,35 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidBuybackClausesSettings(data) {
+      return data.keys().hasAll([
+          'costoEccedenzaKm', 'tolleranzaKm', 'sogliaDecadenzaKmPercent', 'giorniPreavviso',
+          'speseVolturaACarico', 'franchigiaDanni', 'penaleMancataManutenzione',
+          'battistradaMinMm', 'manutenzioneReteUfficiale', 'foroCompetente',
+          'clausoleAggiuntive', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'costoEccedenzaKm', 'tolleranzaKm', 'sogliaDecadenzaKmPercent', 'giorniPreavviso',
+          'speseVolturaACarico', 'franchigiaDanni', 'penaleMancataManutenzione',
+          'battistradaMinMm', 'manutenzioneReteUfficiale', 'foroCompetente',
+          'clausoleAggiuntive', 'updatedBy', 'updatedAt'
+        ])
+        && data.costoEccedenzaKm is number && data.costoEccedenzaKm >= 0 && data.costoEccedenzaKm <= 50
+        && data.tolleranzaKm is number && data.tolleranzaKm >= 0 && data.tolleranzaKm <= 20000
+        && data.sogliaDecadenzaKmPercent is number && data.sogliaDecadenzaKmPercent >= 1 && data.sogliaDecadenzaKmPercent <= 100
+        && data.giorniPreavviso is number && data.giorniPreavviso >= 1 && data.giorniPreavviso <= 180
+        && data.speseVolturaACarico in ['CLIENTE', 'CONCESSIONARIA']
+        && data.franchigiaDanni is number && data.franchigiaDanni >= 0 && data.franchigiaDanni <= 10000
+        && data.penaleMancataManutenzione is number && data.penaleMancataManutenzione >= 0 && data.penaleMancataManutenzione <= 10000
+        && data.battistradaMinMm is number && data.battistradaMinMm >= 1.6 && data.battistradaMinMm <= 10
+        && data.manutenzioneReteUfficiale is bool
+        && data.foroCompetente is string && data.foroCompetente.size() >= 1 && data.foroCompetente.size() <= 80
+        && data.clausoleAggiuntive is string && data.clausoleAggiuntive.size() <= 800
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
     function isValidPendingSignature(sig) {
       return sig is map
         && sig.size() == 10
@@ -387,7 +418,7 @@ service cloud.firestore {
           'clienteNome', 'clienteNomeProp', 'clienteCognome', 'tipoVgf',
           'riferimentoPratica', 'tipoVendita', 'marca', 'modello',
           'allestimento', 'alimentazione', 'cambio', 'targaOTelaio', 'kmAttuali',
-          'prezzoListino', 'prezzoVendita', 'durataMesi', 'kmAnnui', 'anticipo',
+          'prezzoListino', 'prezzoVendita', 'durataMesi', 'kmAnnui', 'kmTotali', 'anticipo',
           'rataMensile', 'codiceCampagna', 'vgfProposto', 'vgfPercentualeListino',
           'valoreRiferimentoEurotax', 'noteVenditore', 'stato', 'isUfficiale',
           'approvazioneNuovo', 'approvazioneUsato', 'vgfFinaleCertificato',
@@ -424,6 +455,7 @@ service cloud.firestore {
         && (!('anticipo' in data) || (data.anticipo is number && data.anticipo >= 0 && data.anticipo <= 1000000))
         && (!('rataMensile' in data) || (data.rataMensile is number && data.rataMensile >= 0 && data.rataMensile <= 50000))
         && (!('codiceCampagna' in data) || (data.codiceCampagna is string && data.codiceCampagna.size() <= 60))
+        && (!('kmTotali' in data) || (data.kmTotali is number && data.kmTotali >= 0 && data.kmTotali <= 1000000))
         && (!('vgfPercentualeListino' in data) || (data.vgfPercentualeListino is number && data.vgfPercentualeListino >= 0 && data.vgfPercentualeListino <= 100))
         && (!('valoreRiferimentoEurotax' in data) || (data.valoreRiferimentoEurotax is number && data.valoreRiferimentoEurotax >= 0 && data.valoreRiferimentoEurotax <= 1000000));
     }
@@ -529,7 +561,7 @@ service cloud.firestore {
                   'clienteNome', 'clienteNomeProp', 'clienteCognome', 'tipoVgf',
                   'riferimentoPratica', 'tipoVendita', 'marca', 'modello',
                   'allestimento', 'alimentazione', 'cambio', 'targaOTelaio', 'kmAttuali',
-                  'prezzoListino', 'prezzoVendita', 'durataMesi', 'kmAnnui', 'anticipo',
+                  'prezzoListino', 'prezzoVendita', 'durataMesi', 'kmAnnui', 'kmTotali', 'anticipo',
                   'rataMensile', 'codiceCampagna', 'vgfProposto', 'vgfPercentualeListino',
                   'valoreRiferimentoEurotax', 'noteVenditore', 'reviewerUids', 'stato',
                   'isUfficiale', 'approvazioneNuovo', 'approvazioneUsato', 'vgfFinaleCertificato',
@@ -583,14 +615,14 @@ service cloud.firestore {
     // Collection: /role_invites/{inviteId} (Admin-managed user pre-registration)
     // =========================================================================
     match /role_invites/{inviteId} {
-      allow get: if isEmailVerified() && isValidId(inviteId) && (
+      allow get: if isSignedIn() && isValidId(inviteId) && (
         isAdmin() || (request.auth.token.email is string && (resource == null || resource.data.email == request.auth.token.email))
       );
-      allow list: if isEmailVerified() && (
+      allow list: if isSignedIn() && (
         isBootstrappedAdmin() || (request.auth.token.email is string && resource.data.email == request.auth.token.email)
       );
 
-      allow create: if isEmailVerified()
+      allow create: if isSignedIn()
         && isValidId(inviteId)
         && isValidRoleInvite(incoming())
         && incoming().id == inviteId
@@ -599,7 +631,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && isAdmin();
 
-      allow update: if isEmailVerified()
+      allow update: if isSignedIn()
         && isValidId(inviteId)
         && isValidRoleInvite(incoming())
         && incoming().id == existing().id
@@ -611,17 +643,17 @@ service cloud.firestore {
           'displayName', 'role', 'sede', 'allowedApps', 'canManageExcel', 'telefono', 'updatedAt'
         ]);
 
-      allow delete: if isEmailVerified() && isValidId(inviteId) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(inviteId) && isAdmin();
     }
 
     // =========================================================================
     // Collection: /users/{userId} (PII Isolated, RBAC Source of Truth)
     // =========================================================================
     match /users/{userId} {
-      allow get: if isEmailVerified() && isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isEmailVerified() && (resource.data.uid == request.auth.uid || isBootstrappedAdmin());
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isBootstrappedAdmin());
 
-      allow create: if isEmailVerified()
+      allow create: if isSignedIn()
         && isValidId(userId)
         && isValidUserProfile(incoming())
         && isOwner(userId)
@@ -648,7 +680,7 @@ service cloud.firestore {
           )
         );
 
-      allow update: if isEmailVerified()
+      allow update: if isSignedIn()
         && isValidId(userId)
         && isValidUserProfile(incoming())
         && incoming().uid == existing().uid
@@ -678,7 +710,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isEmailVerified()
+      allow delete: if isSignedIn()
         && isValidId(userId)
         && isAdmin()
         && existing().email != 'massi.canaccini@gmail.com';
@@ -688,10 +720,10 @@ service cloud.firestore {
     // Collection: /staff_directory/{userId} (Non-PII operational roster)
     // =========================================================================
     match /staff_directory/{userId} {
-      allow get: if isEmailVerified() && isValidId(userId);
-      allow list: if isEmailVerified() && (resource.data.active == true || resource.data.uid == request.auth.uid || isBootstrappedAdmin());
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isActiveSuiteUser());
+      allow list: if isActiveSuiteUser() && (resource.data.active == true || resource.data.uid == request.auth.uid || isBootstrappedAdmin());
 
-      allow create: if isEmailVerified()
+      allow create: if isSignedIn()
         && isValidId(userId)
         && isValidStaffEntry(incoming())
         && incoming().uid == userId
@@ -709,7 +741,7 @@ service cloud.firestore {
           )
         );
 
-      allow update: if isEmailVerified()
+      allow update: if isSignedIn()
         && isValidId(userId)
         && isValidStaffEntry(incoming())
         && incoming().uid == existing().uid
@@ -725,17 +757,17 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isEmailVerified() && isValidId(userId) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(userId) && isAdmin();
     }
 
     // =========================================================================
     // Collection: /admins/{adminUid} (Trusted RBAC)
     // =========================================================================
     match /admins/{adminUid} {
-      allow get: if isEmailVerified() && isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow get: if isSignedIn() && isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
       allow list: if isBootstrappedAdmin() && resource.data.uid is string;
 
-      allow create: if isEmailVerified()
+      allow create: if isSignedIn()
         && isValidId(adminUid)
         && isValidAdminGrant(incoming())
         && incoming().uid == adminUid
@@ -743,17 +775,17 @@ service cloud.firestore {
         && isAdmin();
 
       allow update: if false;
-      allow delete: if isEmailVerified() && isValidId(adminUid) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(adminUid) && isAdmin();
     }
 
     // =========================================================================
     // Collection: /brands/{brandId} (Assistente Vendite Catalog)
     // =========================================================================
     match /brands/{brandId} {
-      allow get: if isEmailVerified() && isValidId(brandId);
-      allow list: if isEmailVerified() && resource.data.dealershipId == 'gruppo-palmucci';
+      allow get: if isActiveSuiteUser() && isValidId(brandId);
+      allow list: if isActiveSuiteUser() && resource.data.dealershipId == 'gruppo-palmucci';
 
-      allow create: if isEmailVerified()
+      allow create: if isSignedIn()
         && isValidId(brandId)
         && isValidBrand(incoming())
         && incoming().id == brandId
@@ -761,7 +793,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && canManageExcelCatalog();
 
-      allow update: if isEmailVerified()
+      allow update: if isSignedIn()
         && isValidId(brandId)
         && isValidBrand(incoming())
         && incoming().id == existing().id
@@ -776,19 +808,19 @@ service cloud.firestore {
           ])
         );
 
-      allow delete: if isEmailVerified() && isValidId(brandId) && canManageExcelCatalog();
+      allow delete: if isSignedIn() && isValidId(brandId) && canManageExcelCatalog();
 
       match /tables/{formulaId} {
-        allow get: if isEmailVerified()
+        allow get: if isActiveSuiteUser()
           && isValidId(brandId)
           && formulaId in ['L', 'V', 'D', 'E']
           && exists(/databases/$(database)/documents/brands/$(brandId));
 
-        allow list: if isEmailVerified()
+        allow list: if isActiveSuiteUser()
           && resource.data.dealershipId == 'gruppo-palmucci'
           && resource.data.brandId == brandId;
 
-        allow create: if isEmailVerified()
+        allow create: if isSignedIn()
           && isValidId(brandId)
           && formulaId in ['L', 'V', 'D', 'E']
           && isValidFinancingTable(incoming())
@@ -799,7 +831,7 @@ service cloud.firestore {
           && canManageExcelCatalog()
           && exists(/databases/$(database)/documents/brands/$(brandId));
 
-        allow update: if isEmailVerified()
+        allow update: if isSignedIn()
           && isValidId(brandId)
           && formulaId in ['L', 'V', 'D', 'E']
           && isValidFinancingTable(incoming())
@@ -817,7 +849,7 @@ service cloud.firestore {
             ])
           );
 
-        allow delete: if isEmailVerified()
+        allow delete: if isSignedIn()
           && isValidId(brandId)
           && formulaId in ['L', 'V', 'D', 'E']
           && canManageExcelCatalog();
@@ -828,17 +860,17 @@ service cloud.firestore {
     // Collection: /settings/{settingId}
     // =========================================================================
     match /settings/{settingId} {
-      allow get: if isEmailVerified() && isValidId(settingId) && settingId == 'dealership';
+      allow get: if isActiveSuiteUser() && isValidId(settingId) && settingId == 'dealership';
       allow list: if false;
 
-      allow create: if isEmailVerified()
+      allow create: if isSignedIn()
         && isValidId(settingId)
         && settingId == 'dealership'
         && isValidDealershipSettings(incoming())
         && incoming().updatedAt == request.time
         && isAdmin();
 
-      allow update: if isEmailVerified()
+      allow update: if isSignedIn()
         && isValidId(settingId)
         && settingId == 'dealership'
         && isValidDealershipSettings(incoming())
@@ -855,15 +887,45 @@ service cloud.firestore {
     }
 
     // =========================================================================
+    // Collection: /buyback_settings/{settingId} (Admin-only legal clause defaults)
+    // =========================================================================
+    match /buyback_settings/{settingId} {
+      allow get: if isActiveSuiteUser() && isValidId(settingId) && settingId == 'default';
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidId(settingId)
+        && settingId == 'default'
+        && isValidBuybackClausesSettings(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isSignedIn()
+        && isValidId(settingId)
+        && settingId == 'default'
+        && isValidBuybackClausesSettings(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'costoEccedenzaKm', 'tolleranzaKm', 'sogliaDecadenzaKmPercent', 'giorniPreavviso',
+          'speseVolturaACarico', 'franchigiaDanni', 'penaleMancataManutenzione',
+          'battistradaMinMm', 'manutenzioneReteUfficiale', 'foroCompetente',
+          'clausoleAggiuntive', 'updatedBy', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
     // Collection: /whatsapp_confermatori/{side}
     // =========================================================================
     match /whatsapp_confermatori/{side} {
-      allow get: if isEmailVerified()
+      allow get: if isActiveSuiteUser()
         && side in ['nuovo', 'usato']
         && (isAdmin() || isStaffActive());
       allow list: if false;
 
-      allow create, update: if isEmailVerified()
+      allow create, update: if isActiveSuiteUser()
         && side in ['nuovo', 'usato']
         && isValidApproverWhatsAppContact(incoming(), side)
         && incoming().updatedByUid == request.auth.uid
@@ -874,14 +936,14 @@ service cloud.firestore {
           || (side == 'usato' && isRespUsato())
         );
 
-      allow delete: if isEmailVerified() && isAdmin() && side in ['nuovo', 'usato'];
+      allow delete: if isSignedIn() && isAdmin() && side in ['nuovo', 'usato'];
     }
 
     // =========================================================================
     // Collection: /vgf_requests/{requestId}
     // =========================================================================
     match /vgf_requests/{requestId} {
-      allow get: if isEmailVerified()
+      allow get: if isActiveSuiteUser()
         && isValidId(requestId)
         && (
           isAdmin()
@@ -891,24 +953,24 @@ service cloud.firestore {
           || request.auth.uid in existing().reviewerUids
         );
 
-      allow list: if isEmailVerified()
+      allow list: if isActiveSuiteUser()
         && (
           isBootstrappedAdmin()
           || resource.data.venditoreUid == request.auth.uid
           || request.auth.uid in resource.data.reviewerUids
         );
 
-      allow create: if isEmailVerified()
+      allow create: if isActiveSuiteUser()
         && isValidVgfCreate(requestId, request.resource.data)
         && canCreateVgfRole();
 
-      allow update: if isEmailVerified()
+      allow update: if isActiveSuiteUser()
         && canUpdateVgfRequest(requestId, request.resource.data, resource.data);
 
-      allow delete: if isEmailVerified() && isValidId(requestId) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(requestId) && isAdmin();
 
       match /audit_log/{logId} {
-        allow get: if isEmailVerified()
+        allow get: if isActiveSuiteUser()
           && isValidId(requestId)
           && isValidId(logId)
           && exists(/databases/$(database)/documents/vgf_requests/$(requestId))
@@ -920,10 +982,10 @@ service cloud.firestore {
             || request.auth.uid in get(/databases/$(database)/documents/vgf_requests/$(requestId)).data.reviewerUids
           );
 
-        allow list: if isEmailVerified()
+        allow list: if isActiveSuiteUser()
           && (isBootstrappedAdmin() || request.auth.uid in resource.data.visibleToUids);
 
-        allow create: if isEmailVerified()
+        allow create: if isActiveSuiteUser()
           && isValidId(requestId)
           && isValidId(logId)
           && isValidAuditLog(incoming())

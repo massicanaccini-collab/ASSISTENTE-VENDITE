@@ -594,6 +594,9 @@
         "kmAnnui": {
           "type": "number"
         },
+        "kmTotali": {
+          "type": "number"
+        },
         "anticipo": {
           "type": "number"
         },
@@ -801,6 +804,74 @@
         }
       },
       "required": ["side", "responsabileUid", "responsabileNome", "telefono", "updatedByUid", "updatedAt"]
+    },
+    "BuybackClausesSettings": {
+      "title": "BuybackClausesSettings",
+      "description": "Parametri economici e legali del Patto di Riacquisto Free-Value modificabili esclusivamente dall'F&I Manager / Admin.",
+      "type": "object",
+      "properties": {
+        "costoEccedenzaKm": {
+          "type": "number"
+        },
+        "tolleranzaKm": {
+          "type": "number"
+        },
+        "sogliaDecadenzaKmPercent": {
+          "type": "number"
+        },
+        "giorniPreavviso": {
+          "type": "number"
+        },
+        "speseVolturaACarico": {
+          "type": "string",
+          "enum": ["CLIENTE", "CONCESSIONARIA"]
+        },
+        "franchigiaDanni": {
+          "type": "number"
+        },
+        "penaleMancataManutenzione": {
+          "type": "number"
+        },
+        "battistradaMinMm": {
+          "type": "number"
+        },
+        "manutenzioneReteUfficiale": {
+          "type": "boolean"
+        },
+        "foroCompetente": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "clausoleAggiuntive": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "costoEccedenzaKm",
+        "tolleranzaKm",
+        "sogliaDecadenzaKmPercent",
+        "giorniPreavviso",
+        "speseVolturaACarico",
+        "franchigiaDanni",
+        "penaleMancataManutenzione",
+        "battistradaMinMm",
+        "manutenzioneReteUfficiale",
+        "foroCompetente",
+        "clausoleAggiuntive",
+        "updatedBy",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -843,6 +914,10 @@
     "/vgf_requests/{requestId}/audit_log/{logId}": {
       "schema": { "$ref": "#/entities/VgfAuditLog" },
       "description": "Registro storico immutabile azioni su pratiche VGF."
+    },
+    "/buyback_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/BuybackClausesSettings" },
+      "description": "Clausole economiche e legali ufficiali del Patto di Riacquisto Free-Value gestite dall'Admin."
     }
   }
 }

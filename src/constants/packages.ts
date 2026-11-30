@@ -153,45 +153,45 @@ export const VGF_TYPE_META: Record<
 > = {
   FREE_VALUE: {
     code: 'FREE_VALUE',
-    label: 'Free Value (Patto Riacquisto)',
+    label: 'Free Value',
     shortLabel: 'Free Value',
-    note: 'Richiede patto di riacquisto concessionaria e doppia certificazione VGF.',
+    note: 'PATTO DI RIACQUISTO OBBLIGATORIO',
   },
   RATEALE_FIDELIZZANTE: {
     code: 'RATEALE_FIDELIZZANTE',
     label: 'Rateale Fidelizzante',
     shortLabel: 'Rateale Fidelizzante',
-    note: 'Formula fidelizzante con valore futuro garantito concordato.',
+    note: 'POSSIBILE RESTITUZIONE A STELLANTIS PENALE 5%',
   },
   FIAT_PIU_PROMO: {
     code: 'FIAT_PIU_PROMO',
     label: 'Fiat Più Promo',
     shortLabel: 'Fiat Più Promo',
-    note: 'Campagna promozionale gamma FIAT con VGF dedicato.',
+    note: 'POSSIBILE RESTITUZIONE A STELLANTIS PENALE 5%',
   },
   LANCIA_PIU_PROMO: {
     code: 'LANCIA_PIU_PROMO',
     label: 'Lancia Più Promo',
     shortLabel: 'Lancia Più Promo',
-    note: 'Campagna promozionale gamma Lancia con VGF dedicato.',
+    note: 'POSSIBILE RESTITUZIONE A STELLANTIS PENALE 5%',
   },
   JEEP_EXCELLENCE_PROMO: {
     code: 'JEEP_EXCELLENCE_PROMO',
     label: 'Jeep Excellence Promo',
     shortLabel: 'Jeep Excellence',
-    note: 'Formula Jeep Excellence con maxi-rata certificata.',
+    note: 'POSSIBILE RESTITUZIONE A STELLANTIS PENALE 5%',
   },
   LIBERAMENTE_ALFA_PROMO: {
     code: 'LIBERAMENTE_ALFA_PROMO',
     label: 'Liberamente Alfa Promo',
     shortLabel: 'Liberamente Alfa',
-    note: 'Formula Alfa Romeo con valore futuro garantito promozionale.',
+    note: 'POSSIBILE RESTITUZIONE A STELLANTIS PENALE 5%',
   },
   LEAP_VALUE_PROMO: {
     code: 'LEAP_VALUE_PROMO',
     label: 'Leap Value Promo',
     shortLabel: 'Leap Value',
-    note: 'Formula Leapmotor dedicata con VGF garantito.',
+    note: 'POSSIBILE RESTITUZIONE A STELLANTIS PENALE 5%',
   },
   SAFE_AND_FREE: {
     code: 'SAFE_AND_FREE',
@@ -200,6 +200,24 @@ export const VGF_TYPE_META: Record<
     note: 'Formula Safe & Free con protezione valore futuro.',
   },
 };
+
+export function getVgfFormulaAlert(
+  tipoVgf: VgfType
+): { text: string; severity: 'critical' | 'warning' } | null {
+  if (tipoVgf === 'FREE_VALUE') {
+    return {
+      text: 'PATTO DI RIACQUISTO OBBLIGATORIO',
+      severity: 'critical',
+    };
+  }
+  if (tipoVgf === 'SAFE_AND_FREE') {
+    return null;
+  }
+  return {
+    text: 'POSSIBILE RESTITUZIONE A STELLANTIS PENALE 5%',
+    severity: 'warning',
+  };
+}
 
 export const VGF_TYPE_ORDER: VgfType[] = [
   'FREE_VALUE',

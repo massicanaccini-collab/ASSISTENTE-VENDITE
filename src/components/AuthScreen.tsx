@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   createUserWithEmailAndPassword,
-  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -19,7 +18,6 @@ import {
   Lock,
   LogOut,
   Mail,
-  RefreshCw,
   ShieldCheck,
   User as UserIcon,
 } from 'lucide-react';
@@ -31,17 +29,13 @@ type AuthMode = 'login' | 'register' | 'reset';
 
 interface AuthScreenProps {
   currentUser?: User | null;
-  needsVerification?: boolean;
   isPendingApproval?: boolean;
-  onReloadVerification?: () => Promise<void>;
   onAuthenticated?: () => void;
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   currentUser,
-  needsVerification = false,
   isPendingApproval = false,
-  onReloadVerification,
   onAuthenticated,
 }) => {
   const [mode, setMode] = useState<AuthMode>('login');
@@ -50,7 +44,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [resendDone, setResendDone] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
@@ -94,10 +87,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         if (displayName.trim()) {
           await updateProfile(cred.user, { displayName: displayName.trim().slice(0, 120) });
         }
-        await sendEmailVerification(cred.user);
-        setInfoMsg(
-          'Account creato con successo. Controlla la tua email e clicca il link di conferma per attivare l’accesso alla Suite.'
-        );
+        onAuthenticated?.();
       } else {
         await sendPasswordResetEmail(auth, cleanEmail);
         setInfoMsg('Ti abbiamo inviato una email con il link per reimpostare la password.');
@@ -116,30 +106,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     try {
       await signInWithPopup(auth, googleProvider);
       onAuthenticated?.();
-    } catch (err) {
-      setErrorMsg(mapAuthError(err));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleResendVerification = async () => {
-    if (!currentUser) return;
-    setErrorMsg(null);
-    try {
-      await sendEmailVerification(currentUser);
-      setResendDone(true);
-    } catch (err) {
-      setErrorMsg(mapAuthError(err));
-    }
-  };
-
-  const handleCheckVerified = async () => {
-    if (!onReloadVerification) return;
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      await onReloadVerification();
     } catch (err) {
       setErrorMsg(mapAuthError(err));
     } finally {
@@ -206,69 +172,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         {/* Right Authentication Panel */}
         <section className="lg:col-span-6 xl:col-span-5 bg-white flex items-center justify-center p-6 sm:p-10 lg:p-12">
           <div className="w-full max-w-md">
-            {/* Case A: Signed in but email not yet verified */}
-            {currentUser && needsVerification ? (
-              <div className="space-y-6">
-                <div>
-                  <div className="text-xs font-bold uppercase tracking-wider text-amber-700 mb-1.5">
-                    Verifica Identità Richiesta
-                  </div>
-                  <h2 className="font-display text-2xl font-extrabold text-[#0B1F42] tracking-tight">
-                    Conferma il tuo indirizzo email
-                  </h2>
-                  <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                    Abbiamo inviato un link di conferma a{' '}
-                    <strong className="text-[#0B1F42]">{currentUser.email}</strong>. Apri la casella
-                    di posta, clicca sul link di verifica e poi premi il pulsante qui sotto.
-                  </p>
-                </div>
-
-                {errorMsg && (
-                  <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-900 text-xs flex items-start gap-2">
-                    <AlertCircle className="w-4 h-4 text-[#B00014] shrink-0 mt-0.5" />
-                    <span>{errorMsg}</span>
-                  </div>
-                )}
-
-                {resendDone && (
-                  <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-start gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                    <span>Nuova email di verifica inviata. Controlla anche la cartella Spam.</span>
-                  </div>
-                )}
-
-                <div className="space-y-3">
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={handleCheckVerified}
-                    className="w-full py-3 px-4 bg-[#0B1F42] hover:bg-[#132E5E] disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-                    Ho confermato l’email — Entra nella Suite
-                  </button>
-
-                  <div className="flex items-center justify-between gap-3 pt-1">
-                    <button
-                      type="button"
-                      onClick={handleResendVerification}
-                      className="text-xs font-semibold text-[#B00014] hover:underline cursor-pointer"
-                    >
-                      Invia di nuovo il link
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => signOut(auth)}
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-[#0B1F42] cursor-pointer"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      Cambia account
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ) : currentUser && isPendingApproval ? (
-              /* Case B: Verified user not yet authorized by Admin */
+            {/* Case A: Registered user not yet authorized by Admin */}
+            {currentUser && isPendingApproval ? (
               <div className="space-y-6">
                 <div>
                   <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-700 mb-2">
