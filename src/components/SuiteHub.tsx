@@ -104,8 +104,10 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
                 </h3>
                 <p className="text-xs font-semibold text-[#B00014] mt-1">{assistenteScopeLabel}</p>
                 <p className="text-sm text-slate-600 mt-2.5 leading-relaxed">
-                  Consultazione istantanea delle tabelle finanziarie mensili, calcolo anzianità
-                  usato, pacchetti assicurativi, generazione PDF tariffa e quotatori convenzionati.
+                  Consultazione listini finanziari mensili per{' '}
+                  <strong className="text-[#0B1F42]">Dott. M. Palmucci S.p.A.</strong> e{' '}
+                  <strong className="text-[#0B1F42]">Nuova 4M S.r.l.</strong> (Volvo, Mazda, DR,
+                  EVO e Usato), calcolo anzianità, pacchetti assicurativi e quotatori convenzionati.
                 </p>
               </div>
 

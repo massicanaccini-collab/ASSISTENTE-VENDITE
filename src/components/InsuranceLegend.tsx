@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Award, Fuel, ShieldCheck } from 'lucide-react';
-import { INSURANCE_PACKAGES, USED_INSURANCE_PACKAGES } from '../constants/packages';
+import {
+  INSURANCE_PACKAGES,
+  USED_INSIDEA_INSURANCE_PACKAGES,
+  USED_INSURANCE_PACKAGES,
+} from '../constants/packages';
 import type { DepartmentMode } from '../types';
 import { FinanziariaLogo } from './BrandLogos';
 
@@ -50,9 +54,15 @@ export const InsuranceLegend: React.FC<InsuranceLegendProps> = ({ mode = 'new' }
   };
 
   if (mode === 'used') {
-    const activeUsed =
-      USED_INSURANCE_PACKAGES.find((p) => p.id === selectedUsedId) ?? USED_INSURANCE_PACKAGES[0];
-    const rewardTheme = getRewardTheme(activeUsed.tier);
+    const activeUsedStellantis = USED_INSURANCE_PACKAGES.find((p) => p.id === selectedUsedId);
+    const activeUsedInsidea = USED_INSIDEA_INSURANCE_PACKAGES.find((p) => p.id === selectedUsedId);
+    const fallbackUsed = activeUsedStellantis ?? USED_INSURANCE_PACKAGES[0];
+    const activeTier = activeUsedInsidea ? activeUsedInsidea.tier : fallbackUsed.tier;
+    const activeName = activeUsedInsidea ? activeUsedInsidea.name : fallbackUsed.name;
+    const activeVoucher = activeUsedInsidea
+      ? activeUsedInsidea.voucherReward
+      : fallbackUsed.voucherReward;
+    const rewardTheme = getRewardTheme(activeTier);
 
     return (
       <section className="no-print bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_3px_rgba(11,31,66,0.06)] p-6 sm:p-7">
@@ -61,20 +71,18 @@ export const InsuranceLegend: React.FC<InsuranceLegendProps> = ({ mode = 'new' }
             Pacchetti Assicurativi · Veicoli d&apos;Occasione
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            Seleziona un pacchetto per confrontare le coperture Stellantis F.S. e Insidea e
-            verificare il premio venditore in buoni benzina previsto.
+            Seleziona un pacchetto Stellantis F.S. oppure Avvera · Deutsche Bank · Insidea per
+            verificare le coperture incluse e il premio venditore in buoni benzina previsto.
           </p>
         </div>
 
         <div className="grid lg:grid-cols-12 gap-7 pt-6 items-start">
           {/* Left Package Selectors */}
-          <div className="lg:col-span-7 space-y-5">
+          <div className="lg:col-span-7 space-y-6">
+            {/* Stellantis Financial Services Used Packages */}
             <div className="p-4 sm:p-5 rounded-xl border border-slate-200/90 bg-[#F8FAFC]">
-              <div className="mb-4 flex items-center gap-3 flex-wrap">
+              <div className="mb-3.5 flex items-center gap-3 flex-wrap">
                 <FinanziariaLogo provider="stellantis" size="md" />
-                <FinanziariaLogo provider="avvera" size="md" />
-                <FinanziariaLogo provider="deutsche-bank" size="md" />
-                <FinanziariaLogo provider="insidea" size="md" />
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
@@ -98,11 +106,41 @@ export const InsuranceLegend: React.FC<InsuranceLegendProps> = ({ mode = 'new' }
                 })}
               </div>
             </div>
+
+            {/* Avvera · Deutsche Bank · Insidea Used Packages (caratteristiche del Nuovo) */}
+            <div className="p-4 sm:p-5 rounded-xl border border-slate-200/90 bg-[#F8FAFC]">
+              <div className="mb-3.5 flex items-center gap-3 flex-wrap">
+                <FinanziariaLogo provider="avvera" size="md" />
+                <FinanziariaLogo provider="deutsche-bank" size="md" />
+                <FinanziariaLogo provider="insidea" size="md" />
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                {USED_INSIDEA_INSURANCE_PACKAGES.map((pkg) => {
+                  const isSelected = pkg.id === selectedUsedId;
+                  return (
+                    <button
+                      key={pkg.id}
+                      type="button"
+                      onClick={() => setSelectedUsedId(pkg.id)}
+                      style={{ backgroundColor: pkg.swatchBg }}
+                      className={`px-2 py-3 rounded-lg text-white font-display font-bold text-[10.5px] tracking-wide transition-all duration-150 cursor-pointer whitespace-nowrap ${
+                        isSelected
+                          ? 'ring-2 ring-offset-2 ring-[#B00014] scale-[1.02] shadow-sm'
+                          : 'hover:brightness-110'
+                      }`}
+                    >
+                      {pkg.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           {/* Right Detail & Salesperson Incentive */}
           <div className="lg:col-span-5 space-y-4">
-            {activeUsed.voucherReward ? (
+            {activeVoucher ? (
               <div
                 className={`rounded-xl border-2 p-5 shadow-xs transition-all duration-150 ${rewardTheme.box}`}
               >
@@ -122,11 +160,11 @@ export const InsuranceLegend: React.FC<InsuranceLegendProps> = ({ mode = 'new' }
                     <div
                       className={`font-display font-extrabold text-xl sm:text-2xl tracking-tight mt-1 tabular-nums leading-tight ${rewardTheme.amount}`}
                     >
-                      € {activeUsed.voucherReward} in buoni benzina
+                      € {activeVoucher} in buoni benzina
                     </div>
                     <p className={`text-xs mt-1.5 leading-snug ${rewardTheme.sub}`}>
                       Incentivo riconosciuto al venditore per il pacchetto{' '}
-                      <strong>{activeUsed.name}</strong>.
+                      <strong>{activeName}</strong>.
                     </p>
                   </div>
                 </div>
@@ -143,43 +181,71 @@ export const InsuranceLegend: React.FC<InsuranceLegendProps> = ({ mode = 'new' }
               </div>
             )}
 
-            <div className="bg-[#F8FAFC] border border-slate-200 rounded-xl p-5 space-y-4">
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
-                  <span className="font-display font-bold text-sm text-[#0B1F42]">
-                    Pacchetto {activeUsed.name}
+            {activeUsedInsidea ? (
+              <div className="bg-[#F8FAFC] border border-slate-200 rounded-xl p-5">
+                <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <span className="font-display font-bold text-sm text-[#0B1F42]">
+                      {activeUsedInsidea.name}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-slate-500 font-medium text-right">
+                    {activeUsedInsidea.provider}
                   </span>
                 </div>
-                <span className="text-[11px] text-slate-500 font-medium">Usato Palmucci</span>
-              </div>
 
-              {activeUsed.note ? (
-                <p className="text-xs text-slate-600 font-medium leading-relaxed">
-                  {activeUsed.note}
-                </p>
-              ) : (
-                <div className="space-y-3.5">
+                {activeUsedInsidea.note ? (
+                  <p className="mt-3.5 text-xs text-slate-600 font-medium leading-relaxed">
+                    {activeUsedInsidea.note}
+                  </p>
+                ) : (
+                  <ul className="mt-3.5 space-y-2">
+                    {activeUsedInsidea.coverages.map((cov) => (
+                      <li
+                        key={cov}
+                        className="text-xs text-slate-700 flex items-start gap-2 leading-relaxed"
+                      >
+                        <span
+                          className="text-emerald-700 font-bold select-none"
+                          aria-hidden="true"
+                        >
+                          ·
+                        </span>
+                        <span className="font-medium">{cov}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ) : (
+              <div className="bg-[#F8FAFC] border border-slate-200 rounded-xl p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <span className="font-display font-bold text-sm text-[#0B1F42]">
+                      Pacchetto {fallbackUsed.name}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-slate-500 font-medium">Stellantis F.S.</span>
+                </div>
+
+                {fallbackUsed.note ? (
+                  <p className="text-xs text-slate-600 font-medium leading-relaxed">
+                    {fallbackUsed.note}
+                  </p>
+                ) : (
                   <div className="bg-white border border-slate-200/90 rounded-lg p-3.5">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
                       Coperture Stellantis Financial Services
                     </div>
                     <p className="text-xs font-semibold text-[#0B1F42] leading-relaxed">
-                      {activeUsed.stellantisCoverage}
+                      {fallbackUsed.stellantisCoverage}
                     </p>
                   </div>
-
-                  <div className="bg-white border border-slate-200/90 rounded-lg p-3.5">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                      Coperture Insidea (Avvera · Deutsche Bank · Agos · Compass)
-                    </div>
-                    <p className="text-xs font-semibold text-[#0B1F42] leading-relaxed">
-                      {activeUsed.insideaCoverage}
-                    </p>
-                  </div>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </section>

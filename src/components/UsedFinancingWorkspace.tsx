@@ -49,6 +49,9 @@ import {
 } from './FinancingCellRenderer';
 
 interface UsedFinancingWorkspaceProps {
+  dealershipName?: string;
+  usedStandardBrandId?: string;
+  usedPromoBrandId?: string;
   activeTier: UsedAgeTier;
   onSelectTier: (tier: UsedAgeTier) => void;
   plate: string;
@@ -104,6 +107,9 @@ function rowRequiresBuybackPact(headers: string[], row: TableRowMap): boolean {
 }
 
 export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
+  dealershipName,
+  usedStandardBrandId = USED_BRAND_IDS.STANDARD,
+  usedPromoBrandId = USED_BRAND_IDS.PROMO,
   activeTier,
   onSelectTier,
   plate,
@@ -119,6 +125,8 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
   isManagerAuthenticated,
   onOpenAdminImport,
 }) => {
+  const isNuova4m = Boolean(dealershipName && dealershipName.toUpperCase().includes('4M'));
+  const promoFormulaTitle = isNuova4m ? 'Formula Promo Nuova 4M' : 'Formula Promo Palmucci';
   const [macroFormula, setMacroFormula] = useState<UsedMacroFormula | null>(null);
   const [selectedFormula, setSelectedFormula] = useState<FormulaCode | null>(null);
   const [filterDuration, setFilterDuration] = useState('');
@@ -177,7 +185,7 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
   const activePeriodLabel =
     macroFormula === 'STANDARD' ? standardPeriodLabel : promoPeriodLabel;
   const activeBrandId =
-    macroFormula === 'STANDARD' ? USED_BRAND_IDS.STANDARD : USED_BRAND_IDS.PROMO;
+    macroFormula === 'STANDARD' ? usedStandardBrandId : usedPromoBrandId;
 
   const activeTable = macroFormula && selectedFormula ? activeTablesMap[selectedFormula] : undefined;
   const allRows: TableRowMap[] = activeTable?.rows ?? [];
@@ -286,6 +294,7 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
     setGeneratingPdf(true);
     try {
       await downloadUsedVehicleTypePdf({
+        dealershipName,
         tier: effectiveTier,
         tierRuleShort: tierMeta.ruleShort,
         tierRuleLong: tierMeta.ruleLong,
@@ -310,11 +319,12 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
       const needsBuyback = rowRequiresBuybackPact(headers, row);
 
       await downloadTariffPdf({
+        dealershipName,
         departmentLabel: `Veicoli d'Occasione | Fascia ${effectiveTier}`,
         headline: plate ? `USATO ${effectiveTier} - Targa ${plate}` : `USATO ${effectiveTier}`,
         subheadline: `${
           macroFormula === 'PROMO'
-            ? 'Formula Promo Palmucci'
+            ? promoFormulaTitle
             : 'Formula Standard (Prezzo Contanti)'
         } | ${FORMULA_META[selectedFormula].label}`,
         extraMeta: classification
@@ -341,10 +351,11 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
   const handleCopyRow = async (row: TableRowMap, idx: number) => {
     if (!selectedFormula) return;
     const vehicleHeader = [
+      dealershipName || '',
       `USATO ${effectiveTier}`,
       plate ? `Targa: ${plate}` : '',
       classification ? `Imm.: ${classification.registrationDateFormatted}` : '',
-      macroFormula === 'PROMO' ? 'Formula Promo Palmucci' : 'Formula Standard',
+      macroFormula === 'PROMO' ? promoFormulaTitle : 'Formula Standard',
       FORMULA_META[selectedFormula].label,
     ]
       .filter(Boolean)
@@ -585,6 +596,12 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-0.5">
+                  {dealershipName && (
+                    <>
+                      <span className="font-bold text-[#0B1F42]">{dealershipName}</span>
+                      <span aria-hidden="true">·</span>
+                    </>
+                  )}
                   <span className="font-semibold text-slate-700">{tierMeta.ruleLong}</span>
                   <span aria-hidden="true">·</span>
                   <span>Periodo: {activePeriodLabel}</span>
@@ -638,7 +655,7 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
                 <UsedMacroLogo macro="PROMO" selected={macroFormula === 'PROMO'} compact />
                 <div className="min-w-0">
                   <div className="font-display font-extrabold text-xs text-[#0B1F42] leading-tight">
-                    Formula Promo Palmucci
+                    {promoFormulaTitle}
                   </div>
                   <p className="text-[11px] text-slate-600 mt-0.5 leading-tight line-clamp-1">
                     Campagne promo con pacchetti Platinum, Gold, Silver, Bronze e Basic
@@ -879,7 +896,7 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
             ) : !macroFormula ? (
               <div className="py-12 text-center border border-dashed border-slate-300 rounded-xl bg-[#F8FAFC]">
                 <p className="text-sm font-semibold text-[#0B1F42]">
-                  Seleziona Formula Promo Palmucci o Formula Standard per procedere.
+                  Seleziona {promoFormulaTitle} o Formula Standard per procedere.
                 </p>
                 <p className="text-xs text-slate-500 mt-1">
                   Scegli poi la tipologia di finanziamento e la durata per visualizzare le tariffe.

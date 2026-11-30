@@ -325,6 +325,35 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidRiepilogoScontiCatalog(data) {
+      return data.keys().hasAll([
+          'finanziariePalmucciSpa', 'finanziarieNuova4m', 'finanziariePalmucciSrl',
+          'serviceGroups', 'cashPackages', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'finanziariePalmucciSpa', 'finanziarieNuova4m', 'finanziariePalmucciSrl',
+          'serviceGroups', 'cashPackages', 'updatedBy', 'updatedAt'
+        ])
+        && data.finanziariePalmucciSpa is list
+        && data.finanziariePalmucciSpa.size() <= 30
+        && (data.finanziariePalmucciSpa.size() == 0 || (data.finanziariePalmucciSpa[0] is string && data.finanziariePalmucciSpa[0].size() >= 1 && data.finanziariePalmucciSpa[0].size() <= 80))
+        && data.finanziarieNuova4m is list
+        && data.finanziarieNuova4m.size() <= 30
+        && (data.finanziarieNuova4m.size() == 0 || (data.finanziarieNuova4m[0] is string && data.finanziarieNuova4m[0].size() >= 1 && data.finanziarieNuova4m[0].size() <= 80))
+        && data.finanziariePalmucciSrl is list
+        && data.finanziariePalmucciSrl.size() <= 30
+        && (data.finanziariePalmucciSrl.size() == 0 || (data.finanziariePalmucciSrl[0] is string && data.finanziariePalmucciSrl[0].size() >= 1 && data.finanziariePalmucciSrl[0].size() <= 80))
+        && data.serviceGroups is list
+        && data.serviceGroups.size() <= 25
+        && (data.serviceGroups.size() == 0 || data.serviceGroups[0] is map)
+        && data.cashPackages is list
+        && data.cashPackages.size() <= 30
+        && (data.cashPackages.size() == 0 || data.cashPackages[0] is map)
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
     function isValidPendingSignature(sig) {
       return sig is map
         && sig.size() == 10
@@ -911,6 +940,34 @@ service cloud.firestore {
           'speseVolturaACarico', 'franchigiaDanni', 'penaleMancataManutenzione',
           'battistradaMinMm', 'manutenzioneReteUfficiale', 'foroCompetente',
           'clausoleAggiuntive', 'updatedBy', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // Collection: /riepilogo_sconti_settings/{settingId} (Owner-only catalog)
+    // =========================================================================
+    match /riepilogo_sconti_settings/{settingId} {
+      allow get: if isActiveSuiteUser() && isValidId(settingId) && settingId == 'default';
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidId(settingId)
+        && settingId == 'default'
+        && isValidRiepilogoScontiCatalog(incoming())
+        && incoming().updatedAt == request.time
+        && isBootstrappedAdmin();
+
+      allow update: if isSignedIn()
+        && isValidId(settingId)
+        && settingId == 'default'
+        && isValidRiepilogoScontiCatalog(incoming())
+        && incoming().updatedAt == request.time
+        && isBootstrappedAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'finanziariePalmucciSpa', 'finanziarieNuova4m', 'finanziariePalmucciSrl',
+          'serviceGroups', 'cashPackages', 'updatedBy', 'updatedAt'
         ]);
 
       allow delete: if false;

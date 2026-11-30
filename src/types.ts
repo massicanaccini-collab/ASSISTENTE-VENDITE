@@ -14,6 +14,8 @@ export type SuiteAppId = 'assistente_nuovo' | 'assistente_usato' | 'certificazio
 
 export type SuiteModuleView = 'hub' | 'assistente' | 'vgf' | 'documents' | 'users';
 
+export type DealershipCompanyId = 'palmucci' | 'nuova-4m';
+
 export interface RowCounts {
   L: number;
   V: number;
@@ -120,10 +122,11 @@ export interface InsurancePackage {
   id: string;
   name: string;
   provider: 'Stellantis F.S.' | 'Deutsche Bank · Avvera · Insidea';
-  tier: 'platinum' | 'gold' | 'silver' | 'bronze';
+  tier: 'platinum' | 'gold' | 'silver' | 'bronze' | 'basic';
   swatchBg: string;
   voucherReward?: number;
   coverages: string[];
+  note?: string;
 }
 
 export interface UsedInsurancePackage {
@@ -342,5 +345,350 @@ export interface BuybackPactData {
   foroCompetente: string;
   clausoleAggiuntive: string;
 }
+
+// ============================================================================
+// Istruttoria Finanziamento Types (Format Documenti Vendita)
+// ============================================================================
+
+export type IstruttoriaClientType = 'Privato' | 'Ditta Individuale' | 'Società';
+
+export type IstruttoriaCompanyType =
+  | 'S.r.l.'
+  | 'S.r.l.s.'
+  | 'S.p.A.'
+  | 'S.a.s.'
+  | 'S.n.c.'
+  | 'S.a.p.a.'
+  | 'Società Cooperativa'
+  | 'Società Semplice (S.s.)'
+  | 'Consorzio / Associazione'
+  | 'Altro';
+
+export type IstruttoriaSignatoryRole =
+  | 'Amministratore Unico'
+  | 'Legale Rappresentante'
+  | 'Presidente CdA'
+  | 'Amministratore Delegato'
+  | 'Socio Amministratore'
+  | 'Procuratore Speciale';
+
+export type IstruttoriaDocumentType =
+  | 'PATENTE DI GUIDA'
+  | "CARTA D'IDENTITA'"
+  | "CARTA D'IDENTITA' ELETTRONICA"
+  | 'PASSAPORTO'
+  | 'ALTRO';
+
+export type IstruttoriaDocumentIssuer =
+  | 'MOTORIZZAZIONE'
+  | 'COMUNE'
+  | "MINISTERO DELL'INTERNO"
+  | 'PREFETTURA'
+  | 'QUESTURA'
+  | 'MIT - UCO'
+  | 'ALTRO';
+
+export type IstruttoriaCitizenship = 'Italiana' | 'Altro';
+
+export type IstruttoriaMaritalStatus =
+  | 'Coniugato/a'
+  | 'Celibe/Nubile'
+  | 'Separato/a'
+  | 'Convivente'
+  | 'Divorziato/a'
+  | 'Vedovo/a';
+
+export type IstruttoriaHousingType = 'Proprietà' | 'Affitto' | 'Parenti' | 'Altro';
+
+export type IstruttoriaActivityType =
+  | 'Dipendente Privato'
+  | 'Dipendente Pubblico'
+  | 'Casalinga'
+  | 'Militare'
+  | 'Autonomo'
+  | 'Pensionato'
+  | 'Artigiano'
+  | 'Studente'
+  | 'Libero Profess.'
+  | 'Altro';
+
+export type IstruttoriaGuarantorRelation =
+  | 'Figlio/a'
+  | 'Genitore'
+  | 'Coniuge'
+  | 'Convivente'
+  | 'Altro';
+
+export type IstruttoriaVehicleBrand =
+  | 'FIAT'
+  | 'LANCIA'
+  | 'JEEP'
+  | 'ALFA'
+  | 'ABARTH'
+  | 'LCV'
+  | 'PEUGEOT'
+  | 'CITROEN'
+  | 'OPEL'
+  | 'DS'
+  | 'LEAPMOTOR'
+  | 'FAW'
+  | 'VOLVO'
+  | 'MAZDA'
+  | 'DR'
+  | 'EVO'
+  | 'ALTRO';
+
+export type IstruttoriaVehicleType = 'NUOVO' | 'KM ZERO' | 'USATO';
+
+export type IstruttoriaPaymentMethod = 'Sepa Rid Banca' | 'Bollettini Postali';
+
+export interface IstruttoriaPersonData {
+  cognomeNome: string;
+  residenzaVia: string;
+  residenzaLocalita: string;
+  residenzaProv: string;
+  residenzaCap: string;
+  domicilioUgualeResidenza: boolean;
+  domicilioVia: string;
+  domicilioLocalita: string;
+  domicilioProv: string;
+  domicilioCap: string;
+  natoA: string;
+  natoProv: string;
+  natoIl: string; // YYYY-MM-DD
+  codiceFiscale: string;
+  partitaIva: string;
+  telefonoResidenza: string;
+  cellulare: string;
+  tipoDocumento: IstruttoriaDocumentType;
+  numeroDocumento: string;
+  documentoRilasciatoIl: string; // YYYY-MM-DD
+  documentoEnteRilascio: IstruttoriaDocumentIssuer;
+  documentoEnteAltro: string;
+  documentoScadenza: string; // YYYY-MM-DD
+  cittadinanza: IstruttoriaCitizenship;
+  cittadinanzaAltro: string;
+  statoCivile: IstruttoriaMaritalStatus;
+  abitazione: IstruttoriaHousingType;
+  abitazioneDal: string;
+  attivita: IstruttoriaActivityType;
+  datoreLavoro: string;
+  datoreIndirizzo: string;
+  datoreTelefono: string;
+  dataInizioRapporto: string; // YYYY-MM-DD
+  redditoAnnuo: string;
+}
+
+export interface IstruttoriaCompanyData {
+  ragioneSociale: string;
+  tipoSocieta: IstruttoriaCompanyType;
+  tipoSocietaAltro: string;
+  partitaIva: string;
+  codiceFiscale: string;
+  dataCostituzione: string; // YYYY-MM-DD
+  provinciaCciaa: string;
+  numeroRea: string;
+  codiceAteco: string;
+  telefonoAziendale: string;
+}
+
+export interface IstruttoriaSignatoryData {
+  qualifica: IstruttoriaSignatoryRole;
+  cognomeNome: string;
+  codiceFiscale: string;
+  natoA: string;
+  natoProv: string;
+  natoIl: string; // YYYY-MM-DD
+  residenzaVia: string;
+  residenzaLocalita: string;
+  residenzaProv: string;
+  residenzaCap: string;
+  cellulare: string;
+  cittadinanza: IstruttoriaCitizenship;
+  cittadinanzaAltro: string;
+  tipoDocumento: IstruttoriaDocumentType;
+  numeroDocumento: string;
+  documentoRilasciatoIl: string; // YYYY-MM-DD
+  documentoEnteRilascio: IstruttoriaDocumentIssuer;
+  documentoEnteAltro: string;
+  documentoScadenza: string; // YYYY-MM-DD
+}
+
+export interface FinancingIstruttoriaData {
+  concessionaria: 'Dott. M. Palmucci S.p.A.' | 'Nuova 4M S.r.l.' | 'Palmucci S.r.l.';
+  tipologiaCliente: IstruttoriaClientType;
+  dataPratica: string; // YYYY-MM-DD
+  venditore: string;
+
+  richiedente: IstruttoriaPersonData;
+  societa: IstruttoriaCompanyData;
+  firmatario: IstruttoriaSignatoryData;
+
+  hasGarante: boolean;
+  gradoParentelaGarante: IstruttoriaGuarantorRelation | '';
+  garante: IstruttoriaPersonData;
+
+  veicoloMarca: IstruttoriaVehicleBrand;
+  veicoloMarcaAltro: string;
+  veicoloTipo: IstruttoriaVehicleType;
+  veicoloModelloVersione: string;
+  veicoloCodiceMvs: string;
+  veicoloTarga: string;
+  veicoloDataImm: string; // YYYY-MM-DD
+
+  modalitaPagamento: IstruttoriaPaymentMethod;
+  banca: string;
+  intestatarioConto: string;
+  iban: string;
+
+  societaFinanziaria: string;
+  societaFinanziariaAltro: string;
+  prezzoVendita: number;
+  importoDaFinanziare: number;
+  speseIstruttoria: number;
+  numeroRate: string;
+  importoRata: number;
+  tanPercent: number;
+  codiceTariffa: string;
+}
+
+// ============================================================================
+// Riepilogo Sconti Types (Format Documenti Vendita)
+// ============================================================================
+
+export type RiepilogoScontiCompany =
+  | 'Dott. M. Palmucci S.p.A.'
+  | 'Nuova 4M S.r.l.'
+  | 'Palmucci S.r.l.';
+
+export type RiepilogoVetturaType = '' | 'NUOVA' | 'KMZERO';
+
+export type RiepilogoPagamentoType = '' | 'CONTANTI' | 'FINANZIATO';
+
+export type RiepilogoFonteQuotazione = '' | 'EUROTAX' | 'QUATTRORUOTE';
+
+export type RiepilogoInsideaPackage = string;
+
+export type RiepilogoFinanziamentoType =
+  | ''
+  | 'LINEARE'
+  | 'DOPPIO_PERIODO'
+  | 'FIDELIZZANTE'
+  | 'LEASING'
+  | 'NOLEGGIO';
+
+export type RiepilogoGruppoServiziType = string;
+
+export interface RiepilogoServiceGroupConfig {
+  id: string;
+  label: string;
+  services: string[];
+}
+
+export interface RiepilogoCashPackageConfig {
+  id: string;
+  label: string;
+}
+
+export interface RiepilogoScontiCatalogDoc {
+  finanziariePalmucciSpa: string[];
+  finanziarieNuova4m: string[];
+  finanziariePalmucciSrl: string[];
+  serviceGroups: RiepilogoServiceGroupConfig[];
+  cashPackages: RiepilogoCashPackageConfig[];
+  updatedBy?: string;
+  updatedAt?: unknown;
+}
+
+export interface RiepilogoScontoExtraItem {
+  id: string;
+  descrizione: string;
+  importo: number;
+}
+
+export interface RiepilogoIncentivoItem {
+  id: string;
+  descrizione: string;
+  codice: string;
+  importo: number;
+}
+
+export interface RiepilogoInsideaItem {
+  id: string;
+  pacchetto: RiepilogoInsideaPackage;
+  durataMesi: string;
+  importo: number;
+}
+
+export interface RiepilogoServizioFinItem {
+  id: string;
+  servizio: string;
+}
+
+export interface RiepilogoScontiData {
+  societa: RiepilogoScontiCompany;
+  tipoVettura: RiepilogoVetturaType;
+  tipoPagamento: RiepilogoPagamentoType;
+
+  // 01. Identificazione Veicolo
+  marca: string;
+  dataContratto: string; // YYYY-MM-DD
+  modello: string;
+  allestimento: string;
+  telaio: string;
+  venditore: string;
+  prezzoLinkFiat: number;
+
+  // 02. Configurazione KM Zero
+  listinoKmZero: number;
+  scontoKmZero: number;
+
+  // 03. Permuta / Valutazione Usato
+  rottamazione: boolean;
+  fonteQuotazione: RiepilogoFonteQuotazione;
+  usatoVgf: boolean;
+  permutaLordo: number;
+  detrIva40: boolean;
+  permutaNetto: number;
+
+  // 04. Sconti Concessionaria
+  percScontoStandard: number;
+  scontiExtra: RiepilogoScontoExtraItem[];
+
+  // 05. Incentivi Casa Madre
+  incentivi: RiepilogoIncentivoItem[];
+
+  // 06. Servizi Opzionali per Contanti
+  moparDescrizione: string;
+  moparDurataMesi: string;
+  moparImporto: number;
+  officinaDescrizione: string;
+  officinaDurataMesi: string;
+  officinaImporto: number;
+  polizzeInsidea: RiepilogoInsideaItem[];
+  flexyPrimoCanoneOmaggio: boolean;
+
+  // 07. Sviluppo Finanziamenti e Noleggi
+  tipoFinanziamento: RiepilogoFinanziamentoType;
+  fidMarca: string;
+  fidModello: string;
+  fidMotore: string;
+  fidDurata: string;
+  fidKm: string;
+  fidVgf: number;
+  societaFinanziaria: string;
+  gruppoServizi: RiepilogoGruppoServiziType;
+  serviziCompresi: RiepilogoServizioFinItem[];
+  finImporto: number;
+  finRate: string;
+  finImportoRata: number;
+  finTasso: number;
+  finMonteInteressi: number;
+  finUtile: number;
+
+  // 08. Chiusura & Quadratura
+  totaleEffettivo: number;
+}
+
 
 

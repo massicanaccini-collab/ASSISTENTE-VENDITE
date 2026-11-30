@@ -1,4 +1,5 @@
 import type {
+  DealershipCompanyId,
   DealershipSettingsDoc,
   FormulaCode,
   InsurancePackage,
@@ -286,8 +287,77 @@ export const USED_BRAND_IDS = {
   PROMO: 'usato-promo',
 } as const;
 
+export const NUOVA_4M_USED_BRAND_IDS = {
+  STANDARD: '4m-usato-standard',
+  PROMO: '4m-usato-promo',
+} as const;
+
+export const DEALERSHIP_COMPANIES: Record<
+  DealershipCompanyId,
+  {
+    id: DealershipCompanyId;
+    name: string;
+    shortName: string;
+    tagline: string;
+    logoSrc: string;
+    usedStandardId: string;
+    usedPromoId: string;
+  }
+> = {
+  palmucci: {
+    id: 'palmucci',
+    name: 'Dott. M. Palmucci S.p.A.',
+    shortName: 'Palmucci S.p.A.',
+    tagline: 'Fiat, Jeep, Alfa Romeo, Lancia, Peugeot, Mitsubishi, Leapmotor, DFSK, FAW & Usato',
+    logoSrc: '/assets/aistudio/PALMUCCI_873cd7c5.jpg',
+    usedStandardId: USED_BRAND_IDS.STANDARD,
+    usedPromoId: USED_BRAND_IDS.PROMO,
+  },
+  'nuova-4m': {
+    id: 'nuova-4m',
+    name: 'Nuova 4M S.r.l.',
+    shortName: 'Nuova 4M S.r.l.',
+    tagline: 'Volvo, Mazda, DR, EVO & Veicoli d’Occasione',
+    logoSrc: '/assets/aistudio/NUOVA_4M_d697391d.jpg',
+    usedStandardId: NUOVA_4M_USED_BRAND_IDS.STANDARD,
+    usedPromoId: NUOVA_4M_USED_BRAND_IDS.PROMO,
+  },
+};
+
+export const DEALERSHIP_COMPANY_ORDER: DealershipCompanyId[] = ['palmucci', 'nuova-4m'];
+
+export const NUOVA_4M_BRAND_PRESETS: Array<{ id: string; name: string; accentColor: string }> = [
+  { id: '4m-volvo', name: 'VOLVO', accentColor: '#0B1F42' },
+  { id: '4m-mazda', name: 'MAZDA', accentColor: '#1E293B' },
+  { id: '4m-dr', name: 'DR', accentColor: '#1D4ED8' },
+  { id: '4m-evo', name: 'EVO', accentColor: '#B00014' },
+];
+
 export function isUsedBrandId(brandId: string): boolean {
-  return brandId === USED_BRAND_IDS.STANDARD || brandId === USED_BRAND_IDS.PROMO;
+  return (
+    brandId === USED_BRAND_IDS.STANDARD ||
+    brandId === USED_BRAND_IDS.PROMO ||
+    brandId === NUOVA_4M_USED_BRAND_IDS.STANDARD ||
+    brandId === NUOVA_4M_USED_BRAND_IDS.PROMO
+  );
+}
+
+export function isNuova4mBrandId(brandId: string): boolean {
+  const id = (brandId || '').toLowerCase();
+  return (
+    id.startsWith('4m-') ||
+    id === 'volvo' ||
+    id === 'mazda' ||
+    id === 'dr' ||
+    id === 'evo'
+  );
+}
+
+export function getCompanyUsedBrandIds(companyId: DealershipCompanyId): {
+  STANDARD: string;
+  PROMO: string;
+} {
+  return companyId === 'nuova-4m' ? NUOVA_4M_USED_BRAND_IDS : USED_BRAND_IDS;
 }
 
 export const USED_PARTNER_URLS = {
@@ -376,6 +446,75 @@ export const USED_INSURANCE_PACKAGES: UsedInsurancePackage[] = [
     stellantisCoverage: 'Nessuna polizza inclusa',
     insideaCoverage: 'Nessuna polizza inclusa',
     note: 'Il pacchetto BASIC non prevede polizze assicurative abbinate.',
+  },
+];
+
+export const USED_INSIDEA_INSURANCE_PACKAGES: InsurancePackage[] = [
+  {
+    id: 'used-plat-in',
+    name: 'PLATINUM INSIDEA',
+    provider: 'Deutsche Bank · Avvera · Insidea',
+    tier: 'platinum',
+    swatchBg: '#1E3A8A',
+    voucherReward: 150,
+    coverages: [
+      'FURTO & INCENDIO INSIDEA CLASSIC',
+      'COLLISIONE INSIDEA',
+      'VALORE A NUOVO (DURATA F/I)',
+      'CREDITO PROTETTO',
+      'DRIVE ASSIST PNEUMATICI',
+      'PACCHETTO MANUTENZIONE',
+    ],
+  },
+  {
+    id: 'used-gold-in',
+    name: 'GOLD INSIDEA',
+    provider: 'Deutsche Bank · Avvera · Insidea',
+    tier: 'gold',
+    swatchBg: '#B45309',
+    voucherReward: 100,
+    coverages: [
+      'FURTO & INCENDIO INSIDEA CLASSIC',
+      'COLLISIONE INSIDEA',
+      'VALORE A NUOVO (DURATA F/I)',
+      'CREDITO PROTETTO',
+      'DRIVE ASSIST PNEUMATICI',
+    ],
+  },
+  {
+    id: 'used-silv-in',
+    name: 'SILVER INSIDEA',
+    provider: 'Deutsche Bank · Avvera · Insidea',
+    tier: 'silver',
+    swatchBg: '#475569',
+    voucherReward: 50,
+    coverages: [
+      'FURTO & INCENDIO INSIDEA CLASSIC',
+      'VALORE A NUOVO (DURATA F/I)',
+      'CREDITO PROTETTO',
+      'DRIVE ASSIST PNEUMATICI',
+    ],
+  },
+  {
+    id: 'used-bron-in',
+    name: 'BRONZE INSIDEA',
+    provider: 'Deutsche Bank · Avvera · Insidea',
+    tier: 'bronze',
+    swatchBg: '#78350F',
+    coverages: [
+      'FURTO & INCENDIO INSIDEA CLASSIC',
+      'VALORE A NUOVO (DURATA F/I)',
+      'DRIVE ASSIST PNEUMATICI',
+    ],
+  },
+  {
+    id: 'used-basic-in',
+    name: 'BASIC INSIDEA',
+    provider: 'Deutsche Bank · Avvera · Insidea',
+    tier: 'basic',
+    swatchBg: '#334155',
+    coverages: [],
+    note: 'Il pacchetto BASIC INSIDEA non prevede polizze assicurative abbinate.',
   },
 ];
 

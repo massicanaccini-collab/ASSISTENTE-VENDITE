@@ -16,8 +16,11 @@ import {
 } from 'lucide-react';
 import {
   BRAND_PRESETS,
+  DEALERSHIP_COMPANIES,
+  DEALERSHIP_COMPANY_ORDER,
   FORMULA_META,
   FORMULA_ORDER,
+  NUOVA_4M_BRAND_PRESETS,
   USED_BRAND_IDS,
   isUsedBrandId,
 } from '../constants/packages';
@@ -27,10 +30,12 @@ import {
   saveFormulaTables,
   seedFiatNovember2026,
   seedUsedNovember2026,
+  slugifyBrandId,
   upsertBrand,
 } from '../services/firestoreService';
 import type {
   BrandDoc,
+  DealershipCompanyId,
   DealershipSettingsDoc,
   FinancingTableDoc,
   FormulaCode,
@@ -38,12 +43,14 @@ import type {
   TableRowMap,
 } from '../types';
 import { exportBrandToExcel, parseExcelFile, parsePastedTsv } from '../utils/excelParser';
-import { BrandLogo } from './BrandLogos';
+import { BrandLogo, DealershipCompanyLogo } from './BrandLogos';
 
 type AdminTab = 'import' | 'brands' | 'settings';
 type ImportSourceMode = 'excel' | 'paste';
 
 interface AdminPanelProps {
+  activeCompany: DealershipCompanyId;
+  onSelectCompany: (company: DealershipCompanyId) => void;
   brands: BrandDoc[];
   initialBrandId: string;
   currentBrandTables: Partial<Record<FormulaCode, FinancingTableDoc>>;
@@ -56,6 +63,8 @@ interface AdminPanelProps {
 }
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({
+  activeCompany,
+  onSelectCompany,
   brands,
   initialBrandId,
   currentBrandTables,
@@ -102,7 +111,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   useEffect(() => {
     if (initialBrandId && brands.some((b) => b.id === initialBrandId)) {
       setTargetBrandId(initialBrandId);
-    } else if (!targetBrandId && brands.length > 0) {
+    } else if ((!targetBrandId || !brands.some((b) => b.id === targetBrandId)) && brands.length > 0) {
       setTargetBrandId(brands[0].id);
     }
   }, [initialBrandId, brands, targetBrandId]);
@@ -247,7 +256,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setBusy(true);
     setFeedback(null);
     try {
+      const baseSlug = slugifyBrandId(newBrandName);
+      const prefixedId =
+        activeCompany === 'nuova-4m'
+          ? baseSlug.startsWith('4m-')
+            ? baseSlug
+            : `4m-${baseSlug}`
+          : undefined;
       const newId = await upsertBrand({
+        id: prefixedId,
         name: newBrandName,
         accentColor: newBrandColor,
         periodLabel: newBrandPeriod,
@@ -255,7 +272,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       });
       setFeedback({
         type: 'success',
-        text: `Brand ${newBrandName.toUpperCase()} salvato sul portale. Ora puoi caricare il file Excel mensile.`,
+        text: `Brand ${newBrandName.toUpperCase()} salvato per ${DEALERSHIP_COMPANIES[activeCompany].name}. Ora puoi caricare il file Excel mensile.`,
       });
       setNewBrandName('');
       setNewBrandSort(brands.length + 1);
@@ -390,6 +407,47 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 Torna ai listini
               </button>
             )}
+          </div>
+        </div>
+
+        {/* Dealership Selector Bar */}
+        <div className="mt-5 p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Concessionaria in gestione
+            </div>
+            <div className="font-display font-extrabold text-sm text-[#0B1F42]">
+              {DEALERSHIP_COMPANIES[activeCompany].name}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {DEALERSHIP_COMPANY_ORDER.map((companyId) => {
+              const meta = DEALERSHIP_COMPANIES[companyId];
+              const isSelected = activeCompany === companyId;
+              return (
+                <button
+                  key={companyId}
+                  type="button"
+                  onClick={() => {
+                    onSelectCompany(companyId);
+                    setParsedSheets([]);
+                    setUploadedFileName('');
+                    setFeedback(null);
+                  }}
+                  className={`inline-flex items-center gap-2.5 px-3 py-1.5 rounded-xl border transition-all cursor-pointer ${
+                    isSelected
+                      ? 'bg-white border-[#0B1F42] ring-1 ring-[#0B1F42] shadow-xs'
+                      : 'bg-white/70 border-slate-200 hover:border-slate-400 opacity-80 hover:opacity-100'
+                  }`}
+                >
+                  <DealershipCompanyLogo companyId={companyId} size="sm" />
+                  <span className="font-display font-bold text-xs text-[#0B1F42] whitespace-nowrap">
+                    {meta.shortName}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -791,58 +849,62 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                 <div>
                   <h3 className="font-display font-bold text-sm text-[#0B1F42]">
-                    Aggiungi Brand della Concessionaria
+                    Aggiungi Brand · {DEALERSHIP_COMPANIES[activeCompany].name}
                   </h3>
                   <p className="text-xs text-slate-500">
                     Seleziona un marchio ufficiale per precompilare logo e colore, poi salva.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={handleSeedFiat}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    Ripristina FIAT Novembre 2026
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={handleSeedUsed}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    Ripristina Usato Novembre 2026
-                  </button>
-                </div>
+                {activeCompany === 'palmucci' && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleSeedFiat}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Ripristina FIAT Novembre 2026
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleSeedUsed}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Ripristina Usato Novembre 2026
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5 mb-5">
-                {BRAND_PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => {
-                      setNewBrandName(preset.name);
-                      setNewBrandColor(preset.accentColor);
-                    }}
-                    className={`p-2 bg-white hover:border-[#0B1F42] border rounded-lg cursor-pointer flex items-center justify-center transition-colors ${
-                      newBrandName.toUpperCase() === preset.name
-                        ? 'border-[#B00014] ring-1 ring-[#B00014]'
-                        : 'border-slate-200'
-                    }`}
-                    title={preset.name}
-                  >
-                    <BrandLogo
-                      brandId={preset.id}
-                      brandName={preset.name}
-                      accentColor={preset.accentColor}
-                      size="sm"
-                    />
-                  </button>
-                ))}
+                {(activeCompany === 'nuova-4m' ? NUOVA_4M_BRAND_PRESETS : BRAND_PRESETS).map(
+                  (preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        setNewBrandName(preset.name);
+                        setNewBrandColor(preset.accentColor);
+                      }}
+                      className={`p-2 bg-white hover:border-[#0B1F42] border rounded-lg cursor-pointer flex items-center justify-center transition-colors ${
+                        newBrandName.toUpperCase() === preset.name
+                          ? 'border-[#B00014] ring-1 ring-[#B00014]'
+                          : 'border-slate-200'
+                      }`}
+                      title={preset.name}
+                    >
+                      <BrandLogo
+                        brandId={preset.id}
+                        brandName={preset.name}
+                        accentColor={preset.accentColor}
+                        size="sm"
+                      />
+                    </button>
+                  )
+                )}
               </div>
 
               <form

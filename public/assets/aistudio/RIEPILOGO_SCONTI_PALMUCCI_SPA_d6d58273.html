@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <title>Configurazione Vendite Palmucci Spa</title>
+    <script src="https://tailwindcss.com"></script>
+    <style>
+        @import url('https://googleapis.com');
+        body { font-family: 'Inter', sans-serif; background-color: #f1f5f9; padding: 20px; font-size: 11px; color: #1e293b; }
+        
+        @media print {
+            .no-print { display: none; }
+            body { background: white; padding: 0; }
+            .foglio { border: none; box-shadow: none; max-width: 100%; margin: 0; padding: 0; }
+            .titolo-barra { background-color: #1e293b !important; color: white !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            .oscurato { opacity: 0.15 !important; }
+            .cella-congelata { background-color: #f8fafc !important; opacity: 0.4 !important; }
+        }
+
+        table { width: 100%; border-collapse: collapse; margin-bottom: 16px; border: 1px solid #475569; table-layout: fixed; background: #ffffff; }
+        td { border-bottom: 1px solid #cbd5e1; border-left: 1px solid #475569; border-right: 1px solid #475569; padding: 6px 12px; vertical-align: middle; height: 38px; }
+        
+        .titolo-barra { background-color: #334155; color: #ffffff; font-weight: 700; text-transform: uppercase; font-size: 11px; letter-spacing: 0.05em; border: 1px solid #334155 !important; }
+        .etichetta-grigia { background-color: #f8fafc; font-weight: 600; color: #475569; }
+        
+        input, select { background: transparent; width: 100%; height: 100%; outline: none; font-size: 11px; color: #0f172a; }
+        input:focus, select:focus { background-color: #fef08a; } 
+        
+        .input-valore-evidente { font-size: 13px !important; font-weight: 700 !important; font-family: monospace; }
+        .oscurato { opacity: 0.15; pointer-events: none; background-color: #f1f5f9 !important; filter: blur(0.5px); }
+        .cella-congelata { background-color: #f1f5f9 !important; color: #94a3b8 !important; pointer-events: none; }
+        .delta-positivo { color: #dc2626 !important; font-weight: 800 !important; font-size: 14px !important; text-align: right; font-family: monospace; }
+        .delta-negativo { color: #16a34a !important; font-weight: 800 !important; font-size: 14px !important; text-align: right; font-family: monospace; }
+        .bg-fidelizzante-attivo { background-color: #e0f2fe !important; }
+    </style>
+</head>
+<body>
+
+    <!-- CRUSCOTTO UTENTE SUPERIORE -->
+    <div class="max-w-4xl mx-auto mb-4 bg-slate-800 p-3 rounded-xl shadow flex justify-between items-center no-print border border-slate-700 relative z-50">
+        <span class="text-xs text-slate-200 font-bold uppercase tracking-wider">🏢 Configurazione Vendite Palmucci Spa</span>
+        <button onclick="resetTotaleDati()" class="bg-slate-600 hover:bg-slate-500 text-white font-bold px-4 py-1.5 rounded text-xs shadow transition uppercase">🔄 Reset Manuale</button>
+    </div>
+
+    <!-- CONTENITORE SCHEDA PREVENTIVO -->
+    <div class="max-w-4xl mx-auto bg-white p-8 rounded-xl border border-slate-300 shadow-xl foglio space-y-4 relative z-40">
+        
+        <!-- BARRA DI SELEZIONE UNIFICATA SU UNICA RIGA CON ICONE RICHIESTE 🚗 E 💵 -->
+        <div class="no-print" style="display: flex; gap: 20px; background-color: #1e293b; padding: 16px; border-radius: 12px; border: 2px solid #0f172a; margin-bottom: 20px; box-shadow: inset 0 2px 4px rgba(0,0,0,0.2);">
+            <div style="flex: 1; display: flex; flex-direction: column; gap: 6px;">
+                <label style="font-weight: 900; text-transform: uppercase; font-size: 13px; color: #38bdf8; letter-spacing: 0.05em; padding-left: 4px;">🚗 Tipo di Vettura</label>
+                <select id="tipoVetturaSelect" onchange="gestisciFlussoIniziale()" style="background-color: #ffffff !important; border: 2px solid #cbd5e1 !important; border-radius: 8px !important; padding: 10px 12px !important; font-weight: 800 !important; color: #1e293b !important; font-size: 12px !important; width: 100% !important; height: 42px !important; cursor: pointer; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+                    <option value="" style="font-weight: bold; color: #94a3b8;">-- SELEZIONA OPZIONE --</option>
+                    <option value="NUOVA" style="font-weight: bold;">✨ VETTURA NUOVA</option>
+                    <option value="KMZERO" style="font-weight: bold;">🚗 VETTURA KM ZERO</option>
+                </select>
+            </div>
+            <div style="flex: 1; display: flex; flex-direction: column; gap: 6px;">
+                <label style="font-weight: 900; text-transform: uppercase; font-size: 13px; color: #38bdf8; letter-spacing: 0.05em; padding-left: 4px;">💵 Tipologia di Pagamento</label>
+                <select id="tipoPagamentoSelect" onchange="gestisciFlussoIniziale()" style="background-color: #ffffff !important; border: 2px solid #cbd5e1 !important; border-radius: 8px !important; padding: 10px 12px !important; font-weight: 800 !important; color: #1e293b !important; font-size: 12px !important; width: 100% !important; height: 42px !important; cursor: pointer; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+                    <option value="" style="font-weight: bold; color: #94a3b8;">-- SELEZIONA OPZIONE --</option>
+                    <option value="CONTANTI" style="font-weight: bold;">💰 CONTANTI</option>
+                    <option value="FINANZIATO" style="font-weight: bold;">📈 RATEALE / LEASING E NOLEGGIO</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- CONTENITORE AD AD IMBUTO -->
+        <div id="bloccoPrincipaleContratto" class="oscurato space-y-0">
+            <!-- 01. IDENTIFICAZIONE VEICOLO CON CAMPI TEXT LIBERI EDITABILI -->
+            <table>
+                <tr><td colspan="4" class="titolo-barra">01. Identificazione Veicolo</td></tr>
+                <tr>
+                    <td width="25%" class="etichetta-grigia">Marca Veicolo</td>
+                    <td width="25%">
+                        <select id="anagMarca" class="font-bold uppercase">
+                            <option value="">-- SELEZIONA --</option>
+                            <option value="FIAT">FIAT</option>
+                            <option value="JEEP">JEEP</option>
+                            <option value="LANCIA">LANCIA</option>
+                            <option value="ALFA ROMEO">ALFA ROMEO</option>
+                            <option value="ABARTH">ABARTH</option>
+                            <option value="FIAT PROFESSIONAL">FIAT PROFESSIONAL</option>
+                            <option value="LEAPMOTOR">LEAPMOTOR</option>
+                            <option value="PEUGEOT">PEUGEOT</option>
+                            <option value="PEUGEOT PROFESSIONAL">PEUGEOT PROFESSIONAL</option>
+                            <option value="MITSUBISHI">MITSUBISHI</option>
+                            <option value="DFSK">DFSK</option>
+                            <option value="DR">DR</option>
+                            <option value="EVO">EVO</option>
+                            <option value="MAZDA">MAZDA</option>
+                            <option value="VOLVO">VOLVO</option>
+                        </select>
+                    </td>
+                    <td width="25%" class="etichetta-grigia">Data Contratto</td>
+                    <td width="25%"><input type="date" id="anagData" class="input-valore-evidente text-center"></td>
+                </tr>
+                <tr>
+                    <td class="etichetta-grigia">Modello Veicolo</td>
+                    <td><input type="text" id="anagModello" placeholder="Scrivi Modello..." class="font-bold uppercase input-valore-evidente"></td>
+                    <td class="etichetta-grigia">Allestimento</td>
+                    <td><input type="text" id="anagAllestimento" placeholder="Scrivi Allestimento..." class="font-bold uppercase input-valore-evidente"></td>
+                </tr>
+                <tr>
+                    <td class="etichetta-grigia">Numero Telaio</td>
+                    <td><input type="text" id="anagTelaio" placeholder="Inserisci telaio..." class="uppercase font-mono input-valore-evidente"></td>
+                    <td class="etichetta-grigia">Venditore (Cognome e Nome)</td>
+                    <td><input type="text" id="anagVenditore" placeholder="Cognome e Nome" class="uppercase font-bold"></td>
+                </tr>
+                <tr id="sottoSezioneLinkFiat">
+                    <td class="font-bold text-blue-700 bg-blue-50">Prezzo Link Fiat</td>
+                    <td class="bg-blue-50 font-bold text-blue-700">
+                        <input type="text" id="prezzoLinkFiat" placeholder="€ 0,00" onfocus="rimuoviFormato(this)" onblur="formattaValutaEFormula(this)" class="testo-centro text-blue-700 font-bold input-valore-evidente bg-transparent w-full">
+                    </td>
+                    <td class="bg-blue-50" colspan="2"></td>
+                </tr>
+            </table>
+
+            <!-- 02. KM ZERO E 03. PERMUTA USATO (STRUTTURA FISSA RIGIDA BLOCCATA) -->
+            <table>
+                <tr>
+                    <td id="intestazioneSez2" class="titolo-barra" width="50%" colspan="2">02. Configurazione In Caso di KM Zero</td>
+                    <td class="titolo-barra" width="50%" colspan="2">03. In Caso di Permuta / Valutazione Usato</td>
+                </tr>
+                <tr>
+                    <td id="lblListino" class="etichetta-grigia" width="20%">Prezzo Listino</td>
+                    <td id="cellListino" width="30%"><input type="text" id="listino" placeholder="€ 0,00" onfocus="rimuoviFormato(this)" onblur="formattaValutaEFormula(this)" class="input-valore-evidente text-right w-full"></td>
+                    <td class="etichetta-grigia" width="20%">Fonte Quotazione</td>
+                    <td width="30%"><select id="fonteQuotazione" class="font-bold input-valore-evidente text-center"><option value="">--</option><option value="EUROTAX">EUROTAX</option><option value="QUATTRORUOTE">QUATTRORUOTE</option></select></td>
+                </tr>
+                <tr>
+                    <td id="lblScontoKm" class="etichetta-grigia">Sconto KM Zero</td>
+                    <td id="cellScontoKm"><input type="text" id="scontoKm" placeholder="€ 0,00" onfocus="rimuoviFormato(this)" onblur="formattaValutaEFormula(this)" class="input-valore-evidente text-right w-full"></td>
+                    <td class="etichetta-grigia">Valore Lordo Usato</td>
+                    <td>
+                        <div class="flex items-center justify-between h-full">
+                            <label class="flex items-center space-x-1 cursor-pointer select-none"><input type="checkbox" id="chkUsatoVgf" onchange="calcola()" class="w-3.5 h-3.5 text-zinc-700 rounded border-zinc-400"> <span class="text-[9px] font-bold text-slate-500">USATO VGF</span></label>
+                            <input type="text" id="permutaLordo" placeholder="€ 0,00" onfocus="rimuoviFormato(this)" onblur="formattaValutaEFormula(this)" class="input-valore-evidente text-right w-24 bg-transparent">
+                        </div>
+                    </td>
+                </tr>
+                <tr>
+                    <td id="lblTotKm" class="bg-zinc-50 font-bold uppercase text-[10px] text-right">Totale KM Zero:</td>
+                    <td id="cellTotKm" class="bg-zinc-50"><input type="text" id="prezzoKmZero" placeholder="€ 0,00" class="text-right font-bold w-full bg-transparent input-valore-evidente" readonly></td>
+                    <td class="bg-zinc-50 font-bold text-slate-900">
+                        <div class="flex items-center space-x-2 h-full select-none">
+                            <input type="checkbox" id="chkDettIva" onchange="gestisciAbilitazioneIva(); calcola()" class="w-4 h-4 text-zinc-800 rounded border-zinc-400"> 
+                            <span class="uppercase tracking-tight text-[10px]">⚠️ DETR.IVA 40% NETTO:</span>
+                        </div>
+                    </td>
+                    <td class="bg-zinc-50">
+                        <input type="text" id="permutaNetto" placeholder="€ 0,00" onfocus="rimuoviFormato(this)" onblur="formattaValutaEFormula(this)" class="text-right font-bold w-full bg-transparent cella-congelata input-valore-evidente" readonly>
+                    </td>
+                </tr>
+            </table>
+            <!-- 04. SCONTI CONCESSIONARIA CON PERCENTUALE ATTIVA -->
+            <table>
+                <thead>
+                    <tr>
+                        <td class="titolo-barra" width="45%">04. Sconti Concessionaria (Formule di Calcolo)</td>
+                        <td class="titolo-barra text-center" width="20%">Valore %</td>
+                        <td class="titolo-barra text-right" width="35%">
+                            <div class="flex justify-between items-center">
+                                <span>Importo Calcolato</span>
+                                <button type="button" onclick="aggiungiRigaSconto()" class="bg-white text-slate-900 font-bold px-2 py-0.5 rounded text-[10px] no-print hover:bg-gray-100 shadow-sm">+ SCONTO EX.</button>
+                            </div>
+                        </td>
+                    </tr>
+                </thead>
+                <tbody id="containerSconti">
+                    <tr class="item-sconto-base">
+                        <td class="font-semibold text-xs text-slate-700 bg-slate-50 pl-3">Sconto Concessionaria Standard</td>
+                        <td><input type="number" step="0.1" id="percSconto" placeholder="0.0" oninput="calcola()" class="text-center font-bold text-slate-900 input-valore-evidente"></td>
+                        <td><input type="text" id="valoreScontoValuta" placeholder="€ 0,00" class="text-right w-full bg-transparent input-valore-evidente text-slate-700 font-bold" readonly></td>
+                    </tr>
+                </tbody>
+                <tbody id="containerScontiExtra"></tbody>
+                <tr class="bg-slate-50 font-bold">
+                    <td colspan="2" class="text-right uppercase tracking-wider text-slate-700 text-[10px]">TOTALE SCONTI CONCESSIONARIA:</td>
+                    <td><input type="text" id="totaleSezSconti" class="text-right font-bold bg-transparent w-full input-valore-evidente text-zinc-900" readonly></td>
+                </tr>
+            </table>
+
+            <!-- 05. INCENTIVI CASA MADRE RIGHE DINAMICHE -->
+            <table>
+                <thead>
+                    <tr>
+                        <td class="titolo-barra" width="45%">05. Incentivi Casa Madre (Descrizione Iniziativa)</td>
+                        <td class="titolo-barra text-center" width="20%">Codice</td>
+                        <td class="titolo-barra text-right" width="35%">
+                            <div class="flex justify-between items-center">
+                                <span>Importo</span>
+                                <button type="button" onclick="aggiungiIncentivo()" class="bg-white text-slate-900 font-bold px-2 py-0.5 rounded text-[10px] no-print hover:bg-gray-100 shadow-sm">+ RIGHE</button>
+                            </div>
+                        </td>
+                    </tr>
+                </thead>
+                <tbody id="containerIncentivi"></tbody>
+                <tr class="bg-slate-50 font-bold">
+                    <td colspan="2" class="text-right uppercase tracking-wider text-slate-700 text-[10px]">TOTALE INCENTIVI CASA MADRE:</td>
+                    <td><input type="text" id="totaleIncentivi" class="text-right font-bold bg-transparent w-full input-valore-evidente text-zinc-900" readonly></td>
+                </tr>
+            </table>
+            <!-- 06. SERVIZI OPZIONALI CONTANTI CON RIGHE INSIDEA MULTIPLE ALLINEATE -->
+            <div id="bloccoServiziContanti">
+                <table>
+                    <tr><td class="titolo-barra" colspan="4">06. Servizi Opzionali per Contanti</td></tr>
+                    <tr>
+                        <td class="etichetta-grigia font-bold" width="20%">SERVIZI MOPAR</td>
+                        <td width="35%"><input type="text" placeholder="Scrivi servizio Mopar..." class="font-medium text-xs"></td>
+                        <td class="etichetta-grigia" width="15%">Durata Copertura</td>
+                        <td width="30%">
+                            <div class="flex items-center justify-between">
+                                <select id="durataMopar" class="font-bold w-20 input-valore-evidente text-center"><option value="">--</option><option value="12">12 MESI</option><option value="24">24 MESI</option><option value="36">36 MESI</option><option value="48">48 MESI</option><option value="60">60 MESI</option></select>
+                                <input type="text" id="impMoparContanti" placeholder="€ 0,00" onfocus="rimuoviFormato(this)" onblur="formattaValutaEFormula(this)" class="text-right font-bold w-28 input-valore-evidente">
+                            </div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="etichetta-grigia font-bold">NS. OFFICINA</td>
+                        <td><input type="text" placeholder="Scrivi Manutenzione..." class="font-medium text-xs"></td>
+                        <td class="etichetta-grigia">Durata Intervento</td>
+                        <td>
+                            <div class="flex items-center justify-between">
+                                <select id="durataOfficina" class="font-bold w-20 input-valore-evidente text-center"><option value="">--</option><option value="12">12 MESI</option><option value="24">24 MESI</option><option value="36">36 MESI</option><option value="48">48 MESI</option><option value="60">60 MESI</option></select>
+                                <input type="text" id="impOfficinaContanti" placeholder="€ 0,00" onfocus="rimuoviFormato(this)" onblur="formattaValutaEFormula(this)" class="text-right font-bold w-28 input-valore-evidente">
+                            </div>
+                        </td>
+                    </tr>
+                    <tbody id="containerTabellaInsidea">
+                        <tr class="item-insidea-base">
+                            <td class="etichetta-grigia font-bold" width="20%">POLIZZA INSIDEA</td>
+                            <td width="35%">
+                                <select class="font-bold text-zinc-900 input-valore-evidente w-full">
+                                    <option value="">-- SELEZIONA PACCHETTO --</option>
+                                    <option value="FLEXY">FLEXY (ABBONAMENTO TRIMESTRALE)</option>
+                                    <option value="ONESHOT">ONE SHOT (VERSAMENTO UNICO)</option>
+                                    <option value="SHIELDPACK">🛡️ SHIELD PACK</option>
+                                    <option value="INSIDEALUXURY">💎 INSIDEA LUXURY</option>
+                                </select>
+                            </td>
+                            <td class="etichetta-grigia" width="15%">Durata Polizza</td>
+                            <td width="30%">
+                                <div class="flex items-center justify-between">
+                                    <select class="font-bold w-20 input-valore-evidente text-center"><option value="">--</option><option value="12">12 MESI</option><option value="24">24 MESI</option><option value="36">36 MESI</option><option value="48">48 MESI</option><option value="60">60 MESI</option></select>
+                                    <input type="text" placeholder="€ 0,00" onfocus="rimuoviFormato(this)" onblur="formattaValutaEFormula(this)" class="text-right font-bold w-24 input-valore-evidente bg-transparent">
+                                    <button type="button" onclick="aggiungiRigaInsideaIdentica(this)" class="bg-slate-700 text-white font-bold px-1.5 py-0.5 rounded text-[9px] no-print hover:bg-slate-900 ml-1 shadow-sm">+ INSIDEA</button>
+                                </div>
+                            </td>
+                        </tr>
+                    </tbody>
+                    <tr class="no-print">
+                        <td colspan="2" class="bg-zinc-50 text-[10px] text-zinc-500 font-bold uppercase pl-2">Opzione Agevolata Canone Flexy</td>
+                        <td colspan="2" class="bg-zinc-50">
+                            <label class="flex items-center space-x-2 text-xs font-bold text-zinc-950 cursor-pointer justify-end pr-4"><input type="checkbox" id="chkFlexyOmaggio" onchange="calcola()" class="w-4 h-4 text-zinc-700 rounded"> <span>1° CANONE FLEXY OMAGGIO</span></label>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+            <!-- 07. SVILUPPO FINANZIAMENTI E NOLEGGI CON COPERTURE MULTIPLE -->
+            <div id="bloccoFinanziamenti" style="display: none;">
+                <table>
+                    <tr><td colspan="4" class="titolo-barra">07. Sviluppo Finanziamenti e Noleggi</td></tr>
+                    <tr>
+                        <td width="25%" class="etichetta-grigia">Tipo Finanziamento</td>
+                        <td width="25%">
+                            <select id="tipoFinanziamento" onchange="gestisciSottomenuFinanziamento()" class="font-black text-zinc-900 uppercase">
+                                <option value="">-- SELEZIONA --</option>
+                                <option value="LINEARE">LINEARE</option>
+                                <option value="DOPPIO_PERIODO">DOPPIO PERIODO</option>
+                                <option value="FIDELIZZANTE">FIDELIZZANTE</option>
+                                <option value="LEASING">LEASING</option>
+                                <option value="NOLEGGIO">NOLEGGIO</option>
+                            </select>
+                        </td>
+                        <td colspan="2" class="bg-zinc-50"></td>
+                    </tr>
+                    <tr id="rigaFidelizzante1" style="display: none;" class="bg-fidelizzante-attivo">
+                        <td class="font-bold text-blue-900">Marca Auto</td>
+                        <td><input type="text" id="fidMarca" oninput="validaCampiFidelizzante()" placeholder="Inserisci Marca..." class="font-bold uppercase placeholder-blue-300"></td>
+                        <td width="25%" class="font-bold text-blue-900">Modello Auto</td>
+                        <td width="25%"><input type="text" id="fidModello" oninput="validaCampiFidelizzante()" placeholder="Inserisci Modello..." class="font-bold uppercase placeholder-blue-300"></td>
+                    </tr>
+                    <tr id="rigaFidelizzante2" style="display: none;" class="bg-fidelizzante-attivo">
+                        <td class="font-bold text-blue-900">Motorizzazione</td>
+                        <td><input type="text" id="fidMotore" oninput="validaCampiFidelizzante()" placeholder="Es. 1.0 Hybrid..." class="font-bold uppercase placeholder-blue-300"></td>
+                        <td class="font-bold text-blue-900">Durata Contratto</td>
+                        <td><input type="text" id="fidDurata" oninput="validaCampiFidelizzante()" placeholder="Es. 36 mesi..." class="font-bold uppercase placeholder-blue-300"></td>
+                    </tr>
+                    <tr id="rigaFidelizzante3" style="display: none;" class="bg-fidelizzante-attivo">
+                        <td class="font-bold text-blue-900">Km Previsti</td>
+                        <td><input type="text" id="fidKm" oninput="validaCampiFidelizzante()" placeholder="Es. 30.000 Km..." class="font-bold uppercase placeholder-blue-300"></td>
+                        <td class="font-bold text-blue-900">Valore VGF</td>
+                        <td><input type="text" id="fidVgf" onfocus="rimuoviFormato(this)" onblur="formattaValutaEFormula(this)" oninput="validaCampiFidelizzante()" placeholder="€ 0,00" class="font-bold text-right placeholder-blue-300 input-valore-evidente text-blue-900"></td>
+                    </tr>
+                    <tr id="rigaFinanziariaBlock" class="cella-congelata">
+                        <td class="etichetta-grigia">Società Finanziaria</td>
+                        <td>
+                            <select id="societaFinanziaria" onchange="gestisciSblocchiFinanziaria()" class="font-bold uppercase">
+                                <option value="">-- SELEZIONA FINANZIARIA --</option>
+                                <option value="STELLANTIS">STELLANTIS F.S.</option>
+                                <option value="DEUTSCHE_BANK">DEUTSCHE BANK</option>
+                                <option value="AGOS">AGOS</option>
+                                <option value="FINDOMESTIC">FINDOMESTIC</option>
+                                <option value="SANTANDER">SANTANDER C.B.</option>
+                                <option value="COMPASS">COMPASS</option>
+                                <option value="AVVERA">AVVERA</option>
+                            </select>
+                        </td>
+                        <td colspan="2" class="bg-zinc-50"></td>
+                    </tr>
+                    <tr id="rigaGruppoServiziBlock" class="cella-congelata">
+                        <td class="etichetta-grigia">Gruppo Servizi</td>
+                        <td>
+                            <select id="gruppoServiziSelect" onchange="gestisciSblocchiGruppoServizi()" class="font-bold uppercase">
+                                <option value="">-- SELEZIONA GRUPPO --</option>
+                                <option value="STELLANTIS">SERVIZI STELLANTIS F.S.</option>
+                                <option value="INSIDEA">SERVIZI INSIDEA</option>
+                                <option value="DEUTSCHE_BANK">SERVIZI DEUTSCHE BANK</option>
+                                <option value="AGOS">SERVIZI AGOS</option>
+                                <option value="FINDOMESTIC">SERVIZI FINDOMESTIC</option>
+                                <option value="SANTANDER">SERVIZI SANTANDER</option>
+                            </select>
+                        </td>
+                        <td class="etichetta-grigia text-slate-900 font-bold">
+                            <div class="flex justify-between items-center w-full">
+                                <span>Servizi Compresi</span>
+                                <button type="button" onclick="aggiungiRigaServizioCompreso()" class="bg-slate-700 text-white font-bold px-1.5 py-0.5 rounded text-[9px] no-print hover:bg-slate-900 shadow-sm">+ SERVIZIO</button>
+                            </div>
+                        </td>
+                        <td class="p-0">
+                            <table class="w-full m-0 border-none shadow-none" style="border:none !important;"><tbody id="containerServiziCompresi"></tbody></table>
+                        </td>
+                    </tr>
+                </table>
+                <table>
+                    <tr><td colspan="4" class="titolo-barra">Dati Economici Finanziamento</td></tr>
+                    <tr>
+                        <td width="25%" class="etichetta-grigia">Importo Finanziato</td>
+                        <td width="25%"><input type="text" id="finImporto" placeholder="€ 0,00" onfocus="rimuoviFormato(this)" onblur="formattaValutaEFormula(this)" class="text-right font-bold input-valore-evidente"></td>
+                        <td width="25%" class="etichetta-grigia">Numero Rate</td>
+                        <td width="25%"><input type="number" id="finRate" placeholder="--" class="text-center font-bold input-valore-evidente"></td>
+                    </tr>
+                    <tr>
+                        <td class="etichetta-grigia">Importo Rata</td>
+                        <td><input type="text" id="finImportoRata" placeholder="€ 0,00" onfocus="rimuoviFormato(this)" onblur="formattaValutaEFormula(this)" class="text-right font-bold input-valore-evidente"></td>
+                        <td class="etichetta-grigia">Tasso (%)</td>
+                        <td><input type="number" step="0.01" id="finTasso" placeholder="0.00" class="text-center font-bold input-valore-evidente"></td>
+                    </tr>
+                    <tr>
+                        <td class="etichetta-grigia">Monte Interessi</td>
+                        <td><input type="text" id="finMonteInteressi" placeholder="€ 0,00" onfocus="rimuoviFormato(this)" onblur="formattaValutaEFormula(this)" class="text-right font-bold input-valore-evidente"></td>
+                        <td class="etichetta-grigia">Utile Finanziamento</td>
+                        <td><input type="text" id="finUtile" placeholder="€ 0,00" onfocus="rimuoviFormato(this)" onblur="formattaValutaEFormula(this)" class="text-right font-bold input-valore-evidente"></td>
+                    </tr>
+                </table>
+            </div>
+            <!-- INTERFACCIA DI CHIUSURA AZIENDALE SPECULARE -->
+            <table class="border-2 border-zinc-900 shadow-xl overflow-hidden mt-4">
+                <tr class="font-bold text-center text-xs">
+                    <td width="33%" class="py-3 bg-zinc-100 text-slate-900 border-r border-zinc-400">
+                        <span class="text-slate-500 font-extrabold text-[10px] tracking-wide">TOTALE TEORICO (CALCOLATO)</span><br>
+                        <div class="text-blue-900 text-base font-black font-mono mt-1" id="valoreTotaleTeorico">€ 0,00</div>
+                    </td>
+                    <td width="34%" class="py-3 bg-zinc-100 text-slate-900 border-r border-zinc-400">
+                        <span class="text-slate-500 font-extrabold text-[10px] tracking-wide">TOTALE EFFETTIVO</span><br>
+                        <div class="flex items-center justify-center mt-1">
+                            <input type="text" id="totaleEffettivo" placeholder="€ 0,00" onfocus="rimuoviFormato(this)" onblur="formattaValutaEFormula(this)" class="text-center w-full bg-transparent focus:bg-yellow-200 outline-none p-0 text-slate-950 font-black font-mono tracking-tight" style="font-size: 15px !important; font-weight: 800 !important;">
+                        </div>
+                    </td>
+                    <td width="33%" class="py-3 bg-zinc-100 text-slate-900">
+                        <span class="text-slate-500 font-extrabold text-[10px] tracking-wide">DELTA</span><br>
+                        <div class="text-base font-black font-mono mt-1 text-right pr-4" id="valoreDifferenza">€ 0,00</div>
+                    </td>
+                </tr>
+                <tr><td colspan="4" id="statusBadge" class="text-center text-[10px] font-bold py-1.5 bg-zinc-950 text-zinc-400 uppercase tracking-widest"></td></tr>
+            </table>
+
+            <!-- SEZIONE CONTROLLI E NUOVO RIQUADRO UNICO DOPPIA FIRMA BORDATO CORRETTO -->
+            <div class="flex justify-between items-end pt-4 w-full" style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: 16px;">
+                <!-- Spazio informativo sinistro -->
+                <div class="flex flex-col space-y-1 text-[10px] text-slate-500 no-print" style="width: 30%;">
+                    <div class="p-2 bg-slate-50 rounded border border-dashed border-slate-300 text-green-700 font-bold" style="padding: 8px; background: #f8fafc; border: 1px dashed #cbd5e1; color: #16a34a; font-weight: bold;">✓ RESPONSABILE USATO VERIFICATO — OK REGISTRAZIONE</div>
+                    <div class="p-2 bg-slate-50 rounded border border-dashed border-slate-300 text-slate-400 font-medium" style="padding: 8px; background: #f8fafc; border: 1px dashed #cbd5e1; color: #94a3b8; margin-top: 4px;">SBLOCCO LOGISTICA DIREZIONE GENERALE</div>
+                </div>
+
+                <!-- Nuovo Riquadro Unico Doppia Firma Autorizzazioni con Linee SOTTO al testo -->
+                <div style="width: 65%; display: flex; justify-content: flex-end;">
+                    <div style="border: 2px dashed #475569; border-radius: 12px; padding: 12px 16px; height: 110px; width: 420px; background-color: #f8fafc; display: flex; justify-content: space-between; box-sizing: border-box;">
+                        
+                        <!-- Colonna Sinistra: Firma Resp. Usato -->
+                        <div style="width: 45%; display: flex; flex-direction: column; justify-content: space-between; height: 100%;">
+                            <span style="font-weight: 800; text-transform: uppercase; font-size: 10px; color: #475569; letter-spacing: 0.05em; text-align: center; display: block;">Firma Resp. Usato</span>
+                            <div style="border-top: 2px solid #475569; width: 100%; margin-bottom: 4px;"></div>
+                        </div>
+
+                        <!-- Colonna Destra: Firma Dir. Vendite -->
+                        <div style="width: 45%; display: flex; flex-direction: column; justify-content: space-between; height: 100%;">
+                            <span style="font-weight: 800; text-transform: uppercase; font-size: 10px; color: #475569; letter-spacing: 0.05em; text-align: center; display: block;">Firma Dir. Vendite</span>
+                            <div style="border-top: 2px solid #475569; width: 100%; margin-bottom: 4px;"></div>
+                        </div>
+
+                    </div>
+                </div>
+            </div>
+
+            <!-- TASTO STAMPA PERMANENTE ROSSO SOTTO LE FIRME A DESTRA -->
+            <div class="flex justify-end no-print" style="display: flex; justify-content: flex-end; margin-top: 24px;">
+                <button onclick="window.print()" class="bg-red-600 hover:bg-red-700 text-white font-black px-10 py-4 rounded-xl text-sm shadow-xl transition uppercase tracking-widest h-14 border-2 border-red-800" style="background-color: #dc2626 !important; color: #ffffff !important; font-weight: 900 !important; font-size: 13px !important; padding: 12px 30px; border-radius: 12px; border: 2px solid #991b1b; cursor: pointer; text-transform: uppercase; letter-spacing: 0.1em;">💾 Salva e Genera PDF</button>
+            </div>
+        </div>
+    </div>
+     <!-- ENGINE JAVASCRIPT: LOGICA E FORMULE - PARTE CORRETTA 1 -->
+    <script>
+        function formattaNumeroInValuta(valore) {
+            let num = parseFloat(valore) || 0;
+            let segno = num < 0 ? "-" : "";
+            return segno + "€ " + Math.abs(num).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+
+        function pulisciNumero(valoreStr) {
+            if (!valoreStr) return 0;
+            let pulito = valoreStr.toString().replace(/[^0-9,.-]/g, '').replace('€', '').trim();
+            if (pulito.indexOf('.') !== -1 && pulito.indexOf(',') !== -1) {
+                pulito = pulito.replace(/\./g, '').replace(',', '.');
+            } else { pulito = pulito.replace(',', '.'); }
+            return parseFloat(pulito) || 0;
+        }
+
+        function formattaValutaEFormula(input) {
+            let valorePuro = pulisciNumero(input.value);
+            input.setAttribute('data-valore-puro', valorePuro);
+            input.value = formattaNumeroInValuta(valorePuro);
+            calcola();
+        }
+
+        function rimuoviFormato(input) {
+            let valorePuro = input.getAttribute('data-valore-puro') || pulisciNumero(input.value);
+            input.value = parseFloat(valorePuro) === 0 ? "" : valorePuro;
+        }
+
+        function gestisciAbilitazioneIva() {
+            let flagIva = document.getElementById('chkDettIva').checked;
+            let campoNetto = document.getElementById('permutaNetto');
+            if (flagIva) { campoNetto.classList.remove('cella-congelata'); campoNetto.removeAttribute('readonly'); }
+            else { campoNetto.classList.add('cella-congelata'); campoNetto.setAttribute('readonly', 'true'); campoNetto.value = ""; campoNetto.setAttribute('data-valore-puro', '0'); }
+        }
+
+        function aggiungiRigaSconto() {
+            let container = document.getElementById('containerScontiExtra');
+            let riga = document.createElement('tr'); riga.className = "item-sconto-extra";
+            riga.innerHTML = `<td class="pl-3"><input type="text" placeholder="Scrivi voce sconto extra..." class="text-xs"></td><td><input type="text" value="Extra" class="text-center font-mono opacity-50" readonly></td><td><div class="flex items-center justify-end relative w-full h-full"><input type="text" placeholder="€ 0,00" data-valore-puro="0" onfocus="rimuoviFormato(this)" onblur="formattaValutaEFormula(this)" class="importo-sconto text-right font-bold w-full input-valore-evidente pr-6 bg-transparent"><button type="button" onclick="rimuoviRigaSconto(this)" class="text-red-500 font-bold text-xs absolute right-0 no-print">✕</button></div></td>`;
+            container.appendChild(riga); calcola();
+        }
+        function rimuoviRigaSconto(btn) { btn.closest('tr').remove(); calcola(); }
+
+        function aggiungiIncentivo() {
+            let container = document.getElementById('containerIncentivi');
+            let riga = document.createElement('tr'); riga.className = "item-incentivo";
+            riga.innerHTML = `<td><input type="text" placeholder="Nuova iniziativa..." class="text-xs"></td><td><input type="text" placeholder="Codice" class="text-xs font-bold text-center uppercase"></td><td><div class="flex items-center justify-end relative w-full h-full"><input type="text" placeholder="€ 0,00" data-valore-puro="0" onfocus="rimuoviFormato(this)" onblur="formattaValutaEFormula(this)" class="importo-inc text-right font-bold w-full input-valore-evidente pr-6 bg-transparent"><button type="button" onclick="rimuoviIncentivo(this)" class="text-red-500 font-bold text-xs absolute right-0 no-print">✕</button></div></td>`;
+            container.appendChild(riga); calcola();
+        }
+        function rimuoviIncentivo(btn) { btn.closest('tr').remove(); calcola(); }
+
+        function aggiungiRigaInsideaIdentica(btn) {
+            let rigaAttuale = btn.closest('tr');
+            let nuovaRiga = document.createElement('tr');
+            nuovaRiga.className = "item-insidea-extra";
+            nuovaRiga.innerHTML = `
+                <td class="etichetta-grigia font-bold">POLIZZA INSIDEA</td>
+                <td>
+                    <select class="font-bold text-zinc-900 input-valore-evidente w-full">
+                        <option value="">-- SELEZIONA PACCHETTO --</option>
+                        <option value="FLEXY">FLEXY (ABBONAMENTO TRIMESTRALE)</option>
+                        <option value="ONESHOT">ONE SHOT (VERSAMENTO UNICO)</option>
+                        <option value="SHIELDPACK">🛡️ SHIELD PACK</option>
+                        <option value="INSIDEALUXURY">💎 INSIDEA LUXURY</option>
+                    </select>
+                </td>
+                <td class="etichetta-grigia">Durata Polizza</td>
+                <td>
+                    <div class="flex items-center justify-between">
+                        <select class="font-bold w-20 input-valore-evidente text-center"><option value="">--</option><option value="12">12 MESI</option><option value="24">24 MESI</option><option value="36">36 MESI</option><option value="48">48 MESI</option><option value="60">60 MESI</option></select>
+                        <input type="text" placeholder="€ 0,00" onfocus="rimuoviFormato(this)" onblur="formattaValutaEFormula(this)" class="text-right font-bold w-24 input-valore-evidente bg-transparent">
+                        <button type="button" onclick="rimuoviRigaInsideaIdentica(this)" class="text-red-500 font-bold text-xs ml-2 no-print">✕</button>
+                    </div>
+                </td>`;
+            rigaAttuale.parentNode.insertBefore(nuovaRiga, rigaAttuale.nextSibling);
+        }
+        function rimuoviRigaInsideaIdentica(btn) { btn.closest('tr').remove(); }
+    </script>
+    <!-- ENGINE JAVASCRIPT: LOGICA E FORMULE - PARTE 1 -->
+    <script>
+        function formattaNumeroInValuta(valore) {
+            let num = parseFloat(valore) || 0;
+            let segno = num < 0 ? "-" : "";
+            return segno + "€ " + Math.abs(num).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+
+        function pulisciNumero(valoreStr) {
+            if (!valoreStr) return 0;
+            let pulito = valoreStr.toString().replace(/[^0-9,.-]/g, '').replace('€', '').trim();
+            if (pulito.indexOf('.') !== -1 && pulito.indexOf(',') !== -1) {
+                pulito = pulito.replace(/\./g, '').replace(',', '.');
+            } else { pulito = pulito.replace(',', '.'); }
+            return parseFloat(pulito) || 0;
+        }
+
+        function formattaValutaEFormula(input) {
+            let valorePuro = pulisciNumero(input.value);
+            input.setAttribute('data-valore-puro', valorePuro);
+            input.value = formattaNumeroInValuta(valorePuro);
+            calcola();
+        }
+
+        function rimuoviFormato(input) {
+            let valorePuro = input.getAttribute('data-valore-puro') || pulisciNumero(input.value);
+            input.value = parseFloat(valorePuro) === 0 ? "" : valorePuro;
+        }
+
+        function gestisciAbilitazioneIva() {
+            let flagIva = document.getElementById('chkDettIva').checked;
+            let campoNetto = document.getElementById('permutaNetto');
+            if (flagIva) { campoNetto.classList.remove('cella-congelata'); campoNetto.removeAttribute('readonly'); }
+            else { campoNetto.classList.add('cella-congelata'); campoNetto.setAttribute('readonly', 'true'); campoNetto.value = ""; campoNetto.setAttribute('data-valore-puro', '0'); }
+        }
+
+        function aggiungiRigaSconto() {
+            let container = document.getElementById('containerScontiExtra');
+            let riga = document.createElement('tr'); riga.className = "item-sconto-extra";
+            riga.innerHTML = `<td class="pl-3"><input type="text" placeholder="Scrivi voce sconto extra..." class="text-xs"></td><td><input type="text" value="Extra" class="text-center font-mono opacity-50" readonly></td><td><div class="flex items-center justify-end relative w-full h-full"><input type="text" placeholder="€ 0,00" data-valore-puro="0" onfocus="rimuoviFormato(this)" onblur="formattaValutaEFormula(this)" class="importo-sconto text-right font-bold w-full input-valore-evidente pr-6 bg-transparent"><button type="button" onclick="rimuoviRigaSconto(this)" class="text-red-500 font-bold text-xs absolute right-0 no-print">✕</button></div></td>`;
+            container.appendChild(riga); calcola();
+        }
+        function rimuoviRigaSconto(btn) { btn.closest('tr').remove(); calcola(); }
+
+        function aggiungiIncentivo() {
+            let container = document.getElementById('containerIncentivi');
+            let riga = document.createElement('tr'); riga.className = "item-incentivo";
+            riga.innerHTML = `<td><input type="text" placeholder="Nuova iniziativa..." class="text-xs"></td><td><input type="text" placeholder="Codice" class="text-xs font-bold text-center uppercase"></td><td><div class="flex items-center justify-end relative w-full h-full"><input type="text" placeholder="€ 0,00" data-valore-puro="0" onfocus="rimuoviFormato(this)" onblur="formattaValutaEFormula(this)" class="importo-inc text-right font-bold w-full input-valore-evidente pr-6 bg-transparent"><button type="button" onclick="rimuoviIncentivo(this)" class="text-red-500 font-bold text-xs absolute right-0 no-print">✕</button></div></td>`;
+            container.appendChild(riga); calcola();
+        }
+        function rimuoviIncentivo(btn) { btn.closest('tr').remove(); calcola(); }
+
+        function aggiungiRigaInsideaIdentica(btn) {
+            let rigaAttuale = btn.closest('tr');
+            let nuovaRiga = document.createElement('tr');
+            nuovaRiga.className = "item-insidea-extra";
+            nuovaRiga.innerHTML = `
+                <td class="etichetta-grigia font-bold">POLIZZA INSIDEA</td>
+                <td>
+                    <select class="font-bold text-zinc-900 input-valore-evidente w-full">
+                        <option value="">-- SELEZIONA PACCHETTO --</option>
+                        <option value="FLEXY">FLEXY (ABBONAMENTO TRIMESTRALE)</option>
+                        <option value="ONESHOT">ONE SHOT (VERSAMENTO UNICO)</option>
+                        <option value="SHIELDPACK">🛡️ SHIELD PACK</option>
+                        <option value="INSIDEALUXURY">💎 INSIDEA LUXURY</option>
+                    </select>
+                </td>
+                <td class="etichetta-grigia">Durata Polizza</td>
+                <td>
+                    <div class="flex items-center justify-between">
+                        <select class="font-bold w-20 input-valore-evidente text-center"><option value="">--</option><option value="12">12 MESI</option><option value="24">24 MESI</option><option value="36">36 MESI</option><option value="48">48 MESI</option><option value="60">60 MESI</option></select>
+                        <input type="text" placeholder="€ 0,00" onfocus="rimuoviFormato(this)" onblur="formattaValutaEFormula(this)" class="text-right font-bold w-24 input-valore-evidente bg-transparent">
+                        <button type="button" onclick="rimuoviRigaInsideaIdentica(this)" class="text-red-500 font-bold text-xs ml-2 no-print">✕</button>
+                    </div>
+                </td>`;
+            rigaAttuale.parentNode.insertBefore(nuovaRiga, rigaAttuale.nextSibling);
+        }
+        function rimuoviRigaInsideaIdentica(btn) { btn.closest('tr').remove(); }
+    </script>
+    <!-- ENGINE JAVASCRIPT: LOGICA E FORMULE - PARTE 2 -->
+    <script>
+        function gestisciFlussoIniziale() {
+            let sceltaVettura = document.getElementById('tipoVetturaSelect').value;
+            let sceltaPagamento = document.getElementById('tipoPagamentoSelect').value;
+            let bloccoPrincipale = document.getElementById('bloccoPrincipaleContratto');
+            let bloccoServiziContanti = document.getElementById('bloccoServiziContanti');
+            let bloccoFinanziamenti = document.getElementById('bloccoFinanziamenti');
+
+            if (sceltaVettura === "" || sceltaPagamento === "") { bloccoPrincipale.classList.add('oscurato'); return; }
+            else { bloccoPrincipale.classList.remove('oscurato'); }
+
+            if (sceltaPagamento === "CONTANTI") { bloccoServiziContanti.style.display = "block"; bloccoFinanziamenti.style.display = "none"; azzeraCampiFinanziamento(); }
+            else { bloccoServiziContanti.style.display = "none"; bloccoFinanziamenti.style.display = "block"; azzeraCampiContanti(); }
+
+            let lblListino = document.getElementById('lblListino'); let cellListino = document.getElementById('cellListino');
+            let lblScontoKm = document.getElementById('lblScontoKm'); let cellScontoKm = document.getElementById('cellScontoKm');
+            let lblTotKm = document.getElementById('lblTotKm'); let cellTotKm = document.getElementById('cellTotKm');
+            let rigaLinkFiat = document.getElementById('sottoSezioneLinkFiat');
+
+            if (sceltaVettura === "NUOVA") {
+                if(lblListino) lblListino.classList.add('cella-congelata'); if(cellListino) cellListino.classList.add('cella-congelata');
+                if(lblScontoKm) lblScontoKm.classList.add('cella-congelata'); if(cellScontoKm) cellScontoKm.classList.add('cella-congelata');
+                if(lblTotKm) lblTotKm.classList.add('cella-congelata'); if(cellTotKm) cellTotKm.classList.add('cella-congelata');
+                if(rigaLinkFiat) rigaLinkFiat.classList.remove('oscurato');
+                document.getElementById('listino').value = ""; document.getElementById('scontoKm').value = "";
+                document.getElementById('listino').setAttribute('data-valore-puro', '0'); document.getElementById('scontoKm').setAttribute('data-valore-puro', '0');
+            } else {
+                if(lblListino) lblListino.classList.remove('cella-congelata'); if(cellListino) cellListino.classList.remove('cella-congelata');
+                if(lblScontoKm) lblScontoKm.classList.remove('cella-congelata'); if(cellScontoKm) cellScontoKm.classList.remove('cella-congelata');
+                if(lblTotKm) lblTotKm.classList.remove('cella-congelata'); if(cellTotKm) cellTotKm.classList.remove('cella-congelata');
+                if(rigaLinkFiat) rigaLinkFiat.classList.add('oscurato');
+                document.getElementById('prezzoLinkFiat').value = ""; document.getElementById('prezzoLinkFiat').setAttribute('data-valore-puro', '0');
+            }
+            gestisciSottomenuFinanziamento(); calcola();
+        }
+
+        function gestisciSottomenuFinanziamento() {
+            let tipoFin = document.getElementById('tipoFinanziamento').value;
+            let r1 = document.getElementById('rigaFidelizzante1'); let r2 = document.getElementById('rigaFidelizzante2'); let r3 = document.getElementById('rigaFidelizzante3');
+            let blockFinanziaria = document.getElementById('rigaFinanziariaBlock');
+            if (tipoFin === "FIDELIZZANTE") { r1.style.display = "table-row"; r2.style.display = "table-row"; r3.style.display = "table-row"; validaCampiFidelizzante(); }
+            else { r1.style.display = "none"; r2.style.display = "none"; r3.style.display = "none"; if (blockFinanziaria) blockFinanziaria.classList.remove('cella-congelata'); gestisciSblocchiFinanziaria(); }
+        }
+
+        function validaCampiFidelizzante() {
+            let m = document.getElementById('fidMarca').value.trim(); let mod = document.getElementById('fidModello').value.trim(); let mot = document.getElementById('fidMotore').value.trim();
+            let d = document.getElementById('fidDurata').value.trim(); let k = document.getElementById('fidKm').value.trim(); let v = pulisciNumero(document.getElementById('fidVgf').value);
+            let blockFinanziaria = document.getElementById('rigaFinanziariaBlock');
+            if (m !== "" && mod !== "" && mot !== "" && d !== "" && k !== "" && v > 0) { if (blockFinanziaria) blockFinanziaria.classList.remove('cella-congelata'); }
+            else { if (blockFinanziaria) blockFinanziaria.classList.add('cella-congelata'); document.getElementById('societaFinanziaria').value = ""; rinfrescaTutteLeRigheServizi(); }
+        }
+
+        function gestisciSblocchiFinanziaria() {
+            let fin = document.getElementById('societaFinanziaria').value;
+            let blockServizi = document.getElementById('rigaGruppoServiziBlock');
+            if (fin !== "") { if (blockServizi) blockServizi.classList.remove('cella-congelata'); }
+            else { if (blockServizi) blockServizi.classList.add('cella-congelata'); document.getElementById('gruppoServiziSelect').value = ""; rinfrescaTutteLeRigheServizi(); }
+        }
+
+        function gestisciSblocchiGruppoServizi() { rinfrescaTutteLeRigheServizi(); }
+
+        function aggiungiRigaServizioCompreso() {
+            let container = document.getElementById('containerServiziCompresi');
+            let riga = document.createElement('tr'); riga.className = "riga-servizio-singolo border-b border-slate-100 last:border-none";
+            riga.innerHTML = `<td class="p-1 border-none"><div class="flex items-center justify-between w-full h-full"><select class="select-servizio-specifico font-bold uppercase w-full bg-transparent outline-none text-[11px] text-slate-800"><option value="">-- SELEZIONA PACCHETTO --</option></select><button type="button" onclick="rimuoviRigaServizioCompreso(this)" class="text-red-500 font-bold text-xs ml-2 no-print">✕</button></div></td>`;
+            container.appendChild(riga); popolaSingolaRigaServizio(riga.querySelector('.select-servizio-specifico'));
+        }
+        function rimuoviRigaServizioCompreso(btn) { btn.closest('tr').remove(); }
+
+        function rinfrescaTutteLeRigheServizi() {
+            let selettori = document.getElementsByClassName('select-servizio-specifico');
+            for(let i=0; i<selettori.length; i++) { popolaSingolaRigaServizio(selettori[i]); }
+        }
+
+        function popolaSingolaRigaServizio(tendinaPacc) {
+            let gruppo = document.getElementById('gruppoServiziSelect').value;
+            let valorePrecedente = tendinaPacc.value;
+            tendinaPacc.innerHTML = '<option value="">-- SELEZIONA PACCHETTO --</option>';
+            let opzioni = [];
+            if (gruppo === "STELLANTIS") opzioni = ["SET 1 TOP", "SET 2 TOP", "SET 3 TOP", "SET 1 PLUS", "SET 2 PLUS", "SET 3 PLUS", "FURTO & INCENDIO TOP", "FURTO & INCENDIO PLUS", "FURTO & INCENDIO EASY", "GAP (Ass.perdita valore veicolo)", "CPI", "KASKO", "COLLISIONE", "FRANCHIGIA RIMBORSATA", "PROTEZIONE GRANDINE", "PROTEZIONE PNEUMATICI", "MARCHIATURA"];
+            else if (gruppo === "INSIDEA") opzioni = ["FURTO & INCENDIO PREMIUM", "FURTO & INCENDIO CLASSIC", "FURTO & INCENDIO EASY", "KASKO", "COLLISIONE"];
+            else if (gruppo === "DEUTSCHE_BANK") opzioni = ["FURTO & INCENDIO NET INSURANCE", "FURTO & INCENDIO UNIPOL TOP", "KASKO NET INSURANCE", "COLLISIONE NET INSURANCE", "KASKO UNIPOL", "CREDITO PROTETTO"];
+            else if (gruppo === "AGOS") opzioni = ["FURTO & INCENDIO AGOS", "CREDITO PROTETTO AGOS"];
+            else if (gruppo === "FINDOMESTIC") opzioni = ["FURTO & INCENDIO FINDOMESTIC", "CREDITO PROTETTO FINDOMESTIC"];
+            else if (gruppo === "SANTANDER") opzioni = ["FURTO & INCENDIO SANTANDER", "CREDITO PROTETTO SANTANDER"];
+
+            if (gruppo !== "") {
+                opzioni.forEach(function(opt) { let o = document.createElement('option'); o.value = opt; o.text = opt; tendinaPacc.appendChild(o); });
+                let o1 = document.createElement('option'); o1.value = "SEMPRE NUOVA"; o1.text = "SEMPRE NUOVA"; tendinaPacc.appendChild(o1);
+                let o2 = document.createElement('option'); o2.value = "RCA"; o2.text = "RCA"; tendinaPacc.appendChild(o2);
+            }
+            if(valorePrecedente !== "") { tendinaPacc.value = valorePrecedente; }
+        }
+    </script>
+    <!-- ENGINE JAVASCRIPT: LOGICA E FORMULE - PARTE 3 (CHIUSURA) -->
+    <script>
+        function calcola() {
+            let sceltaVettura = document.getElementById('tipoVetturaSelect').value;
+            let sceltaPagamento = document.getElementById('tipoPagamentoSelect').value;
+            if (sceltaVettura === "" || sceltaPagamento === "") return;
+
+            let listino = pulisciNumero(document.getElementById('listino').value);
+            let scontoKm = pulisciNumero(document.getElementById('scontoKm').value);
+            document.getElementById('prezzoKmZero').value = formattaNumeroInValuta(listino - scontoKm);
+            
+            let permutaLordo = pulisciNumero(document.getElementById('permutaLordo').value);
+            let permutaNetto = pulisciNumero(document.getElementById('permutaNetto').value);
+            let flagIvaAttivo = document.getElementById('chkDettIva').checked;
+            let quotaUsatoRiferimento = flagIvaAttivo ? permutaNetto : permutaLordo;
+
+            let prezzoRif = (sceltaVettura === "NUOVA") ? pulisciNumero(document.getElementById('prezzoLinkFiat').value) : (listino - scontoKm);
+            let baseCalcolo = prezzoRif - 750;
+
+            let percSconto = parseFloat(document.getElementById('percSconto').value) || 0;
+            let valScontoBase = baseCalcolo > 0 ? (baseCalcolo * (percSconto / 100)) : 0;
+            document.getElementById('valoreScontoValuta').value = formattaNumeroInValuta(valScontoBase);
+
+            let totSconti = valScontoBase; 
+            let righeScontiEx = document.getElementsByClassName('importo-sconto');
+            for (let i = 0; i < righeScontiEx.length; i++) { totSconti += pulisciNumero(righeScontiEx[i].value); }
+            document.getElementById('totaleSezSconti').value = formattaNumeroInValuta(totSconti);
+
+            let totInc = 0; let righeInc = document.getElementsByClassName('importo-inc');
+            for (let i = 0; i < righeInc.length; i++) { totInc += pulisciNumero(righeInc[i].value); }
+            document.getElementById('totaleIncentivi').value = formattaNumeroInValuta(totInc);
+
+            let teorico = quotaUsatoRiferimento + scontoKm + totSconti + totInc;
+            document.getElementById('valoreTotaleTeorico').innerHTML = `<span style="font-size: 15px !important; color: #1e3a8a !important; font-weight: 800 !important; font-family: monospace;">${formattaNumeroInValuta(teorico)}</span>`;
+
+            let totaleEffettivo = pulisciNumero(document.getElementById('totaleEffettivo').value);
+            let diff = totaleEffettivo - teorico;
+            let cellaDiff = document.getElementById('valoreDifferenza');
+            
+            if (diff < 0) { cellaDiff.className = "delta-negativo"; cellaDiff.innerText = "-" + formattaNumeroInValuta(Math.abs(diff)); }
+            else if (diff > 0) { cellaDiff.className = "delta-positivo"; cellaDiff.innerText = "+" + formattaNumeroInValuta(diff); }
+            else { cellaDiff.className = "font-black text-sm text-slate-900 text-right pr-4"; cellaDiff.innerText = formattaNumeroInValuta(0); }
+
+            document.getElementById('statusBadge').innerText = "✅ REQUISITI DI QUADRATURA SODDISFATTI";
+        }
+
+        function azzeraCampiFinanziamento() {
+            document.getElementById('tipoFinanziamento').value = ""; document.getElementById('fidMarca').value = ""; document.getElementById('fidModello').value = ""; document.getElementById('fidMotore').value = ""; document.getElementById('fidDurata').value = ""; document.getElementById('fidKm').value = ""; document.getElementById('fidVgf').value = ""; document.getElementById('societaFinanziaria').value = ""; document.getElementById('gruppoServiziSelect').value = ""; document.getElementById('containerServiziCompresi').innerHTML = ""; document.getElementById('finImporto').value = ""; document.getElementById('finRate').value = ""; document.getElementById('finImportoRata').value = ""; document.getElementById('finTasso').value = ""; document.getElementById('finMonteInteressi').value = ""; document.getElementById('finUtile').value = "";
+        }
+
+        function azzeraCampiContanti() {
+            document.getElementById('impMoparContanti').value = ""; document.getElementById('impOfficinaContanti').value = ""; let rEx = document.getElementsByClassName('item-insidea-extra'); while(rEx.length > 0) { rEx[0].parentNode.removeChild(rEx[0]); } let sB = document.querySelector('.item-insidea-base select'); if(sB) sB.value = ""; let iB = document.querySelector('.item-insidea-base input'); if(iB) iB.value = ""; document.getElementById('chkFlexyOmaggio').checked = false;
+        }
+
+        function resetTotaleDati() {
+            document.getElementById('tipoVetturaSelect').value = ""; document.getElementById('tipoPagamentoSelect').value = "";
+            document.getElementById('anagMarca').value = ""; document.getElementById('anagModello').value = ""; document.getElementById('anagAllestimento').value = "";
+            document.getElementById('anagTelaio').value = ""; document.getElementById('anagVenditore').value = ""; document.getElementById('anagData').value = "";
+            document.getElementById('prezzoLinkFiat').value = ""; document.getElementById('listino').value = ""; document.getElementById('scontoKm').value = "";
+            document.getElementById('chkUsatoVgf').checked = false; document.getElementById('permutaLordo').value = "";
+            document.getElementById('chkDettIva').checked = false; gestisciAbilitazioneIva();
+            document.getElementById('percSconto').value = ""; document.getElementById('valoreScontoValuta').value = "";
+            document.getElementById('containerScontiExtra').innerHTML = ""; document.getElementById('containerIncentivi').innerHTML = "";
+            azzeraCampiContanti(); azzeraCampiFinanziamento();
+            document.getElementById('totaleEffettivo').value = ""; document.getElementById('totaleEffettivo').setAttribute('data-valore-puro', '0');
+            document.getElementById('valoreTotaleTeorico').innerHTML = "€ 0,00"; document.getElementById('valoreDifferenza').innerText = "€ 0,00";
+            document.getElementById('bloccoPrincipaleContratto').classList.add('oscurato');
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#112A57" />
+  <!-- Letter P -->
+  <path
+    fill="#FFFFFF"
+    fill-rule="evenodd"
+    d="M15 17.5 H33.5 C40.8 17.5 44.6 21.1 44.6 27.4 C44.6 33.7 40.8 37.3 33.5 37.3 H23.6 V46.5 H15 V17.5 Z M23.6 23.6 V31.2 H32.4 C35.1 31.2 36.4 29.9 36.4 27.4 C36.4 24.9 35.1 23.6 32.4 23.6 H23.6 Z"
+  />
+  <!-- Red diagonal slash -->
+  <polygon points="49.5,16 55.2,16 44.6,48 38.9,48" fill="#C8102E" />
+</svg>

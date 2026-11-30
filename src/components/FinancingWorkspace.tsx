@@ -36,6 +36,7 @@ import {
 } from './FinancingCellRenderer';
 
 interface FinancingWorkspaceProps {
+  dealershipName?: string;
   brand: BrandDoc;
   tables: Partial<Record<FormulaCode, FinancingTableDoc>>;
   loadingTables: boolean;
@@ -72,6 +73,7 @@ function getVoucherForRow(
 }
 
 export const FinancingWorkspace: React.FC<FinancingWorkspaceProps> = ({
+  dealershipName,
   brand,
   tables,
   loadingTables,
@@ -248,6 +250,7 @@ export const FinancingWorkspace: React.FC<FinancingWorkspaceProps> = ({
       const modelName = row['0'] || 'Veicolo Nuovo / Km Zero';
 
       await downloadTariffPdf({
+        dealershipName,
         departmentLabel: `Veicoli Nuovi e Km Zero | ${brand.name}`,
         headline: `${brand.name} - ${modelName}`,
         subheadline: `${FORMULA_META[selectedFormula].label} | Periodo: ${brand.periodLabel}`,
@@ -286,6 +289,12 @@ export const FinancingWorkspace: React.FC<FinancingWorkspaceProps> = ({
                 Listini Finanziari {brand.name}
               </h1>
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-0.5">
+                {dealershipName && (
+                  <>
+                    <span className="font-bold text-[#0B1F42]">{dealershipName}</span>
+                    <span aria-hidden="true">·</span>
+                  </>
+                )}
                 <span className="font-semibold text-slate-700">Periodo: {brand.periodLabel}</span>
                 {activeTable?.sourceFileName && (
                   <>

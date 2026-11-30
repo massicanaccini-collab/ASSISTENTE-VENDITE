@@ -71,10 +71,13 @@ function loadImageAsPngDataUrl(
 function drawCorporateHeader(
   doc: jsPDF,
   documentTitle: string,
-  subtitleRight: string
+  subtitleRight: string,
+  dealershipName?: string
 ): number {
   const pageWidth = doc.internal.pageSize.getWidth();
   const margin = 14;
+  const resolvedCompany = (dealershipName || 'Dott. M. Palmucci S.p.A.').trim();
+  const isNuova4m = resolvedCompany.toUpperCase().includes('4M');
 
   // Navy header plate
   doc.setFillColor(11, 31, 66);
@@ -89,21 +92,36 @@ function drawCorporateHeader(
   doc.roundedRect(margin, 6, 15, 15, 2.5, 2.5, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.text('P', margin + 4.3, 16.2);
-  doc.setFillColor(200, 16, 46);
-  doc.rect(margin + 10.5, 9.2, 1.8, 8.6, 'F');
+  if (isNuova4m) {
+    doc.setFontSize(9.5);
+    doc.text('4M', margin + 7.5, 15.8, { align: 'center' });
+  } else {
+    doc.setFontSize(11);
+    doc.text('P', margin + 4.3, 16.2);
+    doc.setFillColor(200, 16, 46);
+    doc.rect(margin + 10.5, 9.2, 1.8, 8.6, 'F');
+  }
 
   // Corporate name
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
-  doc.text('DOTT. M. PALMUCCI S.p.A.', margin + 19, 13.2);
+  doc.text(
+    safePdfText(isNuova4m ? 'NUOVA 4M S.R.L.' : resolvedCompany.toUpperCase()),
+    margin + 19,
+    13.2
+  );
 
   doc.setTextColor(203, 213, 225);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.2);
-  doc.text('Portale Finanziamenti | Prato - Pistoia - Firenze', margin + 19, 18.8);
+  doc.text(
+    isNuova4m
+      ? 'Gruppo Palmucci | Portale Finanziamenti'
+      : 'Gruppo Palmucci | Prato - Pistoia - Firenze',
+    margin + 19,
+    18.8
+  );
 
   // Right document title & date
   doc.setTextColor(255, 255, 255);
@@ -150,6 +168,7 @@ function drawFooter(doc: jsPDF, printDate: string) {
 }
 
 export interface UsedVehicleTypePdfParams {
+  dealershipName?: string;
   tier: UsedAgeTier;
   tierRuleShort: string;
   tierRuleLong: string;
@@ -170,7 +189,8 @@ export async function downloadUsedVehicleTypePdf(params: UsedVehicleTypePdfParam
   let y = drawCorporateHeader(
     doc,
     "SCHEDA TIPO VEICOLO D'OCCASIONE",
-    `Data: ${params.printDate} | Listino ${params.periodLabel}`
+    `Data: ${params.printDate} | Listino ${params.periodLabel}`,
+    params.dealershipName
   );
 
   // Prominent Assigned Tier Card
@@ -298,6 +318,7 @@ export async function downloadUsedVehicleTypePdf(params: UsedVehicleTypePdfParam
 }
 
 export interface TariffPdfParams {
+  dealershipName?: string;
   departmentLabel: string;
   headline: string;
   subheadline: string;
@@ -323,7 +344,8 @@ export async function downloadTariffPdf(params: TariffPdfParams): Promise<void> 
   let y = drawCorporateHeader(
     doc,
     'SCHEDA TARIFFA FINANZIAMENTO',
-    `Data: ${params.printDate} | Periodo: ${params.periodLabel}`
+    `Data: ${params.printDate} | Periodo: ${params.periodLabel}`,
+    params.dealershipName
   );
 
   // Vehicle & Partner Summary Card

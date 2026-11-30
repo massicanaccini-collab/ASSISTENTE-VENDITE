@@ -1,6 +1,7 @@
 import React from 'react';
 import { USED_PARTNER_URLS } from '../constants/packages';
 import type {
+  DealershipCompanyId,
   DealershipSettingsDoc,
   FormulaCode,
   TableRowMap,
@@ -23,7 +24,7 @@ interface PalmucciLogoProps {
 }
 
 /**
- * Corporate Identity Mark for Dott. M. Palmucci S.p.A. (Dal 1956)
+ * Corporate Identity Mark for Gruppo Palmucci (Dal 1956)
  */
 export const PalmucciLogo: React.FC<PalmucciLogoProps> = ({
   variant = 'light',
@@ -38,7 +39,7 @@ export const PalmucciLogo: React.FC<PalmucciLogoProps> = ({
           viewBox="0 0 38 38"
           className="w-8 h-8 shrink-0"
           role="img"
-          aria-label="Logo Dott. M. Palmucci S.p.A."
+          aria-label="Logo Gruppo Palmucci"
         >
           <defs>
             <linearGradient id="palmucciNavyCompact" x1="0" y1="0" x2="1" y2="1">
@@ -54,7 +55,7 @@ export const PalmucciLogo: React.FC<PalmucciLogoProps> = ({
           <path d="M23.5 28L29.5 10H33l-6 18h-3.5z" fill="#C8102E" />
         </svg>
         <span className="font-display font-extrabold text-[15px] tracking-tight text-[#0B1F42] whitespace-nowrap">
-          Dott. M. Palmucci <span className="font-semibold text-[#B00014]">S.p.A.</span>
+          GRUPPO <span className="text-[#B00014]">PALMUCCI</span>
         </span>
       </div>
     );
@@ -66,7 +67,7 @@ export const PalmucciLogo: React.FC<PalmucciLogoProps> = ({
         viewBox="0 0 56 56"
         className="w-12 h-12 shrink-0 drop-shadow-xs"
         role="img"
-        aria-label="Stemma Dott. M. Palmucci S.p.A."
+        aria-label="Stemma Gruppo Palmucci"
       >
         <defs>
           <linearGradient id="palmucciCrestBg" x1="0" y1="0" x2="1" y2="1">
@@ -109,12 +110,12 @@ export const PalmucciLogo: React.FC<PalmucciLogoProps> = ({
       <div className="min-w-0">
         <div
           className={`font-display font-extrabold tracking-tight leading-none ${
-            isDarkSurface ? 'text-white text-[15px]' : 'text-[#0B1F42] text-base'
+            isDarkSurface ? 'text-white text-base' : 'text-[#0B1F42] text-base'
           }`}
         >
-          DOTT. M. PALMUCCI
-          <span className={`ml-1 font-bold ${isDarkSurface ? 'text-[#F87171]' : 'text-[#B00014]'}`}>
-            S.p.A.
+          GRUPPO
+          <span className={`ml-1.5 font-extrabold ${isDarkSurface ? 'text-[#F87171]' : 'text-[#B00014]'}`}>
+            PALMUCCI
           </span>
         </div>
         <div
@@ -122,9 +123,70 @@ export const PalmucciLogo: React.FC<PalmucciLogoProps> = ({
             isDarkSurface ? 'text-slate-300' : 'text-slate-500'
           }`}
         >
-          Concessionaria Ufficiale · Dal 1956
+          Dott. M. Palmucci S.p.A. · Nuova 4M S.r.l.
         </div>
       </div>
+    </div>
+  );
+};
+
+interface DealershipCompanyLogoProps {
+  companyId: DealershipCompanyId;
+  size?: 'sm' | 'md' | 'lg' | 'xl';
+  className?: string;
+}
+
+/**
+ * Official dealership logo plate for Dott. M. Palmucci S.p.A. and Nuova 4M S.r.l.
+ */
+export const DealershipCompanyLogo: React.FC<DealershipCompanyLogoProps> = ({
+  companyId,
+  size = 'md',
+  className = '',
+}) => {
+  if (companyId === 'nuova-4m') {
+    const dims =
+      size === 'xl'
+        ? 'h-24 sm:h-28 w-full px-5 py-2.5 rounded-xl shadow-[0_2px_10px_rgba(11,31,66,0.06)]'
+        : size === 'lg'
+          ? 'h-16 w-24 px-2 py-1 rounded-xl'
+          : size === 'sm'
+            ? 'h-9 w-14 px-1.5 py-0.5 rounded-lg'
+            : 'h-12 w-18 px-2 py-1 rounded-xl';
+    return (
+      <div
+        className={`bg-white border border-slate-200/90 flex items-center justify-center overflow-hidden shrink-0 select-none ${dims} ${className}`}
+      >
+        <img
+          src="/assets/aistudio/NUOVA_4M_d697391d.jpg"
+          alt="Logo Nuova 4M S.r.l."
+          referrerPolicy="no-referrer"
+          draggable={false}
+          className="w-full h-full object-contain"
+        />
+      </div>
+    );
+  }
+
+  const dims =
+    size === 'xl'
+      ? 'h-24 sm:h-28 w-full px-5 py-2.5 rounded-xl shadow-[0_2px_10px_rgba(11,31,66,0.06)]'
+      : size === 'lg'
+        ? 'h-16 w-48 px-3 py-1.5 rounded-xl'
+        : size === 'sm'
+          ? 'h-9 w-28 px-2 py-1 rounded-lg'
+          : 'h-12 w-40 px-2.5 py-1 rounded-xl';
+  return (
+    <div
+      className={`bg-white border border-slate-200/90 flex items-center justify-center overflow-hidden shrink-0 select-none ${dims} ${className}`}
+    >
+      <img
+        src="/assets/aistudio/PALMUCCI_873cd7c5.jpg"
+        alt="Logo Dott. M. Palmucci S.p.A."
+        referrerPolicy="no-referrer"
+        draggable={false}
+        className="w-full h-full object-contain"
+      />
     </div>
   );
 };
@@ -138,7 +200,9 @@ interface BrandLogoProps {
 }
 
 function normalizeBrandKey(brandId: string | undefined, brandName: string): string {
-  const raw = `${brandId || ''} ${brandName}`.toLowerCase();
+  const idLower = (brandId || '').trim().toLowerCase();
+  const nameLower = (brandName || '').trim().toLowerCase();
+  const raw = `${idLower} ${nameLower}`;
   if (raw.includes('fiat') && (raw.includes('prof') || raw.includes('commercial')))
     return 'fiat-professional';
   if (raw.includes('fiat')) return 'fiat';
@@ -153,6 +217,22 @@ function normalizeBrandKey(brandId: string | undefined, brandName: string): stri
   if (raw.includes('leapmotor') || raw.includes('leap')) return 'leapmotor';
   if (raw.includes('dfsk')) return 'dfsk';
   if (raw.includes('faw')) return 'faw';
+  if (raw.includes('volvo')) return 'volvo';
+  if (raw.includes('mazda')) return 'mazda';
+  if (
+    idLower === '4m-dr' ||
+    idLower === 'dr' ||
+    nameLower === 'dr' ||
+    /(?:^|[\s_-])dr(?:$|[\s_-])/.test(nameLower)
+  )
+    return 'dr';
+  if (
+    idLower === '4m-evo' ||
+    idLower === 'evo' ||
+    nameLower === 'evo' ||
+    /(?:^|[\s_-])evo(?:$|[\s_-])/.test(nameLower)
+  )
+    return 'evo';
   if (raw.includes('usato') || raw.includes('selection')) return 'usato';
   return 'generic';
 }
@@ -234,6 +314,34 @@ const OFFICIAL_BRAND_ASSETS: Record<string, OfficialBrandAsset> = {
     alt: 'Logo ufficiale FAW',
     containerBg: 'bg-[#191919]',
     imgClass: 'w-full h-full object-contain scale-[1.35]',
+    borderClass: 'border-slate-800/80',
+  },
+  volvo: {
+    src: '/assets/aistudio/image_57eae64c.png',
+    alt: 'Logo ufficiale VOLVO',
+    containerBg: 'bg-black',
+    imgClass: 'w-full h-full object-cover scale-[1.04]',
+    borderClass: 'border-slate-800/80',
+  },
+  mazda: {
+    src: '/assets/aistudio/image_b6688503.png',
+    alt: 'Logo ufficiale MAZDA',
+    containerBg: 'bg-black',
+    imgClass: 'w-full h-full object-cover scale-[1.02]',
+    borderClass: 'border-slate-800/80',
+  },
+  dr: {
+    src: '/assets/aistudio/image_3d2471ec.png',
+    alt: 'Logo ufficiale DR',
+    containerBg: 'bg-black',
+    imgClass: 'w-full h-full object-contain scale-[1.16]',
+    borderClass: 'border-slate-800/80',
+  },
+  evo: {
+    src: '/assets/aistudio/image_2853825d.png',
+    alt: 'Logo ufficiale EVO',
+    containerBg: 'bg-black',
+    imgClass: 'w-full h-full object-contain scale-[1.16]',
     borderClass: 'border-slate-800/80',
   },
 };

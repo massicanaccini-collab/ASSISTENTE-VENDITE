@@ -164,7 +164,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           </div>
 
           <div className="relative z-10 pt-6 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
-            <span>Dott. M. Palmucci S.p.A.</span>
+            <span>Gruppo Palmucci · Dott. M. Palmucci S.p.A. · Nuova 4M S.r.l.</span>
             <span>Prato · Pistoia · Firenze</span>
           </div>
         </section>

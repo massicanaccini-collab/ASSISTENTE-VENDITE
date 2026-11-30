@@ -140,7 +140,8 @@ export const BuybackPactModal: React.FC<BuybackPactModalProps> = ({
     concessionariaSede: initialEntity.sede,
     concessionariaIndirizzo: initialEntity.indirizzo,
     concessionariaPiva: initialEntity.piva,
-    consulenteNome: sourceRequest?.venditoreNome || userProfile.displayName,
+    consulenteNome:
+      (userProfile.displayName || userProfile.email || sourceRequest?.venditoreNome || '').trim(),
     protocolloVgf: sourceRequest?.protocollo || '',
 
     clienteTipo: 'PRIVATO',
@@ -575,16 +576,13 @@ export const BuybackPactModal: React.FC<BuybackPactModalProps> = ({
                   </div>
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Nome Venditore / Consulente (riportato nello spazio firma) *
+                      Nome Venditore / Consulente (Automatico dall&apos;account loggato)
                     </label>
                     <input
                       type="text"
+                      readOnly
                       value={form.consulenteNome}
-                      onChange={(e) => updateField('consulenteNome', e.target.value)}
-                      placeholder="Nome e Cognome Venditore"
-                      className={`w-full px-3 py-2 text-sm font-semibold text-[#0B1F42] border rounded-lg ${fieldRing(
-                        !form.consulenteNome.trim()
-                      )}`}
+                      className="w-full px-3 py-2 text-sm font-semibold text-[#0B1F42] bg-slate-50 border border-slate-200 rounded-lg cursor-default outline-none"
                     />
                   </div>
                 </div>

@@ -19,6 +19,7 @@ import { AdminPanel } from './components/AdminPanel';
 import { AuthScreen } from './components/AuthScreen';
 import {
   BrandLogo,
+  DealershipCompanyLogo,
   FinanziariaLogo,
   PalmucciLogo,
   UsedTierLogo,
@@ -29,19 +30,25 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { FinancingWorkspace } from './components/FinancingWorkspace';
 import { InsuranceLegend } from './components/InsuranceLegend';
 import { PortalFooter } from './components/PortalFooter';
+import { FinancingIstruttoriaForm } from './components/FinancingIstruttoriaForm';
 import { SalesDocumentFormatsView } from './components/SalesDocumentFormatsView';
 import { SuiteHub } from './components/SuiteHub';
 import { UsedFinancingWorkspace } from './components/UsedFinancingWorkspace';
 import { UserManagementPanel } from './components/UserManagementPanel';
 import { VgfWorkspace } from './components/vgf/VgfWorkspace';
 import {
+  DEALERSHIP_COMPANIES,
   DEALERSHIP_ID,
   DEFAULT_SETTINGS,
+  NUOVA_4M_BRAND_PRESETS,
+  NUOVA_4M_USED_BRAND_IDS,
   SUITE_ROLE_META,
   USED_BRAND_IDS,
   USED_PARTNER_URLS,
   USED_TIER_META,
   USED_TIER_ORDER,
+  getCompanyUsedBrandIds,
+  isNuova4mBrandId,
   isUsedBrandId,
 } from './constants/packages';
 import { auth } from './firebase';
@@ -59,6 +66,7 @@ import {
 import { getBuiltinFiatBundle, getBuiltinUsedBundle } from './services/localStore';
 import type {
   BrandDoc,
+  DealershipCompanyId,
   DealershipSettingsDoc,
   DepartmentMode,
   FinancingTableDoc,
@@ -70,7 +78,7 @@ import type {
 } from './types';
 import { classifyUsedVehicleAge } from './utils/usedVehicleAge';
 
-type AssistenteSubView = 'workspace' | 'packages' | 'quotatori' | 'admin';
+type AssistenteSubView = 'workspace' | 'packages' | 'quotatori' | 'istruttoria' | 'admin';
 
 function SuiteMadreShell() {
   // 1. Suite Madre Authentication & Profile State (Single Sign-On)
@@ -88,6 +96,7 @@ function SuiteMadreShell() {
   const [roleInvites, setRoleInvites] = useState<RoleInviteDoc[]>([]);
 
   // Assistente Vendite state
+  const [activeCompany, setActiveCompany] = useState<DealershipCompanyId>('palmucci');
   const [department, setDepartment] = useState<DepartmentMode | null>(null);
   const [assistenteView, setAssistenteView] = useState<AssistenteSubView>('workspace');
   const [cloudBrands, setCloudBrands] = useState<BrandDoc[]>([]);
@@ -115,6 +124,7 @@ function SuiteMadreShell() {
 
   const autoSeedAttemptedRef = useRef(false);
   const fawAutoEnsureRef = useRef(false);
+  const nuova4mAutoEnsureRef = useRef(false);
 
   const builtinFiat = useMemo(() => getBuiltinFiatBundle(), []);
   const builtinUsed = useMemo(() => getBuiltinUsedBundle(), []);
@@ -126,6 +136,52 @@ function SuiteMadreShell() {
       periodLabel: 'Listino Attivo',
       dealershipId: DEALERSHIP_ID,
       sortOrder: 95,
+      active: true,
+      rowCounts: { L: 0, V: 0, D: 0, E: 0 },
+      updatedBy: 'builtin',
+    }),
+    []
+  );
+
+  const builtinNuova4mNewBrands = useMemo<BrandDoc[]>(
+    () =>
+      NUOVA_4M_BRAND_PRESETS.map((preset, index) => ({
+        id: preset.id,
+        name: preset.name,
+        accentColor: preset.accentColor,
+        periodLabel: 'Listino Attivo',
+        dealershipId: DEALERSHIP_ID,
+        sortOrder: 200 + index,
+        active: true,
+        rowCounts: { L: 0, V: 0, D: 0, E: 0 },
+        updatedBy: 'builtin',
+      })),
+    []
+  );
+
+  const builtinNuova4mUsedStandard = useMemo<BrandDoc>(
+    () => ({
+      id: NUOVA_4M_USED_BRAND_IDS.STANDARD,
+      name: 'USATO STANDARD · NUOVA 4M',
+      accentColor: '#0B1F42',
+      periodLabel: 'Listino Attivo',
+      dealershipId: DEALERSHIP_ID,
+      sortOrder: 250,
+      active: true,
+      rowCounts: { L: 0, V: 0, D: 0, E: 0 },
+      updatedBy: 'builtin',
+    }),
+    []
+  );
+
+  const builtinNuova4mUsedPromo = useMemo<BrandDoc>(
+    () => ({
+      id: NUOVA_4M_USED_BRAND_IDS.PROMO,
+      name: 'USATO PROMO · NUOVA 4M',
+      accentColor: '#B00014',
+      periodLabel: 'Listino Attivo',
+      dealershipId: DEALERSHIP_ID,
+      sortOrder: 251,
       active: true,
       rowCounts: { L: 0, V: 0, D: 0, E: 0 },
       updatedBy: 'builtin',
@@ -277,40 +333,99 @@ function SuiteMadreShell() {
     }
   }, [canManageExcel, cloudLoaded, cloudBrands]);
 
-  // Assistente Vendite brand lists
+  useEffect(() => {
+    if (canManageExcel && cloudLoaded && !nuova4mAutoEnsureRef.current) {
+      const missingDocs = [
+        ...builtinNuova4mNewBrands,
+        builtinNuova4mUsedStandard,
+        builtinNuova4mUsedPromo,
+      ].filter((item) => !cloudBrands.some((b) => b.id === item.id));
+
+      if (missingDocs.length > 0) {
+        nuova4mAutoEnsureRef.current = true;
+        Promise.all(
+          missingDocs.map((item) =>
+            upsertBrand({
+              id: item.id,
+              name: item.name,
+              accentColor: item.accentColor,
+              periodLabel: item.periodLabel,
+              sortOrder: item.sortOrder,
+              active: true,
+            })
+          )
+        ).catch(() => {});
+      } else {
+        nuova4mAutoEnsureRef.current = true;
+      }
+    }
+  }, [
+    canManageExcel,
+    cloudLoaded,
+    cloudBrands,
+    builtinNuova4mNewBrands,
+    builtinNuova4mUsedStandard,
+    builtinNuova4mUsedPromo,
+  ]);
+
+  const activeCompanyMeta = DEALERSHIP_COMPANIES[activeCompany];
+  const activeUsedIds = useMemo(() => getCompanyUsedBrandIds(activeCompany), [activeCompany]);
+
+  // Assistente Vendite brand lists (filtered by active dealership company)
   const newBrands = useMemo<BrandDoc[]>(() => {
-    const cloudNew = cloudBrands.filter((b) => !isUsedBrandId(b.id));
-    const base = cloudNew.length > 0 ? [...cloudNew] : [builtinFiat.brand];
+    if (activeCompany === 'nuova-4m') {
+      const cloud4m = cloudBrands.filter((b) => !isUsedBrandId(b.id) && isNuova4mBrandId(b.id));
+      const merged = [...cloud4m];
+      for (const preset of builtinNuova4mNewBrands) {
+        if (
+          !merged.some(
+            (b) => b.id === preset.id || b.name.toUpperCase() === preset.name.toUpperCase()
+          )
+        ) {
+          merged.push(preset);
+        }
+      }
+      return merged.sort((a, b) => a.sortOrder - b.sortOrder);
+    }
+
+    const cloudPalmucci = cloudBrands.filter(
+      (b) => !isUsedBrandId(b.id) && !isNuova4mBrandId(b.id)
+    );
+    const base = cloudPalmucci.length > 0 ? [...cloudPalmucci] : [builtinFiat.brand];
     const hasFaw = base.some((b) => b.id === 'faw' || b.name.toUpperCase() === 'FAW');
     if (!hasFaw) {
       base.push(builtinFaw);
     }
     return base;
-  }, [cloudBrands, builtinFiat, builtinFaw]);
+  }, [activeCompany, cloudBrands, builtinFiat, builtinFaw, builtinNuova4mNewBrands]);
 
   const usedStandardBrand = useMemo<BrandDoc>(() => {
-    return (
-      cloudBrands.find((b) => b.id === USED_BRAND_IDS.STANDARD) ?? builtinUsed.standard.brand
-    );
-  }, [cloudBrands, builtinUsed]);
+    const found = cloudBrands.find((b) => b.id === activeUsedIds.STANDARD);
+    if (found) return found;
+    return activeCompany === 'nuova-4m'
+      ? builtinNuova4mUsedStandard
+      : builtinUsed.standard.brand;
+  }, [activeCompany, activeUsedIds.STANDARD, cloudBrands, builtinNuova4mUsedStandard, builtinUsed]);
 
   const usedPromoBrand = useMemo<BrandDoc>(() => {
-    return cloudBrands.find((b) => b.id === USED_BRAND_IDS.PROMO) ?? builtinUsed.promo.brand;
-  }, [cloudBrands, builtinUsed]);
+    const found = cloudBrands.find((b) => b.id === activeUsedIds.PROMO);
+    if (found) return found;
+    return activeCompany === 'nuova-4m' ? builtinNuova4mUsedPromo : builtinUsed.promo.brand;
+  }, [activeCompany, activeUsedIds.PROMO, cloudBrands, builtinNuova4mUsedPromo, builtinUsed]);
 
   const adminBrands = useMemo<BrandDoc[]>(() => {
     return [...newBrands, usedStandardBrand, usedPromoBrand];
   }, [newBrands, usedStandardBrand, usedPromoBrand]);
 
   useEffect(() => {
-    if (
-      assistenteView !== 'admin' &&
-      newBrands.length > 0 &&
-      !newBrands.some((b) => b.id === selectedBrandId)
-    ) {
+    if (assistenteView === 'admin') {
+      if (adminBrands.length > 0 && !adminBrands.some((b) => b.id === selectedBrandId)) {
+        setSelectedBrandId(adminBrands[0].id);
+      }
+    } else if (newBrands.length > 0 && !newBrands.some((b) => b.id === selectedBrandId)) {
       setSelectedBrandId(newBrands[0].id);
     }
-  }, [newBrands, selectedBrandId, assistenteView]);
+  }, [newBrands, adminBrands, selectedBrandId, assistenteView]);
 
   const selectedExistsInCloud = useMemo(
     () => cloudBrands.some((b) => b.id === selectedBrandId),
@@ -341,12 +456,12 @@ function SuiteMadreShell() {
   }, [userProfile?.active, selectedBrandId, selectedExistsInCloud]);
 
   const usedStandardInCloud = useMemo(
-    () => cloudBrands.some((b) => b.id === USED_BRAND_IDS.STANDARD),
-    [cloudBrands]
+    () => cloudBrands.some((b) => b.id === activeUsedIds.STANDARD),
+    [cloudBrands, activeUsedIds.STANDARD]
   );
   const usedPromoInCloud = useMemo(
-    () => cloudBrands.some((b) => b.id === USED_BRAND_IDS.PROMO),
-    [cloudBrands]
+    () => cloudBrands.some((b) => b.id === activeUsedIds.PROMO),
+    [cloudBrands, activeUsedIds.PROMO]
   );
 
   useEffect(() => {
@@ -359,12 +474,14 @@ function SuiteMadreShell() {
     }
 
     setLoadingUsedTables(true);
+    setCloudUsedStandardTables({});
+    setCloudUsedPromoTables({});
     const unsubs: Array<() => void> = [];
 
     if (usedStandardInCloud) {
       unsubs.push(
         subscribeBrandTables(
-          USED_BRAND_IDS.STANDARD,
+          activeUsedIds.STANDARD,
           (tablesMap) => {
             setCloudUsedStandardTables(tablesMap);
             setLoadingUsedTables(false);
@@ -372,14 +489,12 @@ function SuiteMadreShell() {
           () => setLoadingUsedTables(false)
         )
       );
-    } else {
-      setCloudUsedStandardTables({});
     }
 
     if (usedPromoInCloud) {
       unsubs.push(
         subscribeBrandTables(
-          USED_BRAND_IDS.PROMO,
+          activeUsedIds.PROMO,
           (tablesMap) => {
             setCloudUsedPromoTables(tablesMap);
             setLoadingUsedTables(false);
@@ -387,14 +502,19 @@ function SuiteMadreShell() {
           () => setLoadingUsedTables(false)
         )
       );
-    } else {
-      setCloudUsedPromoTables({});
     }
 
     return () => {
       unsubs.forEach((fn) => fn());
     };
-  }, [userProfile?.active, department, usedStandardInCloud, usedPromoInCloud]);
+  }, [
+    userProfile?.active,
+    department,
+    activeUsedIds.STANDARD,
+    activeUsedIds.PROMO,
+    usedStandardInCloud,
+    usedPromoInCloud,
+  ]);
 
   const brandTables = useMemo<Partial<Record<FormulaCode, FinancingTableDoc>>>(() => {
     if (selectedExistsInCloud) return cloudTables;
@@ -405,20 +525,17 @@ function SuiteMadreShell() {
   }, [selectedExistsInCloud, cloudTables, selectedBrandId, builtinFiat, builtinUsed]);
 
   const effectiveUsedStandardTables = useMemo<Partial<Record<FormulaCode, FinancingTableDoc>>>(
-    () =>
-      Object.keys(cloudUsedStandardTables).length > 0
-        ? cloudUsedStandardTables
-        : builtinUsed.standard.tables,
-    [cloudUsedStandardTables, builtinUsed]
+    () => {
+      if (Object.keys(cloudUsedStandardTables).length > 0) return cloudUsedStandardTables;
+      return activeCompany === 'palmucci' ? builtinUsed.standard.tables : {};
+    },
+    [activeCompany, cloudUsedStandardTables, builtinUsed]
   );
 
-  const effectiveUsedPromoTables = useMemo<Partial<Record<FormulaCode, FinancingTableDoc>>>(
-    () =>
-      Object.keys(cloudUsedPromoTables).length > 0
-        ? cloudUsedPromoTables
-        : builtinUsed.promo.tables,
-    [cloudUsedPromoTables, builtinUsed]
-  );
+  const effectiveUsedPromoTables = useMemo<Partial<Record<FormulaCode, FinancingTableDoc>>>(() => {
+    if (Object.keys(cloudUsedPromoTables).length > 0) return cloudUsedPromoTables;
+    return activeCompany === 'palmucci' ? builtinUsed.promo.tables : {};
+  }, [activeCompany, cloudUsedPromoTables, builtinUsed]);
 
   const pendingUsersCount = useMemo(
     () => managedUsers.filter((u) => !u.active).length,
@@ -499,13 +616,7 @@ function SuiteMadreShell() {
     setMobileSidebarOpen(false);
     if (nextModule === 'assistente') {
       setAssistenteView('workspace');
-      if (canUseNuovo && !canUseUsato) {
-        setDepartment('new');
-      } else if (!canUseNuovo && canUseUsato) {
-        setDepartment('used');
-      } else {
-        setDepartment(null);
-      }
+      setDepartment(null);
     }
   };
 
@@ -548,11 +659,27 @@ function SuiteMadreShell() {
     setMobileSidebarOpen(false);
   };
 
+  const handleSwitchCompany = (nextCompany: DealershipCompanyId) => {
+    if (nextCompany === activeCompany) return;
+    setActiveCompany(nextCompany);
+    setMobileSidebarOpen(false);
+  };
+
   const renderAssistenteSidebar = () => (
     <div className="flex flex-col h-full">
-      <div className="bg-[#0B1F42] px-4 py-5 border-b border-slate-800">
-        <PalmucciLogo variant="dark" />
-        <div className="mt-3 pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-300">
+      <div className="bg-[#0B1F42] px-4 py-4 border-b border-slate-800 space-y-3">
+        <div className="flex items-center gap-2.5">
+          <DealershipCompanyLogo companyId={activeCompany} size="sm" />
+          <div className="min-w-0">
+            <div className="font-display font-extrabold text-xs text-white leading-tight truncate">
+              {activeCompanyMeta.name}
+            </div>
+            <div className="text-[10px] text-slate-300 mt-0.5 truncate">
+              Gruppo Palmucci
+            </div>
+          </div>
+        </div>
+        <div className="pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-300">
           <span className="font-semibold">
             {effectiveDepartment === 'used'
               ? 'Portale Finanziamenti · Usato'
@@ -1029,6 +1156,17 @@ function SuiteMadreShell() {
                   >
                     Quotatori Rapidi
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setAssistenteView('istruttoria')}
+                    className={`cursor-pointer whitespace-nowrap ${
+                      assistenteView === 'istruttoria'
+                        ? 'text-[#0B1F42] underline underline-offset-4 decoration-[#B00014] decoration-2'
+                        : 'hover:text-[#0B1F42]'
+                    }`}
+                  >
+                    Istruttoria Finanziamenti
+                  </button>
                 </div>
               </div>
 
@@ -1092,6 +1230,8 @@ function SuiteMadreShell() {
         !showAssistenteWorkspace ? (
           <main className="flex-1 px-4 sm:px-6 py-4">
             <DepartmentSelector
+              activeCompany={activeCompany}
+              onSelectCompany={setActiveCompany}
               onSelectDepartment={(mode) => {
                 setDepartment(mode);
                 setAssistenteView('workspace');
@@ -1137,6 +1277,8 @@ function SuiteMadreShell() {
 
               {assistenteView === 'admin' && canManageExcel ? (
                 <AdminPanel
+                  activeCompany={activeCompany}
+                  onSelectCompany={handleSwitchCompany}
                   brands={adminBrands}
                   initialBrandId={selectedBrandId}
                   currentBrandTables={brandTables}
@@ -1195,8 +1337,28 @@ function SuiteMadreShell() {
                     ))}
                   </div>
                 </section>
+              ) : assistenteView === 'istruttoria' ? (
+                <FinancingIstruttoriaForm
+                  key={`${activeCompany}-${effectiveDepartment}`}
+                  userProfile={userProfile}
+                  onBack={() => setAssistenteView('workspace')}
+                  backLabel={
+                    effectiveDepartment === 'used'
+                      ? 'Torna ai Listini Usato'
+                      : 'Torna ai Listini Brand'
+                  }
+                  initialConcessionaria={
+                    activeCompany === 'nuova-4m'
+                      ? 'Nuova 4M S.r.l.'
+                      : 'Dott. M. Palmucci S.p.A.'
+                  }
+                  initialVehicleType={effectiveDepartment === 'used' ? 'USATO' : 'NUOVO'}
+                />
               ) : effectiveDepartment === 'used' ? (
                 <UsedFinancingWorkspace
+                  dealershipName={activeCompanyMeta.name}
+                  usedStandardBrandId={activeUsedIds.STANDARD}
+                  usedPromoBrandId={activeUsedIds.PROMO}
                   activeTier={selectedUsedTier}
                   onSelectTier={setSelectedUsedTier}
                   plate={usedPlate}
@@ -1228,6 +1390,7 @@ function SuiteMadreShell() {
                 </div>
               ) : activeBrand ? (
                 <FinancingWorkspace
+                  dealershipName={activeCompanyMeta.name}
                   brand={activeBrand}
                   tables={brandTables}
                   loadingTables={loadingCloudTables && Object.keys(brandTables).length === 0}

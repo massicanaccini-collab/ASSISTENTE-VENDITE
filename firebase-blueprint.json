@@ -872,6 +872,46 @@
         "updatedBy",
         "updatedAt"
       ]
+    },
+    "RiepilogoScontiCatalog": {
+      "title": "RiepilogoScontiCatalog",
+      "description": "Catalogo dinamico di finanziarie per azienda, gruppi servizi assicurativi (finanziamenti) e pacchetti assicurativi contanti per il Riepilogo Sconti, modificabile esclusivamente dall'amministratore titolare.",
+      "type": "object",
+      "properties": {
+        "finanziariePalmucciSpa": {
+          "type": "array"
+        },
+        "finanziarieNuova4m": {
+          "type": "array"
+        },
+        "finanziariePalmucciSrl": {
+          "type": "array"
+        },
+        "serviceGroups": {
+          "type": "array"
+        },
+        "cashPackages": {
+          "type": "array"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "finanziariePalmucciSpa",
+        "finanziarieNuova4m",
+        "finanziariePalmucciSrl",
+        "serviceGroups",
+        "cashPackages",
+        "updatedBy",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -918,6 +958,10 @@
     "/buyback_settings/{settingId}": {
       "schema": { "$ref": "#/entities/BuybackClausesSettings" },
       "description": "Clausole economiche e legali ufficiali del Patto di Riacquisto Free-Value gestite dall'Admin."
+    },
+    "/riepilogo_sconti_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/RiepilogoScontiCatalog" },
+      "description": "Catalogo finanziarie e servizi assicurativi (contanti e rateali) del Riepilogo Sconti gestito esclusivamente dal proprietario."
     }
   }
 }
