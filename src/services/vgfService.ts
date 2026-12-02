@@ -15,15 +15,18 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { isNuova4mCertifierEmail } from '../constants/packages';
 import { formatEuro } from '../utils/currency';
 import { isBootstrappedAdminEmail } from './firestoreService';
 import type {
   ApprovalSignatureDoc,
   ApproverWhatsAppContactDoc,
+  ApproverWhatsAppSide,
   BuybackClausesSettingsDoc,
   SignatureMode,
   StaffDirectoryEntryDoc,
   SuiteRole,
+  TradeInCompany,
   UserProfileDoc,
   VgfAuditAction,
   VgfAuditLogDoc,
@@ -189,11 +192,14 @@ export function subscribeVgfRequests(
 
   let ownDocs = new Map<string, VgfRequestDoc>();
   let reviewerDocs = new Map<string, VgfRequestDoc>();
+  let nuova4mDocs = new Map<string, VgfRequestDoc>();
+  const isNuova4mCert = isNuova4mCertifierEmail(userProfile.email);
 
   const emitMerged = () => {
     const merged = new Map<string, VgfRequestDoc>();
     ownDocs.forEach((v, k) => merged.set(k, v));
     reviewerDocs.forEach((v, k) => merged.set(k, v));
+    nuova4mDocs.forEach((v, k) => merged.set(k, v));
     const sorted = Array.from(merged.values()).sort(
       (a, b) => timestampToMillis(b.updatedAt) - timestampToMillis(a.updatedAt)
     );
@@ -236,9 +242,29 @@ export function subscribeVgfRequests(
     }
   );
 
+  let unsubNuova4m: Unsubscribe | null = null;
+  if (isNuova4mCert) {
+    const qNuova4m = query(collection(db, 'vgf_requests'), where('azienda', '==', 'NUOVA 4M SRL'));
+    unsubNuova4m = onSnapshot(
+      qNuova4m,
+      (snap) => {
+        nuova4mDocs = new Map(snap.docs.map((d) => [d.id, d.data() as VgfRequestDoc]));
+        emitMerged();
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, path);
+        } catch (wrapped) {
+          if (onError && wrapped instanceof Error) onError(wrapped);
+        }
+      }
+    );
+  }
+
   return () => {
     unsubOwn();
     unsubReviewer();
+    if (unsubNuova4m) unsubNuova4m();
   };
 }
 
@@ -249,22 +275,67 @@ export function subscribeVgfAuditLogs(
 ): Unsubscribe {
   const isBootstrapped = isBootstrappedAdminEmail(userProfile.email);
   const colRef = collection(db, 'vgf_requests', requestId, 'audit_log');
-  const q = isBootstrapped
-    ? colRef
-    : query(colRef, where('visibleToUids', 'array-contains', userProfile.uid));
 
-  return onSnapshot(
-    q,
+  if (isBootstrapped) {
+    return onSnapshot(
+      colRef,
+      (snap) => {
+        const logs = snap.docs
+          .map((d) => d.data() as VgfAuditLogDoc)
+          .sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt));
+        onData(logs);
+      },
+      () => {
+        onData([]);
+      }
+    );
+  }
+
+  const isNuova4mCert = isNuova4mCertifierEmail(userProfile.email);
+  let visibleLogs = new Map<string, VgfAuditLogDoc>();
+  let nuova4mLogs = new Map<string, VgfAuditLogDoc>();
+
+  const emitMerged = () => {
+    const merged = new Map<string, VgfAuditLogDoc>();
+    visibleLogs.forEach((v, k) => merged.set(k, v));
+    nuova4mLogs.forEach((v, k) => merged.set(k, v));
+    const logs = Array.from(merged.values()).sort(
+      (a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt)
+    );
+    onData(logs);
+  };
+
+  const unsubVisible = onSnapshot(
+    query(colRef, where('visibleToUids', 'array-contains', userProfile.uid)),
     (snap) => {
-      const logs = snap.docs
-        .map((d) => d.data() as VgfAuditLogDoc)
-        .sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt));
-      onData(logs);
+      visibleLogs = new Map(snap.docs.map((d) => [d.id, d.data() as VgfAuditLogDoc]));
+      emitMerged();
     },
     () => {
-      onData([]);
+      visibleLogs = new Map();
+      emitMerged();
     }
   );
+
+  let unsubNuova4m: Unsubscribe | null = null;
+  if (isNuova4mCert) {
+    unsubNuova4m = onSnapshot(
+      query(colRef, where('azienda', '==', 'NUOVA 4M SRL')),
+      (snap) => {
+        nuova4mLogs = new Map(snap.docs.map((d) => [d.id, d.data() as VgfAuditLogDoc]));
+        emitMerged();
+      },
+      () => {
+        nuova4mLogs = new Map();
+        emitMerged();
+      }
+    );
+  }
+
+  return () => {
+    unsubVisible();
+    if (unsubNuova4m) unsubNuova4m();
+  };
 }
 
 async function appendAuditLog(params: {
@@ -274,10 +345,11 @@ async function appendAuditLog(params: {
   vgfValore: number;
   dettagli: string;
   visibleToUids: string[];
+  azienda?: TradeInCompany;
 }): Promise<void> {
   const logId = `log_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const ref = doc(db, 'vgf_requests', params.requestId, 'audit_log', logId);
-  await setDoc(ref, {
+  const payload: Record<string, unknown> = {
     id: logId,
     requestId: params.requestId,
     actorUid: params.actor.uid,
@@ -288,10 +360,15 @@ async function appendAuditLog(params: {
     dettagli: params.dettagli.trim().slice(0, 600),
     visibleToUids: params.visibleToUids.slice(0, 30),
     createdAt: serverTimestamp(),
-  });
+  };
+  if (params.azienda) {
+    payload.azienda = params.azienda;
+  }
+  await setDoc(ref, payload);
 }
 
 export interface VgfRequestFormInput {
+  azienda: TradeInCompany;
   clienteNomeProp: string;
   clienteCognome: string;
   tipoVgf: VgfType;
@@ -351,6 +428,7 @@ export async function createVgfRequest(
     venditoreUid: actor.uid,
     venditoreNome: actor.displayName.trim().slice(0, 120),
     sede: actor.sede.trim().slice(0, 80) || 'Prato',
+    azienda: input.azienda,
     reviewerUids,
     clienteNome,
     clienteNomeProp,
@@ -394,8 +472,9 @@ export async function createVgfRequest(
       actor,
       azione: 'RICHIESTA_CREATA',
       vgfValore: vgfProposto,
-      dettagli: `Richiesta ${protocollo} creata per ${clienteNome} (${payload.marca} ${payload.modello}).`,
+      dettagli: `Richiesta ${protocollo} (${input.azienda}) creata per ${clienteNome} (${payload.marca} ${payload.modello}).`,
       visibleToUids: buildVisibleAuditUids(payload, actor.uid),
+      azienda: input.azienda,
     });
     return requestId;
   } catch (error) {
@@ -436,6 +515,7 @@ export async function updateVgfRequestDetails(
 
   try {
     await updateDoc(doc(db, 'vgf_requests', existing.id), {
+      azienda: input.azienda,
       reviewerUids,
       clienteNome,
       clienteNomeProp,
@@ -471,8 +551,9 @@ export async function updateVgfRequestDetails(
       actor,
       azione: 'RICHIESTA_AGGIORNATA',
       vgfValore: vgfProposto,
-      dettagli: `Dati pratica aggiornati (VGF proposto ${formatEuro(vgfProposto)}). Firme reimpostate in attesa.`,
+      dettagli: `Dati pratica aggiornati (${input.azienda}, VGF proposto ${formatEuro(vgfProposto)}). Firme reimpostate in attesa.`,
       visibleToUids: buildVisibleAuditUids({ venditoreUid: existing.venditoreUid, reviewerUids }, actor.uid),
+      azienda: input.azienda,
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `vgf_requests/${existing.id}`);
@@ -599,7 +680,14 @@ export async function submitVgfApproval(params: {
               ? 'FIRMA_RESP_NUOVO'
               : 'FIRMA_RESP_USATO';
 
-    const sideLabel = side === 'nuovo' ? 'Resp. Nuovo' : 'Resp. Usato';
+    const isNuova4m = request.azienda === 'NUOVA 4M SRL';
+    const sideLabel = isNuova4m
+      ? side === 'nuovo'
+        ? 'Nuova 4M (M. Muffi)'
+        : 'Usato Nuova 4M (M. Parenti)'
+      : side === 'nuovo'
+        ? 'Resp. Nuovo'
+        : 'Resp. Usato';
     const detailText =
       decision === 'RESPINTO'
         ? `${sideLabel} ha respinto la pratica. ${safeNote}`
@@ -616,6 +704,7 @@ export async function submitVgfApproval(params: {
       vgfValore: decision === 'RESPINTO' ? 0 : isUfficiale ? vgfFinaleCertificato : safeAmount,
       dettagli: detailText,
       visibleToUids: buildVisibleAuditUids(request, actor.uid),
+      azienda: request.azienda,
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `vgf_requests/${request.id}`);
@@ -649,6 +738,7 @@ export async function toggleVgfFreeze(params: {
         ? `Certificato congelato da ${actor.displayName}. Motivo: ${reason || 'Blocco Direzione'}.`
         : `Certificato sbloccato da ${actor.displayName}.`,
       visibleToUids: buildVisibleAuditUids(request, actor.uid),
+      azienda: request.azienda,
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `vgf_requests/${request.id}`);
@@ -673,26 +763,34 @@ export async function deleteVgfRequest(requestId: string): Promise<void> {
   }
 }
 
-export async function getWhatsAppContacts(): Promise<{
+export interface VgfWhatsAppContactsMap {
   nuovo: ApproverWhatsAppContactDoc | null;
   usato: ApproverWhatsAppContactDoc | null;
-}> {
+  nuova4m_muffi: ApproverWhatsAppContactDoc | null;
+  nuova4m_parenti: ApproverWhatsAppContactDoc | null;
+}
+
+export async function getWhatsAppContacts(): Promise<VgfWhatsAppContactsMap> {
   try {
-    const [nSnap, uSnap] = await Promise.all([
+    const [nSnap, uSnap, mSnap, pSnap] = await Promise.all([
       getDoc(doc(db, 'whatsapp_confermatori', 'nuovo')),
       getDoc(doc(db, 'whatsapp_confermatori', 'usato')),
+      getDoc(doc(db, 'whatsapp_confermatori', 'nuova4m_muffi')),
+      getDoc(doc(db, 'whatsapp_confermatori', 'nuova4m_parenti')),
     ]);
     return {
       nuovo: nSnap.exists() ? (nSnap.data() as ApproverWhatsAppContactDoc) : null,
       usato: uSnap.exists() ? (uSnap.data() as ApproverWhatsAppContactDoc) : null,
+      nuova4m_muffi: mSnap.exists() ? (mSnap.data() as ApproverWhatsAppContactDoc) : null,
+      nuova4m_parenti: pSnap.exists() ? (pSnap.data() as ApproverWhatsAppContactDoc) : null,
     };
   } catch {
-    return { nuovo: null, usato: null };
+    return { nuovo: null, usato: null, nuova4m_muffi: null, nuova4m_parenti: null };
   }
 }
 
 export async function saveWhatsAppContact(params: {
-  side: 'nuovo' | 'usato';
+  side: ApproverWhatsAppSide;
   responsabileUid: string;
   responsabileNome: string;
   telefono: string;

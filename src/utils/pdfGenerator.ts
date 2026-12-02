@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import type { FinanziariaKey } from '../components/BrandLogos';
+import { getSuiteCompanyMeta } from '../constants/packages';
 import type { BuybackPactData, UsedAgeTier, VgfRequestDoc } from '../types';
 import { appendBuybackPactPagesToDoc, stampBuybackFooters } from './buybackPdfGenerator';
 import { computeVgfKmTotali, formatEuro, formatItalianNumber } from './currency';
@@ -693,6 +694,8 @@ function renderVgfCertificateOnDoc(
     year: 'numeric',
   });
 
+  const companyMeta = getSuiteCompanyMeta(req.azienda);
+  const isNuova4m = req.azienda === 'NUOVA 4M SRL';
   const docTitle = req.isUfficiale
     ? 'CERTIFICATO UFFICIALE VALORE VGF'
     : 'SCHEDA RICHIESTA VALORE VGF (BOZZA)';
@@ -700,7 +703,8 @@ function renderVgfCertificateOnDoc(
   let y = drawCorporateHeader(
     doc,
     docTitle,
-    `Protocollo: ${req.protocollo} | Data: ${todayStr}`
+    `Protocollo: ${req.protocollo} | Data: ${todayStr}`,
+    companyMeta.label
   );
 
   // Frozen Alert Banner
@@ -897,7 +901,13 @@ function renderVgfCertificateOnDoc(
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.2);
-  doc.text('DOPPIA VALIDAZIONE E FIRME RESPONSABILI (NUOVO + USATO)', margin + 4, y + 5.1);
+  doc.text(
+    isNuova4m
+      ? 'DOPPIA VALIDAZIONE E FIRME NUOVA 4M S.R.L. (M. MUFFI + M. PARENTI)'
+      : 'DOPPIA VALIDAZIONE E FIRME RESPONSABILI (NUOVO + USATO)',
+    margin + 4,
+    y + 5.1
+  );
   y += 10.5;
 
   const sigBoxGap = 6;
@@ -905,8 +915,16 @@ function renderVgfCertificateOnDoc(
   const sigBoxH = 54;
 
   const signatures = [
-    { title: 'RESPONSABILE NUOVO', sig: req.approvazioneNuovo, x: margin },
-    { title: 'RESPONSABILE USATO', sig: req.approvazioneUsato, x: margin + sigBoxW + sigBoxGap },
+    {
+      title: isNuova4m ? 'DIREZIONE NUOVA 4M (M. MUFFI)' : 'RESPONSABILE NUOVO',
+      sig: req.approvazioneNuovo,
+      x: margin,
+    },
+    {
+      title: isNuova4m ? 'RESPONSABILE USATO (M. PARENTI)' : 'RESPONSABILE USATO',
+      sig: req.approvazioneUsato,
+      x: margin + sigBoxW + sigBoxGap,
+    },
   ];
 
   signatures.forEach(({ title, sig, x }) => {

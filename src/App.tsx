@@ -50,6 +50,7 @@ import {
   USED_TIER_ORDER,
   getCompanyUsedBrandIds,
   isNuova4mBrandId,
+  isNuova4mCertifierEmail,
   isUsedBrandId,
 } from './constants/packages';
 import { auth } from './firebase';
@@ -206,7 +207,9 @@ function SuiteMadreShell() {
   const canUseAssistente = canUseNuovo || canUseUsato;
   const canUseVgf = Boolean(
     userProfile?.active &&
-      (userProfile.role === 'admin' || userProfile.allowedApps.includes('certificazione_vgf'))
+      (userProfile.role === 'admin' ||
+        userProfile.allowedApps.includes('certificazione_vgf') ||
+        isNuova4mCertifierEmail(userProfile.email))
   );
   const canUsePermuta = Boolean(userProfile?.active);
 

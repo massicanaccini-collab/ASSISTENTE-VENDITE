@@ -13,14 +13,26 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
-import { TRADE_IN_COMPANIES, TRADE_IN_PHOTO_SLOTS } from '../../constants/packages';
+import {
+  NUOVA_4M_BACKUP_CERTIFIER_EMAIL,
+  NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
+  TRADE_IN_COMPANIES,
+  TRADE_IN_PHOTO_SLOTS,
+} from '../../constants/packages';
 import {
   buildTradeInWhatsAppUrl,
+  canUserCertifyTradeIn,
   certifyTradeIn,
+  getTradeInWhatsAppRecipients,
   loadTradeInPhotos,
   toggleFreezeTradeIn,
 } from '../../services/tradeInService';
-import type { TradeInDoc, TradeInPhotoSlotKey, UserProfileDoc } from '../../types';
+import type {
+  TradeInDoc,
+  TradeInPhotoSlotKey,
+  TradeInWhatsAppConfigDoc,
+  UserProfileDoc,
+} from '../../types';
 import { formatEuro, formatItalianNumber } from '../../utils/currency';
 import { downloadTradeInCertificatePdf } from '../../utils/tradeInPdfGenerator';
 import { CarDamageMap } from './CarDamageMap';
@@ -28,7 +40,7 @@ import { CarDamageMap } from './CarDamageMap';
 interface TradeInDetailModalProps {
   tradeIn: TradeInDoc;
   userProfile: UserProfileDoc;
-  managerWhatsappNumber: string;
+  whatsAppConfig: TradeInWhatsAppConfigDoc;
   onClose: () => void;
 }
 
@@ -71,15 +83,18 @@ function formatItalianDate(iso: string): string {
 export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
   tradeIn,
   userProfile,
-  managerWhatsappNumber,
+  whatsAppConfig,
   onClose,
 }) => {
-  // STRICT BUSINESS RULES:
-  // 1. ONLY Responsabile Usato (role === 'resp_usato') can certify — NOT admin, NOT titolare, NOT back_office, NOT sellers!
-  const canCertify = userProfile.role === 'resp_usato';
+  // STRICT BUSINESS RULES (mirrored 1-to-1 in Firestore rules):
+  // 1. NUOVA 4M SRL: ONLY maurizio.muffi@nuova4m.it OR massimiliano.parenti@palmucci.it can certify.
+  //    PALMUCCI SPA / PALMUCCI SRL: ONLY Responsabile Usato (role === 'resp_usato') can certify.
+  //    Admin / Titolare / Back Office / Sellers are strictly denied for all 3 companies!
+  const isNuova4m = tradeIn.company === 'NUOVA 4M SRL';
+  const canCertify = canUserCertifyTradeIn(userProfile, tradeIn.company);
   // 2. ONLY Titolare (role === 'titolare') can freeze / unfreeze!
   const canFreeze = userProfile.role === 'titolare';
-  // 3. Certificate PDF print/download ONLY AFTER Resp. Usato certification AND NOT frozen!
+  // 3. Certificate PDF print/download ONLY AFTER official certification AND NOT frozen!
   const isCertified =
     tradeIn.status === 'CERTIFICATO' &&
     Boolean(tradeIn.certificateCode) &&
@@ -131,7 +146,7 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
   }, [tradeIn.id, tradeIn.photoCount]);
 
   const companyMeta = TRADE_IN_COMPANIES.find((c) => c.value === tradeIn.company);
-  const waUrl = buildTradeInWhatsAppUrl(tradeIn, managerWhatsappNumber);
+  const waRecipients = getTradeInWhatsAppRecipients(tradeIn.company, whatsAppConfig);
 
   const handleCertifySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -243,16 +258,19 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <a
-              href={waUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Invia riepilogo su WhatsApp"
-              className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
-            >
-              <MessageCircle className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">WhatsApp</span>
-            </a>
+            {waRecipients.map((rec) => (
+              <a
+                key={rec.key}
+                href={buildTradeInWhatsAppUrl(tradeIn, rec.phone)}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={rec.label}
+                className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{rec.shortLabel}</span>
+              </a>
+            ))}
             <button
               type="button"
               onClick={onClose}
@@ -337,7 +355,7 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
               }`}
             >
               <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
-                Valore Certificato Resp. Usato
+                {isNuova4m ? 'Valore Certificato Nuova 4M' : 'Valore Certificato Resp. Usato'}
               </div>
               <div
                 className={`font-display text-2xl font-extrabold tabular-nums mt-1 ${
@@ -350,8 +368,10 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
               </div>
               <div className="text-xs text-slate-600 mt-1">
                 {isCertified
-                  ? `Certificato da ${tradeIn.certifiedByName || 'Resp. Usato'} · ${formatTs(tradeIn.certifiedAt)}`
-                  : 'Certificazione riservata al Responsabile Usato'}
+                  ? `Certificato da ${tradeIn.certifiedByName || 'Certificatore'} · ${formatTs(tradeIn.certifiedAt)}`
+                  : isNuova4m
+                    ? 'Riservato a M. Muffi o, in alternativa, M. Parenti'
+                    : 'Certificazione riservata al Responsabile Usato'}
               </div>
             </div>
 
@@ -374,7 +394,9 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
                   <p className="text-xs text-slate-500 mt-1 flex items-start gap-1.5">
                     <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
                     <span>
-                      Stampa abilitata esclusivamente dopo la certificazione del Responsabile Usato.
+                      {isNuova4m
+                        ? 'Stampa abilitata esclusivamente dopo la certificazione di Maurizio Muffi o Massimiliano Parenti.'
+                        : 'Stampa abilitata esclusivamente dopo la certificazione del Responsabile Usato.'}
                     </span>
                   </p>
                 )}
@@ -416,7 +438,9 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
                     <div className="flex items-center gap-2">
                       <ShieldCheck className="w-4 h-4 text-emerald-700" />
                       <h3 className="font-display font-bold text-sm text-[#0B1F42]">
-                        Rilascio Certificato Ufficiale — Area Responsabile Usato
+                        {isNuova4m
+                          ? 'Rilascio Certificato Ufficiale — Area Certificatore Nuova 4M S.r.l.'
+                          : 'Rilascio Certificato Ufficiale — Area Responsabile Usato'}
                       </h3>
                     </div>
                     <span className="text-xs text-slate-500">
@@ -509,10 +533,22 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
                 <div className="flex items-start gap-2.5 text-xs text-slate-600">
                   <ShieldAlert className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
                   <span>
-                    <strong>Modalità sola consultazione certificazione:</strong> il rilascio del
-                    certificato ufficiale di permuta è consentito{' '}
-                    <strong>esclusivamente al Responsabile Usato</strong> (non abilitato per il
-                    profilo corrente).
+                    <strong>Modalità sola consultazione certificazione:</strong>{' '}
+                    {isNuova4m ? (
+                      <>
+                        per <strong>Nuova 4M S.r.l.</strong> il rilascio del certificato ufficiale di
+                        permuta è consentito esclusivamente a{' '}
+                        <strong className="font-mono">{NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}</strong> o,
+                        in alternativa, a{' '}
+                        <strong className="font-mono">{NUOVA_4M_BACKUP_CERTIFIER_EMAIL}</strong>.
+                      </>
+                    ) : (
+                      <>
+                        il rilascio del certificato ufficiale di permuta è consentito{' '}
+                        <strong>esclusivamente al Responsabile Usato</strong> (non abilitato per il
+                        profilo corrente).
+                      </>
+                    )}
                   </span>
                 </div>
               )}

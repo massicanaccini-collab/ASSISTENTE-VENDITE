@@ -10,6 +10,8 @@ import {
   X,
 } from 'lucide-react';
 import {
+  NUOVA_4M_BACKUP_CERTIFIER_EMAIL,
+  NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
   TRADE_IN_COMPANIES,
   TRADE_IN_FUEL_GEARBOX_PRESETS,
   TRADE_IN_PHOTO_SLOTS,
@@ -20,6 +22,7 @@ import {
   buildTradeInWhatsAppUrl,
   compressImageFileToDataUrl,
   createTradeInWithPhotos,
+  getTradeInWhatsAppRecipients,
 } from '../../services/tradeInService';
 import type {
   TradeInCompany,
@@ -28,6 +31,7 @@ import type {
   TradeInPhotoSlotKey,
   TradeInPurchaseType,
   TradeInVatRegime,
+  TradeInWhatsAppConfigDoc,
   UserProfileDoc,
 } from '../../types';
 import { CarDamageMap } from './CarDamageMap';
@@ -35,14 +39,14 @@ import { CustomerSignatureCanvas } from './CustomerSignatureCanvas';
 
 interface TradeInFormModalProps {
   userProfile: UserProfileDoc;
-  managerWhatsappNumber: string;
+  whatsAppConfig: TradeInWhatsAppConfigDoc;
   onClose: () => void;
   onCreated: (created: TradeInDoc) => void;
 }
 
 export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
   userProfile,
-  managerWhatsappNumber,
+  whatsAppConfig,
   onClose,
   onCreated,
 }) => {
@@ -177,7 +181,8 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
   };
 
   if (createdDoc) {
-    const waUrl = buildTradeInWhatsAppUrl(createdDoc, managerWhatsappNumber);
+    const waRecipients = getTradeInWhatsAppRecipients(createdDoc.company, whatsAppConfig);
+    const isNuova4mCreated = createdDoc.company === 'NUOVA 4M SRL';
     return (
       <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4">
         <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
@@ -204,21 +209,32 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
               </p>
               <p className="text-xs text-emerald-900">
                 La pratica è stata registrata in stato <strong>IN ATTESA</strong>. La stampa del
-                certificato ufficiale si sbloccherà automaticamente non appena il{' '}
-                <strong>Responsabile Usato</strong> avrà certificato il valore.
+                certificato ufficiale si sbloccherà automaticamente non appena{' '}
+                {isNuova4mCreated ? (
+                  <>
+                    <strong>Maurizio Muffi</strong> (o, in alternativa,{' '}
+                    <strong>Massimiliano Parenti</strong>)
+                  </>
+                ) : (
+                  <strong>il Responsabile Usato</strong>
+                )}{' '}
+                avrà certificato il valore.
               </p>
             </div>
 
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
-              <a
-                href={waUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
-              >
-                <MessageCircle className="w-4 h-4" />
-                Avvisa Resp. Usato su WhatsApp
-              </a>
+            <div className="flex flex-wrap items-center justify-end gap-2.5">
+              {waRecipients.map((rec) => (
+                <a
+                  key={rec.key}
+                  href={buildTradeInWhatsAppUrl(createdDoc, rec.phone)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  {rec.label}
+                </a>
+              ))}
               <button
                 type="button"
                 onClick={onClose}
@@ -360,6 +376,16 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                 />
               </div>
             </div>
+
+            {company === 'NUOVA 4M SRL' && (
+              <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-[#0B1F42]">
+                <strong>Instradamento Certificazione Nuova 4M S.r.l.:</strong> la permuta potrà
+                essere certificata esclusivamente da{' '}
+                <strong className="font-mono">{NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}</strong> o, in
+                alternativa, da{' '}
+                <strong className="font-mono">{NUOVA_4M_BACKUP_CERTIFIER_EMAIL}</strong>.
+              </div>
+            )}
           </section>
 
           {/* 02. Scheda Tecnica Permuta */}
@@ -672,8 +698,17 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
           {/* Sticky Footer Actions */}
           <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
             <p className="text-[11px] text-slate-500">
-              La pratica sarà inviata al <strong>Responsabile Usato</strong> per la certificazione
-              ufficiale del valore.
+              {company === 'NUOVA 4M SRL' ? (
+                <>
+                  La pratica sarà instradata a <strong>Maurizio Muffi</strong> (o, in alternativa,{' '}
+                  <strong>Massimiliano Parenti</strong>) per la certificazione ufficiale.
+                </>
+              ) : (
+                <>
+                  La pratica sarà inviata al <strong>Responsabile Usato</strong> per la
+                  certificazione ufficiale del valore.
+                </>
+              )}
             </p>
             <div className="flex items-center justify-end gap-2.5 shrink-0">
               <button

@@ -8,7 +8,7 @@ import {
   ShieldCheck,
   Users,
 } from 'lucide-react';
-import { SUITE_ROLE_META } from '../constants/packages';
+import { SUITE_ROLE_META, isNuova4mCertifierEmail } from '../constants/packages';
 import type { SuiteModuleView, UserProfileDoc } from '../types';
 import { PalmucciLogo } from './BrandLogos';
 
@@ -27,7 +27,10 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
   const canUseNuovo = isAdmin || userProfile.allowedApps.includes('assistente_nuovo');
   const canUseUsato = isAdmin || userProfile.allowedApps.includes('assistente_usato');
   const canUseAssistente = canUseNuovo || canUseUsato;
-  const canUseVgf = isAdmin || userProfile.allowedApps.includes('certificazione_vgf');
+  const canUseVgf =
+    isAdmin ||
+    userProfile.allowedApps.includes('certificazione_vgf') ||
+    isNuova4mCertifierEmail(userProfile.email);
   const canUsePermuta = Boolean(userProfile.active);
 
   const roleMeta = SUITE_ROLE_META[userProfile.role];

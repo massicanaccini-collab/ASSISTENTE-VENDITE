@@ -12,7 +12,11 @@ import {
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { TRADE_IN_PHOTO_SLOTS } from '../constants/packages';
+import {
+  TRADE_IN_PHOTO_SLOTS,
+  getSuiteCompanyMeta,
+  isNuova4mCertifierEmail,
+} from '../constants/packages';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type {
   TradeInCompany,
@@ -23,8 +27,25 @@ import type {
   TradeInPurchaseType,
   TradeInVatRegime,
   TradeInWhatsAppConfigDoc,
+  UserProfileDoc,
 } from '../types';
 import { formatEuro, formatItalianNumber } from '../utils/currency';
+
+/**
+ * Mirrors Firestore security rules 1-to-1:
+ * - NUOVA 4M SRL: ONLY maurizio.muffi@nuova4m.it OR massimiliano.parenti@palmucci.it
+ * - PALMUCCI SPA / PALMUCCI SRL: ONLY role === 'resp_usato'
+ * Admin / Titolare / Back Office / Sellers are strictly denied for all companies.
+ */
+export function canUserCertifyTradeIn(
+  userProfile: Pick<UserProfileDoc, 'role' | 'email'>,
+  company: TradeInCompany
+): boolean {
+  if (company === 'NUOVA 4M SRL') {
+    return isNuova4mCertifierEmail(userProfile.email);
+  }
+  return userProfile.role === 'resp_usato';
+}
 
 const ALLOWED_PHOTO_SLOTS = new Set<TradeInPhotoSlotKey>(
   TRADE_IN_PHOTO_SLOTS.map((s) => s.key)
@@ -447,10 +468,22 @@ export function subscribeTradeInWhatsAppConfig(
         onData({
           managerWhatsappNumber:
             typeof raw.managerWhatsappNumber === 'string' ? raw.managerWhatsappNumber : '',
+          nuova4mPrimaryWhatsappNumber:
+            typeof raw.nuova4mPrimaryWhatsappNumber === 'string'
+              ? raw.nuova4mPrimaryWhatsappNumber
+              : '',
+          nuova4mBackupWhatsappNumber:
+            typeof raw.nuova4mBackupWhatsappNumber === 'string'
+              ? raw.nuova4mBackupWhatsappNumber
+              : '',
           updatedAt: raw.updatedAt,
         });
       } else {
-        onData({ managerWhatsappNumber: '' });
+        onData({
+          managerWhatsappNumber: '',
+          nuova4mPrimaryWhatsappNumber: '',
+          nuova4mBackupWhatsappNumber: '',
+        });
       }
     },
     (error) => {
@@ -465,31 +498,105 @@ export function subscribeTradeInWhatsAppConfig(
   );
 }
 
-export async function saveTradeInWhatsAppConfig(rawPhone: string): Promise<string> {
-  const normalized = normalizeWhatsAppDigits(rawPhone);
+function validateNormalizedWhatsApp(raw: string, fieldLabel: string): string {
+  const normalized = normalizeWhatsAppDigits(raw);
   if (normalized && (normalized.length < 8 || normalized.length > 15)) {
-    throw new Error('Inserisci un numero WhatsApp valido (8-15 cifre, es. 393331234567).');
+    throw new Error(
+      `Numero WhatsApp non valido per "${fieldLabel}" (8-15 cifre, es. 393331234567).`
+    );
   }
+  return normalized;
+}
+
+export async function saveTradeInWhatsAppConfig(input: {
+  managerWhatsappNumber: string;
+  nuova4mPrimaryWhatsappNumber?: string;
+  nuova4mBackupWhatsappNumber?: string;
+}): Promise<TradeInWhatsAppConfigDoc> {
+  const managerWhatsappNumber = validateNormalizedWhatsApp(
+    input.managerWhatsappNumber || '',
+    'Responsabile Usato Palmucci'
+  );
+  const nuova4mPrimaryWhatsappNumber = validateNormalizedWhatsApp(
+    input.nuova4mPrimaryWhatsappNumber || '',
+    'Nuova 4M · Maurizio Muffi'
+  );
+  const nuova4mBackupWhatsappNumber = validateNormalizedWhatsApp(
+    input.nuova4mBackupWhatsappNumber || '',
+    'Nuova 4M · Massimiliano Parenti'
+  );
+
   const path = 'appSettings/whatsapp';
   try {
     await setDoc(doc(db, 'appSettings', 'whatsapp'), {
-      managerWhatsappNumber: normalized,
+      managerWhatsappNumber,
+      nuova4mPrimaryWhatsappNumber,
+      nuova4mBackupWhatsappNumber,
       updatedAt: serverTimestamp(),
     });
-    return normalized;
+    return {
+      managerWhatsappNumber,
+      nuova4mPrimaryWhatsappNumber,
+      nuova4mBackupWhatsappNumber,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
+export interface TradeInWhatsAppRecipient {
+  key: string;
+  label: string;
+  shortLabel: string;
+  phone: string;
+}
+
+export function getTradeInWhatsAppRecipients(
+  company: TradeInCompany,
+  config: TradeInWhatsAppConfigDoc
+): TradeInWhatsAppRecipient[] {
+  if (company === 'NUOVA 4M SRL') {
+    const muffiPhone = config.nuova4mPrimaryWhatsappNumber || '';
+    const parentiPhone = config.nuova4mBackupWhatsappNumber || config.managerWhatsappNumber || '';
+    const list: TradeInWhatsAppRecipient[] = [
+      {
+        key: 'muffi',
+        label: 'Avvisa M. Muffi (Nuova 4M)',
+        shortLabel: 'WA M. Muffi',
+        phone: muffiPhone,
+      },
+    ];
+    if (parentiPhone) {
+      list.push({
+        key: 'parenti',
+        label: 'Avvisa M. Parenti (Alternativa)',
+        shortLabel: 'WA M. Parenti',
+        phone: parentiPhone,
+      });
+    }
+    return list;
+  }
+
+  return [
+    {
+      key: 'palmucci_usato',
+      label: 'Avvisa Resp. Usato su WhatsApp',
+      shortLabel: 'WhatsApp',
+      phone: config.managerWhatsappNumber || '',
+    },
+  ];
+}
+
 export function buildTradeInWhatsAppUrl(
   tradeIn: TradeInDoc,
-  managerWhatsappNumber: string
+  targetWhatsappNumber: string
 ): string {
-  const cleanPhone = normalizeWhatsAppDigits(managerWhatsappNumber);
+  const cleanPhone = normalizeWhatsAppDigits(targetWhatsappNumber);
+  const companyLabel = getSuiteCompanyMeta(tradeIn.company).label;
+  const isNuova4m = tradeIn.company === 'NUOVA 4M SRL';
   const lines = [
-    `*GRUPPO PALMUCCI — RICHIESTA CERTIFICAZIONE PERMUTA*`,
-    `Azienda: ${tradeIn.company}`,
+    `*${companyLabel.toUpperCase()} — RICHIESTA CERTIFICAZIONE PERMUTA*`,
+    `Azienda: ${companyLabel}`,
     `Venditore: ${tradeIn.sellerName}`,
     `Cliente: ${tradeIn.customerName}`,
     `Acquisto: ${tradeIn.purchaseType} · ${tradeIn.purchasedModel}`,
@@ -503,7 +610,9 @@ export function buildTradeInWhatsAppUrl(
     `Valore proposto: ${formatEuro(tradeIn.proposedValue)}`,
     tradeIn.status === 'CERTIFICATO' && tradeIn.certificateCode
       ? `*CERTIFICATO UFFICIALE:* ${formatEuro(tradeIn.certifiedValue ?? 0)} (Cod. ${tradeIn.certificateCode})`
-      : `Stato: IN ATTESA DI CERTIFICAZIONE RESP. USATO`,
+      : isNuova4m
+        ? `Stato: IN ATTESA DI CERTIFICAZIONE NUOVA 4M (M. MUFFI / M. PARENTI)`
+        : `Stato: IN ATTESA DI CERTIFICAZIONE RESP. USATO`,
   ];
 
   const text = encodeURIComponent(lines.join('\n'));

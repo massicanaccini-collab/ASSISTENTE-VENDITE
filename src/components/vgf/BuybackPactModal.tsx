@@ -48,12 +48,21 @@ interface BuybackPactModalProps {
 
 const DEALERSHIP_ENTITIES = [
   {
+    company: 'PALMUCCI SPA' as const,
     name: 'Dott. M. Palmucci S.p.A.',
     sede: 'Prato',
     indirizzo: 'Viale Montegrappa 264, 59100 Prato',
     piva: '00257630970',
   },
   {
+    company: 'NUOVA 4M SRL' as const,
+    name: 'Nuova 4M S.r.l.',
+    sede: 'Prato',
+    indirizzo: 'Viale Montegrappa 264, 59100 Prato',
+    piva: '',
+  },
+  {
+    company: 'PALMUCCI SRL' as const,
     name: 'Palmucci S.r.l.',
     sede: 'Pistoia',
     indirizzo: 'Via Mariotti 19, 51100 Pistoia',
@@ -83,9 +92,13 @@ function generatePactNumber(source?: VgfRequestDoc | null): string {
   return `PR-${year}-${suffix}`;
 }
 
-function pickInitialEntity(sedeHint?: string) {
+function pickInitialEntity(azienda?: VgfRequestDoc['azienda'], sedeHint?: string) {
+  if (azienda) {
+    const matched = DEALERSHIP_ENTITIES.find((e) => e.company === azienda);
+    if (matched) return matched;
+  }
   if (sedeHint && /pistoia/i.test(sedeHint)) {
-    return DEALERSHIP_ENTITIES[1];
+    return DEALERSHIP_ENTITIES[2];
   }
   return DEALERSHIP_ENTITIES[0];
 }
@@ -110,7 +123,10 @@ export const BuybackPactModal: React.FC<BuybackPactModalProps> = ({
 }) => {
   const isAdmin = userProfile.role === 'admin';
   const initialDate = todayIso();
-  const initialEntity = pickInitialEntity(sourceRequest?.sede || userProfile.sede);
+  const initialEntity = pickInitialEntity(
+    sourceRequest?.azienda,
+    sourceRequest?.sede || userProfile.sede
+  );
   const initialDuration: VgfDurationMonths = sourceRequest?.durataMesi || 36;
   const initialKmAnnui = sourceRequest?.kmAnnui || 15000;
   const initialKmTotali = computeVgfKmTotali(

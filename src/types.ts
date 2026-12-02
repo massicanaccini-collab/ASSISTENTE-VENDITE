@@ -200,6 +200,7 @@ export interface ApprovalSignatureDoc {
 export interface VgfRequestDoc {
   id: string;
   protocollo: string;
+  azienda?: TradeInCompany;
   venditoreUid: string;
   venditoreNome: string;
   sede: string;
@@ -258,6 +259,7 @@ export type VgfAuditAction =
 export interface VgfAuditLogDoc {
   id: string;
   requestId: string;
+  azienda?: TradeInCompany;
   actorUid: string;
   actorNome: string;
   actorRole: SuiteRole;
@@ -268,8 +270,10 @@ export interface VgfAuditLogDoc {
   createdAt?: unknown;
 }
 
+export type ApproverWhatsAppSide = 'nuovo' | 'usato' | 'nuova4m_muffi' | 'nuova4m_parenti';
+
 export interface ApproverWhatsAppContactDoc {
-  side: 'nuovo' | 'usato';
+  side: ApproverWhatsAppSide;
   responsabileUid: string;
   responsabileNome: string;
   telefono: string;
@@ -776,6 +780,8 @@ export interface TradeInPhotoDoc {
 
 export interface TradeInWhatsAppConfigDoc {
   managerWhatsappNumber: string;
+  nuova4mPrimaryWhatsappNumber?: string;
+  nuova4mBackupWhatsappNumber?: string;
   updatedAt?: unknown;
 }
 

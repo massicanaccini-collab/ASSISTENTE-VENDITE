@@ -16,20 +16,26 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  NUOVA_4M_BACKUP_CERTIFIER_EMAIL,
+  NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
   SUITE_ROLE_META,
   VGF_STATUS_META,
   VGF_TYPE_META,
+  getSuiteCompanyMeta,
   getVgfFormulaAlert,
+  isNuova4mBackupCertifierEmail,
+  isNuova4mCertifierEmail,
+  isNuova4mPrimaryCertifierEmail,
 } from '../../constants/packages';
 import {
   formatTimestamp,
   submitVgfApproval,
   subscribeVgfAuditLogs,
   toggleVgfFreeze,
+  type VgfWhatsAppContactsMap,
 } from '../../services/vgfService';
 import type {
   ApprovalSignatureDoc,
-  ApproverWhatsAppContactDoc,
   SignatureMode,
   UserProfileDoc,
   VgfAuditLogDoc,
@@ -43,10 +49,7 @@ import { SignaturePad } from './SignaturePad';
 interface VgfDetailModalProps {
   request: VgfRequestDoc;
   userProfile: UserProfileDoc;
-  whatsAppContacts: {
-    nuovo: ApproverWhatsAppContactDoc | null;
-    usato: ApproverWhatsAppContactDoc | null;
-  };
+  whatsAppContacts: VgfWhatsAppContactsMap;
   onClose: () => void;
   onEditRequest: (req: VgfRequestDoc) => void;
   onOpenBuybackPact?: (req: VgfRequestDoc) => void;
@@ -95,6 +98,12 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
   const isRespUsato = userProfile.role === 'resp_usato';
   const isBackOffice = userProfile.role === 'back_office';
 
+  const companyMeta = getSuiteCompanyMeta(request.azienda);
+  const isNuova4m = request.azienda === 'NUOVA 4M SRL';
+  const isNuova4mPrimary = isNuova4mPrimaryCertifierEmail(userProfile.email);
+  const isNuova4mBackup = isNuova4mBackupCertifierEmail(userProfile.email);
+  const isNuova4mCert = isNuova4mCertifierEmail(userProfile.email);
+
   const isFrozen = Boolean(request.congelato);
   const isFinalized = request.stato === 'CERTIFICATO' || request.stato === 'RESPINTO';
   const isCertifiedReady = Boolean(request.isUfficiale && !isFrozen);
@@ -102,11 +111,16 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
   const canSignNuovo =
     !isFrozen &&
     !isFinalized &&
-    (isAdmin || (isRespNuovo && request.reviewerUids.includes(userProfile.uid)));
+    (isNuova4m
+      ? isNuova4mPrimary
+      : isAdmin || (isRespNuovo && request.reviewerUids.includes(userProfile.uid)));
+
   const canSignUsato =
     !isFrozen &&
     !isFinalized &&
-    (isAdmin || (isRespUsato && request.reviewerUids.includes(userProfile.uid)));
+    (isNuova4m
+      ? isNuova4mBackup
+      : isAdmin || (isRespUsato && request.reviewerUids.includes(userProfile.uid)));
 
   const canFreeze = isAdmin || isTitolare;
 
@@ -114,8 +128,7 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
     !isFrozen &&
     !isFinalized &&
     (isAdmin ||
-      isRespNuovo ||
-      isRespUsato ||
+      (isNuova4m ? isNuova4mCert : isRespNuovo || isRespUsato) ||
       (!isTitolare &&
         !isBackOffice &&
         request.venditoreUid === userProfile.uid &&
@@ -208,12 +221,17 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
     title: string,
     side: 'nuovo' | 'usato',
     sig: ApprovalSignatureDoc,
-    canSign: boolean
+    canSign: boolean,
+    assignedEmailHint?: string
   ) => {
     const isApproved =
       sig.validazioneFlag && (sig.stato === 'APPROVATO' || sig.stato === 'RETTIFICATO');
-    const waContact = whatsAppContacts[side];
-    const waMessage = `Gruppo Palmucci - Richiesta firma VGF (${request.protocollo}): Cliente ${request.clienteNome}, ${request.marca} ${request.modello}, VGF proposto ${formatEuro(request.vgfProposto)}.`;
+    const waContact = isNuova4m
+      ? side === 'nuovo'
+        ? whatsAppContacts.nuova4m_muffi
+        : whatsAppContacts.nuova4m_parenti || whatsAppContacts.usato
+      : whatsAppContacts[side];
+    const waMessage = `${companyMeta.label} - Richiesta firma VGF (${request.protocollo}): Cliente ${request.clienteNome}, ${request.marca} ${request.modello}, VGF proposto ${formatEuro(request.vgfProposto)}.`;
 
     return (
       <div
@@ -233,6 +251,9 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
             <div className="font-display font-bold text-sm text-[#0B1F42] mt-0.5">
               {sig.responsabileNome || 'In attesa di firma'}
             </div>
+            {assignedEmailHint && !sig.responsabileNome && (
+              <div className="text-[11px] font-mono text-slate-500 mt-0.5">{assignedEmailHint}</div>
+            )}
           </div>
           <span
             className={`text-xs font-bold ${
@@ -324,8 +345,10 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
         {/* Modal Header */}
         <div className="bg-[#0B1F42] px-6 py-4 flex flex-wrap items-center justify-between gap-4 text-white shrink-0">
           <div>
-            <div className="flex items-center gap-2.5 text-xs text-slate-300">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
               <span className="font-mono font-bold text-white">{request.protocollo}</span>
+              <span>·</span>
+              <span className="font-bold text-amber-300">{companyMeta.label}</span>
               <span>·</span>
               <span>{VGF_TYPE_META[request.tipoVgf]?.label || request.tipoVgf}</span>
               <span>·</span>
@@ -632,19 +655,33 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
             </div>
           )}
 
+          {/* Nuova 4M Routing Notice */}
+          {isNuova4m && (
+            <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-xs text-[#0B1F42]">
+              <strong>Certificazione dedicata Nuova 4M S.r.l.:</strong> la doppia validazione VGF è
+              riservata esclusivamente a{' '}
+              <strong className="font-mono">{NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}</strong> e{' '}
+              <strong className="font-mono">{NUOVA_4M_BACKUP_CERTIFIER_EMAIL}</strong>.
+            </div>
+          )}
+
           {/* Dual Approval Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {renderSignatureCard(
-              'Validazione Responsabile Nuovo',
+              isNuova4m ? 'Validazione Nuova 4M · Maurizio Muffi' : 'Validazione Responsabile Nuovo',
               'nuovo',
               request.approvazioneNuovo,
-              canSignNuovo
+              canSignNuovo,
+              isNuova4m ? NUOVA_4M_PRIMARY_CERTIFIER_EMAIL : undefined
             )}
             {renderSignatureCard(
-              'Validazione Responsabile Usato',
+              isNuova4m
+                ? 'Validazione Usato · Massimiliano Parenti'
+                : 'Validazione Responsabile Usato',
               'usato',
               request.approvazioneUsato,
-              canSignUsato
+              canSignUsato,
+              isNuova4m ? NUOVA_4M_BACKUP_CERTIFIER_EMAIL : undefined
             )}
           </div>
 
@@ -657,7 +694,13 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
               <div className="flex items-center justify-between">
                 <h3 className="font-display font-bold text-sm text-[#0B1F42]">
                   Registrazione Firma —{' '}
-                  {signingSide === 'nuovo' ? 'Responsabile Nuovo' : 'Responsabile Usato'}
+                  {isNuova4m
+                    ? signingSide === 'nuovo'
+                      ? 'Nuova 4M · Maurizio Muffi'
+                      : 'Usato · Massimiliano Parenti'
+                    : signingSide === 'nuovo'
+                      ? 'Responsabile Nuovo'
+                      : 'Responsabile Usato'}
                 </h3>
                 <button
                   type="button"

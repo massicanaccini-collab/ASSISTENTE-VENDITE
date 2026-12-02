@@ -723,6 +723,25 @@ export const INSURANCE_PACKAGES: InsurancePackage[] = [
 // Gestione e Certificazione Permuta Constants
 // ============================================================================
 
+export const NUOVA_4M_PRIMARY_CERTIFIER_EMAIL = 'maurizio.muffi@nuova4m.it';
+export const NUOVA_4M_BACKUP_CERTIFIER_EMAIL = 'massimiliano.parenti@palmucci.it';
+export const NUOVA_4M_CERTIFIER_EMAILS = [
+  NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
+  NUOVA_4M_BACKUP_CERTIFIER_EMAIL,
+] as const;
+
+export function isNuova4mPrimaryCertifierEmail(email?: string | null): boolean {
+  return (email ?? '').trim().toLowerCase() === NUOVA_4M_PRIMARY_CERTIFIER_EMAIL;
+}
+
+export function isNuova4mBackupCertifierEmail(email?: string | null): boolean {
+  return (email ?? '').trim().toLowerCase() === NUOVA_4M_BACKUP_CERTIFIER_EMAIL;
+}
+
+export function isNuova4mCertifierEmail(email?: string | null): boolean {
+  return isNuova4mPrimaryCertifierEmail(email) || isNuova4mBackupCertifierEmail(email);
+}
+
 export const TRADE_IN_COMPANIES: Array<{
   value: TradeInCompany;
   label: string;
@@ -732,6 +751,14 @@ export const TRADE_IN_COMPANIES: Array<{
   { value: 'NUOVA 4M SRL', label: 'Nuova 4M S.r.l.', shortLabel: 'Nuova 4M S.r.l.' },
   { value: 'PALMUCCI SRL', label: 'Palmucci S.r.l.', shortLabel: 'Palmucci S.r.l.' },
 ];
+
+export function getSuiteCompanyMeta(company?: TradeInCompany | null): {
+  value: TradeInCompany;
+  label: string;
+  shortLabel: string;
+} {
+  return TRADE_IN_COMPANIES.find((c) => c.value === company) || TRADE_IN_COMPANIES[0];
+}
 
 export const TRADE_IN_PURCHASE_TYPES: TradeInPurchaseType[] = ['Nuovo', 'Km Zero', 'Usato'];
 

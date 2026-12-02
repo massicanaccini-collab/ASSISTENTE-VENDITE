@@ -14,16 +14,28 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { SUITE_ROLE_META, TRADE_IN_COMPANIES } from '../../constants/packages';
+import {
+  NUOVA_4M_BACKUP_CERTIFIER_EMAIL,
+  NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
+  SUITE_ROLE_META,
+  TRADE_IN_COMPANIES,
+  isNuova4mCertifierEmail,
+} from '../../constants/packages';
 import { isBootstrappedAdminEmail } from '../../services/firestoreService';
 import {
+  canUserCertifyTradeIn,
   deleteTradeInWithPhotos,
   loadTradeInPhotos,
   saveTradeInWhatsAppConfig,
   subscribeTradeIns,
   subscribeTradeInWhatsAppConfig,
 } from '../../services/tradeInService';
-import type { TradeInCompany, TradeInDoc, UserProfileDoc } from '../../types';
+import type {
+  TradeInCompany,
+  TradeInDoc,
+  TradeInWhatsAppConfigDoc,
+  UserProfileDoc,
+} from '../../types';
 import { formatEuro, formatItalianNumber } from '../../utils/currency';
 import { downloadTradeInCertificatePdf } from '../../utils/tradeInPdfGenerator';
 import { TradeInDetailModal } from './TradeInDetailModal';
@@ -66,9 +78,15 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({ userProfile 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [managerWhatsappNumber, setManagerWhatsappNumber] = useState('');
+  const [whatsAppConfig, setWhatsAppConfig] = useState<TradeInWhatsAppConfigDoc>({
+    managerWhatsappNumber: '',
+    nuova4mPrimaryWhatsappNumber: '',
+    nuova4mBackupWhatsappNumber: '',
+  });
   const [showWaSettings, setShowWaSettings] = useState(false);
-  const [waDraft, setWaDraft] = useState('');
+  const [waDraftPalmucci, setWaDraftPalmucci] = useState('');
+  const [waDraftNuova4mPrimary, setWaDraftNuova4mPrimary] = useState('');
+  const [waDraftNuova4mBackup, setWaDraftNuova4mBackup] = useState('');
   const [waSaving, setWaSaving] = useState(false);
   const [waFeedback, setWaFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
@@ -89,26 +107,33 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({ userProfile 
 
   // Role capabilities (aligned 1-to-1 with Firestore security rules)
   const canCreate = userProfile.role !== 'titolare' && userProfile.role !== 'back_office';
-  const canCertify = userProfile.role === 'resp_usato';
+  const isRespUsato = userProfile.role === 'resp_usato';
+  const isNuova4mCertifier = isNuova4mCertifierEmail(userProfile.email);
   const canFreeze = userProfile.role === 'titolare';
-  const canManageWhatsApp = userProfile.role === 'resp_usato' || userProfile.role === 'admin';
+  const canManageWhatsApp = isRespUsato || userProfile.role === 'admin' || isNuova4mCertifier;
   const canDeleteTestRows = isBootstrappedAdminEmail(userProfile.email);
 
   const roleCapabilityNote = useMemo(() => {
-    if (canCertify) {
-      return 'Responsabile Usato · Unico profilo abilitato al rilascio del certificato ufficiale di permuta.';
+    if (isNuova4mCertifier && isRespUsato) {
+      return 'Certificatore Abilitato · Puoi rilasciare certificati ufficiali per Dott. M. Palmucci S.p.A., Palmucci S.r.l. e Nuova 4M S.r.l.';
+    }
+    if (isNuova4mCertifier) {
+      return 'Certificatore Dedicato Nuova 4M S.r.l. · Abilitato al rilascio dei certificati ufficiali di permuta per Nuova 4M S.r.l.';
+    }
+    if (isRespUsato) {
+      return 'Responsabile Usato · Abilitato al rilascio dei certificati ufficiali per Dott. M. Palmucci S.p.A. e Palmucci S.r.l. (Nuova 4M riservata a M. Muffi / M. Parenti).';
     }
     if (canFreeze) {
       return 'Titolare / Direzione · Consultazione in sola lettura con potere di congelamento e blocco pratiche.';
     }
     if (userProfile.role === 'back_office') {
-      return 'Back Office · Consultazione in sola lettura e stampa certificati già approvati dal Resp. Usato.';
+      return 'Back Office · Consultazione in sola lettura e stampa certificati già approvati.';
     }
     if (userProfile.role === 'admin') {
-      return 'Amministratore Suite · Gestione impostazioni e inserimento schede; rilascio certificato riservato al Resp. Usato.';
+      return 'Amministratore Suite · Gestione impostazioni e inserimento schede; rilascio certificato riservato ai certificatori aziendali.';
     }
-    return 'Consulente Vendite · Inserimento schede permuta, invio WhatsApp e stampa certificati post-approvazione.';
-  }, [canCertify, canFreeze, userProfile.role]);
+    return 'Consulente Vendite · Inserimento schede permuta (3 aziende), invio WhatsApp e stampa certificati post-approvazione.';
+  }, [isNuova4mCertifier, isRespUsato, canFreeze, userProfile.role]);
 
   useEffect(() => {
     setLoading(true);
@@ -126,7 +151,7 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({ userProfile 
 
     const unsubWa = subscribeTradeInWhatsAppConfig(
       (cfg) => {
-        setManagerWhatsappNumber(cfg.managerWhatsappNumber || '');
+        setWhatsAppConfig(cfg);
       },
       () => {}
     );
@@ -177,18 +202,20 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({ userProfile 
     setWaSaving(true);
     setWaFeedback(null);
     try {
-      const saved = await saveTradeInWhatsAppConfig(waDraft);
-      setManagerWhatsappNumber(saved);
+      const saved = await saveTradeInWhatsAppConfig({
+        managerWhatsappNumber: waDraftPalmucci,
+        nuova4mPrimaryWhatsappNumber: waDraftNuova4mPrimary,
+        nuova4mBackupWhatsappNumber: waDraftNuova4mBackup,
+      });
+      setWhatsAppConfig(saved);
       setWaFeedback({
         type: 'success',
-        text: saved
-          ? `Numero WhatsApp Responsabile Usato aggiornato (${saved}).`
-          : 'Numero WhatsApp predefinito rimosso.',
+        text: 'Numeri WhatsApp certificatori aggiornati correttamente.',
       });
     } catch (err) {
       setWaFeedback({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Errore nel salvataggio del numero WhatsApp.',
+        text: err instanceof Error ? err.message : 'Errore nel salvataggio dei numeri WhatsApp.',
       });
     } finally {
       setWaSaving(false);
@@ -232,14 +259,16 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({ userProfile 
               <button
                 type="button"
                 onClick={() => {
-                  setWaDraft(managerWhatsappNumber);
+                  setWaDraftPalmucci(whatsAppConfig.managerWhatsappNumber || '');
+                  setWaDraftNuova4mPrimary(whatsAppConfig.nuova4mPrimaryWhatsappNumber || '');
+                  setWaDraftNuova4mBackup(whatsAppConfig.nuova4mBackupWhatsappNumber || '');
                   setWaFeedback(null);
                   setShowWaSettings(true);
                 }}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold text-[#0B1F42] bg-[#F8FAFC] hover:bg-slate-100 border border-slate-300 rounded-lg cursor-pointer whitespace-nowrap"
               >
                 <Settings className="w-3.5 h-3.5 text-slate-500" />
-                WhatsApp Resp. Usato
+                Contatti WhatsApp
               </button>
             )}
 
@@ -507,7 +536,9 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({ userProfile 
                         ) : (
                           <span className="inline-flex items-center gap-1.5 font-semibold text-amber-800">
                             <Lock className="w-3.5 h-3.5 shrink-0" />
-                            In attesa Resp. Usato
+                            {item.company === 'NUOVA 4M SRL'
+                              ? 'In attesa Nuova 4M'
+                              : 'In attesa Resp. Usato'}
                           </span>
                         )}
                       </td>
@@ -523,7 +554,9 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({ userProfile 
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-[#0B1F42] bg-white border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer"
                           >
                             <Eye className="w-3.5 h-3.5" />
-                            {canCertify && item.status === 'IN ATTESA' && !item.isFrozen
+                            {canUserCertifyTradeIn(userProfile, item.company) &&
+                            item.status === 'IN ATTESA' &&
+                            !item.isFrozen
                               ? 'Certifica'
                               : 'Apri'}
                           </button>
@@ -566,7 +599,7 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({ userProfile 
       {showCreateModal && canCreate && (
         <TradeInFormModal
           userProfile={userProfile}
-          managerWhatsappNumber={managerWhatsappNumber}
+          whatsAppConfig={whatsAppConfig}
           onClose={() => setShowCreateModal(false)}
           onCreated={() => {}}
         />
@@ -577,20 +610,20 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({ userProfile 
         <TradeInDetailModal
           tradeIn={selectedTradeIn}
           userProfile={userProfile}
-          managerWhatsappNumber={managerWhatsappNumber}
+          whatsAppConfig={whatsAppConfig}
           onClose={() => setSelectedTradeInId(null)}
         />
       )}
 
-      {/* WhatsApp Config Modal (Resp. Usato & Admin ONLY) */}
+      {/* WhatsApp Config Modal (Resp. Usato, Nuova 4M Certifiers & Admin ONLY) */}
       {showWaSettings && canManageWhatsApp && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden my-auto">
             <div className="bg-[#0B1F42] px-5 py-4 flex items-center justify-between text-white">
               <div className="flex items-center gap-2">
                 <MessageCircle className="w-4 h-4 text-emerald-400" />
                 <h3 className="font-display font-bold text-sm">
-                  Numero WhatsApp Responsabile Usato
+                  Numeri WhatsApp Certificatori Permuta
                 </h3>
               </div>
               <button
@@ -604,9 +637,9 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({ userProfile 
 
             <form onSubmit={handleSaveWhatsApp} className="p-5 space-y-4">
               <p className="text-xs text-slate-600 leading-relaxed">
-                Imposta il numero WhatsApp del Responsabile Usato (con prefisso internazionale, es.{' '}
+                Imposta i recapiti WhatsApp (con prefisso internazionale, es.{' '}
                 <span className="font-mono font-semibold">393331234567</span>) a cui i venditori
-                invieranno le notifiche delle nuove schede permuta.
+                invieranno le notifiche di certificazione permuta per ciascuna azienda del gruppo.
               </p>
 
               {waFeedback && (
@@ -621,18 +654,48 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({ userProfile 
                 </div>
               )}
 
-              <div>
-                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
-                  Numero WhatsApp (solo cifre o formato cellulare italiano)
+              <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200 space-y-2">
+                <label className="block text-xs font-bold text-[#0B1F42]">
+                  Dott. M. Palmucci S.p.A. / Palmucci S.r.l. — Responsabile Usato
                 </label>
                 <input
                   type="text"
                   maxLength={20}
-                  value={waDraft}
-                  onChange={(e) => setWaDraft(e.target.value)}
+                  value={waDraftPalmucci}
+                  onChange={(e) => setWaDraftPalmucci(e.target.value)}
                   placeholder="Es. 393331234567"
                   className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
                 />
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-3">
+                <div className="text-xs font-bold text-[#0B1F42]">Nuova 4M S.r.l.</div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Maurizio Muffi · Certificatore Principale ({NUOVA_4M_PRIMARY_CERTIFIER_EMAIL})
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={20}
+                    value={waDraftNuova4mPrimary}
+                    onChange={(e) => setWaDraftNuova4mPrimary(e.target.value)}
+                    placeholder="Es. 393330000000"
+                    className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Massimiliano Parenti · Alternativa ({NUOVA_4M_BACKUP_CERTIFIER_EMAIL})
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={20}
+                    value={waDraftNuova4mBackup}
+                    onChange={(e) => setWaDraftNuova4mBackup(e.target.value)}
+                    placeholder="Es. 393330000000"
+                    className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-1">
@@ -648,7 +711,7 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({ userProfile 
                   disabled={waSaving}
                   className="px-4 py-2 text-xs font-semibold text-white bg-[#0B1F42] hover:bg-[#132E5E] disabled:opacity-60 rounded-lg cursor-pointer"
                 >
-                  {waSaving ? 'Salvataggio...' : 'Salva Numero'}
+                  {waSaving ? 'Salvataggio...' : 'Salva Numeri'}
                 </button>
               </div>
             </form>

@@ -1,6 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { AlertCircle, AlertTriangle, Save, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Building2, Save, X } from 'lucide-react';
 import {
+  NUOVA_4M_BACKUP_CERTIFIER_EMAIL,
+  NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
+  TRADE_IN_COMPANIES,
   VGF_DURATION_OPTIONS,
   VGF_FUEL_OPTIONS,
   VGF_GEARBOX_OPTIONS,
@@ -11,6 +14,7 @@ import {
 } from '../../constants/packages';
 import type { VgfRequestFormInput } from '../../services/vgfService';
 import type {
+  TradeInCompany,
   UserProfileDoc,
   VgfDurationMonths,
   VgfFuelType,
@@ -50,6 +54,9 @@ export const VgfFormModal: React.FC<VgfFormModalProps> = ({
     };
   }, [initialRequest]);
 
+  const [azienda, setAzienda] = useState<TradeInCompany>(
+    initialRequest?.azienda || 'PALMUCCI SPA'
+  );
   const [clienteNomeProp, setClienteNomeProp] = useState(splitName.nome);
   const [clienteCognome, setClienteCognome] = useState(splitName.cognome);
   const [tipoVgf, setTipoVgf] = useState<VgfType>(initialRequest?.tipoVgf || 'FREE_VALUE');
@@ -133,6 +140,7 @@ export const VgfFormModal: React.FC<VgfFormModalProps> = ({
     setBusy(true);
     try {
       await onSubmit({
+        azienda,
         clienteNomeProp,
         clienteCognome,
         tipoVgf,
@@ -190,6 +198,56 @@ export const VgfFormModal: React.FC<VgfFormModalProps> = ({
               <span className="font-medium">{errorMsg}</span>
             </div>
           )}
+
+          {/* Section 0: Intestazione Azienda & Instradamento Certificazione */}
+          <div className="space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#0B1F42] border-b border-slate-200 pb-1.5 flex items-center gap-1.5">
+              <Building2 className="w-3.5 h-3.5 text-[#B00014]" />
+              Intestazione Azienda &amp; Flusso Certificazione *
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {TRADE_IN_COMPANIES.map((comp) => {
+                const selected = azienda === comp.value;
+                return (
+                  <button
+                    key={comp.value}
+                    type="button"
+                    onClick={() => setAzienda(comp.value)}
+                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      selected
+                        ? 'bg-[#0B1F42] border-[#0B1F42] text-white shadow-sm'
+                        : 'bg-white border-slate-300 text-slate-700 hover:border-[#0B1F42]'
+                    }`}
+                  >
+                    <div className="text-xs font-extrabold tracking-tight">{comp.label}</div>
+                    <div
+                      className={`text-[11px] mt-0.5 ${
+                        selected ? 'text-amber-300' : 'text-slate-500'
+                      }`}
+                    >
+                      {comp.value === 'NUOVA 4M SRL'
+                        ? 'Certificazione dedicata Nuova 4M'
+                        : 'Flusso standard Gruppo Palmucci'}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {azienda === 'NUOVA 4M SRL' ? (
+              <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-[#0B1F42]">
+                <strong>Instradamento Nuova 4M S.r.l.:</strong> la richiesta sarà inviata e potrà
+                essere certificata esclusivamente da{' '}
+                <strong className="font-mono">{NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}</strong> e{' '}
+                <strong className="font-mono">{NUOVA_4M_BACKUP_CERTIFIER_EMAIL}</strong>.
+              </div>
+            ) : (
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700">
+                <strong>Instradamento {azienda === 'PALMUCCI SRL' ? 'Palmucci S.r.l.' : 'Dott. M. Palmucci S.p.A.'}:</strong>{' '}
+                doppia validazione standard Responsabile Nuovo + Responsabile Usato.
+              </div>
+            )}
+          </div>
 
           {/* Section 1: Cliente & Formula VGF */}
           <div className="space-y-3">

@@ -515,6 +515,10 @@
           "minLength": 1,
           "maxLength": 80
         },
+        "azienda": {
+          "type": "string",
+          "enum": ["PALMUCCI SPA", "NUOVA 4M SRL", "PALMUCCI SRL"]
+        },
         "reviewerUids": {
           "type": "array"
         },
@@ -764,6 +768,10 @@
         "visibleToUids": {
           "type": "array"
         },
+        "azienda": {
+          "type": "string",
+          "enum": ["PALMUCCI SPA", "NUOVA 4M SRL", "PALMUCCI SRL"]
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -778,7 +786,7 @@
       "properties": {
         "side": {
           "type": "string",
-          "enum": ["nuovo", "usato"]
+          "enum": ["nuovo", "usato", "nuova4m_muffi", "nuova4m_parenti"]
         },
         "responsabileUid": {
           "type": "string",
@@ -1147,6 +1155,16 @@
       "type": "object",
       "properties": {
         "managerWhatsappNumber": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^$|^[0-9]{8,15}$"
+        },
+        "nuova4mPrimaryWhatsappNumber": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^$|^[0-9]{8,15}$"
+        },
+        "nuova4mBackupWhatsappNumber": {
           "type": "string",
           "maxLength": 20,
           "pattern": "^$|^[0-9]{8,15}$"

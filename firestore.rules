@@ -78,6 +78,26 @@ service cloud.firestore {
       return isActiveSuiteUser() && hasUserDoc() && getUserDoc().role == 'back_office';
     }
 
+    function isNuova4mPrimaryCertifier() {
+      return isActiveSuiteUser()
+        && hasUserDoc()
+        && getUserDoc().email.lower() == 'maurizio.muffi@nuova4m.it';
+    }
+
+    function isNuova4mBackupCertifier() {
+      return isActiveSuiteUser()
+        && hasUserDoc()
+        && getUserDoc().email.lower() == 'massimiliano.parenti@palmucci.it';
+    }
+
+    function isNuova4mCertifier() {
+      return isNuova4mPrimaryCertifier() || isNuova4mBackupCertifier();
+    }
+
+    function isNuova4mVgf(data) {
+      return ('azienda' in data) && data.azienda == 'NUOVA 4M SRL';
+    }
+
     function canCreateVgfRole() {
       return isBootstrappedAdmin()
         || (isActiveSuiteUser() && hasUserDoc() && !(getUserDoc().role in ['titolare', 'back_office']));
@@ -443,7 +463,7 @@ service cloud.firestore {
 
     function isValidVgfCore(data) {
       return data.keys().hasOnly([
-          'id', 'protocollo', 'venditoreUid', 'venditoreNome', 'sede', 'reviewerUids',
+          'id', 'protocollo', 'venditoreUid', 'venditoreNome', 'sede', 'azienda', 'reviewerUids',
           'clienteNome', 'clienteNomeProp', 'clienteCognome', 'tipoVgf',
           'riferimentoPratica', 'tipoVendita', 'marca', 'modello',
           'allestimento', 'alimentazione', 'cambio', 'targaOTelaio', 'kmAttuali',
@@ -457,6 +477,7 @@ service cloud.firestore {
         && data.protocollo is string && data.protocollo.size() <= 40 && data.protocollo.matches('^VGF-[0-9]{4}-[A-Z0-9]+$')
         && data.venditoreNome is string && data.venditoreNome.size() > 0 && data.venditoreNome.size() <= 120
         && data.sede is string && data.sede.size() > 0 && data.sede.size() <= 80
+        && (!('azienda' in data) || isValidTradeInCompany(data.azienda))
         && data.reviewerUids is list && data.reviewerUids.size() > 0 && data.reviewerUids.size() <= 25
         && data.reviewerUids[0] is string && data.reviewerUids[0].size() <= 128
         && data.clienteNome is string && data.clienteNome.size() > 0 && data.clienteNome.size() <= 120
@@ -503,6 +524,8 @@ service cloud.firestore {
       return isValidId(requestId)
         && d.id == requestId
         && d.venditoreUid == request.auth.uid
+        && ('azienda' in d)
+        && isValidTradeInCompany(d.azienda)
         && d.stato == 'IN_ATTESA'
         && d.isUfficiale == false
         && d.vgfFinaleCertificato == 0
@@ -525,7 +548,38 @@ service cloud.firestore {
         && d.createdAt == e.createdAt
         && d.updatedAt == request.time
         && (
-          isAdmin()
+          (isAdmin() && !isNuova4mVgf(e) && !isNuova4mVgf(d))
+          || (
+            isAdmin()
+            && (isNuova4mVgf(e) || isNuova4mVgf(d))
+            && (
+              (
+                d.diff(e).affectedKeys().hasOnly([
+                  'congelato', 'motivoBlocco', 'congelatoDaUid', 'congelatoDaNome', 'congelatoIl', 'updatedAt'
+                ])
+              )
+              || (
+                isNotFrozen(e)
+                && !(e.stato in ['CERTIFICATO', 'RESPINTO'])
+                && d.diff(e).affectedKeys().hasOnly([
+                  'azienda', 'clienteNome', 'clienteNomeProp', 'clienteCognome', 'tipoVgf',
+                  'riferimentoPratica', 'tipoVendita', 'marca', 'modello',
+                  'allestimento', 'alimentazione', 'cambio', 'targaOTelaio', 'kmAttuali',
+                  'prezzoListino', 'prezzoVendita', 'durataMesi', 'kmAnnui', 'kmTotali', 'anticipo',
+                  'rataMensile', 'codiceCampagna', 'vgfProposto', 'vgfPercentualeListino',
+                  'valoreRiferimentoEurotax', 'noteVenditore', 'reviewerUids', 'stato',
+                  'isUfficiale', 'approvazioneNuovo', 'approvazioneUsato', 'vgfFinaleCertificato',
+                  'dataCertificazioneFinale', 'updatedAt'
+                ])
+                && d.stato == 'IN_ATTESA'
+                && d.isUfficiale == false
+                && isValidPendingSignature(d.approvazioneNuovo)
+                && isValidPendingSignature(d.approvazioneUsato)
+                && d.vgfFinaleCertificato == 0
+                && d.dataCertificazioneFinale == null
+              )
+            )
+          )
           || (
             isTitolare()
             && d.diff(e).affectedKeys().hasOnly([
@@ -550,8 +604,10 @@ service cloud.firestore {
             && !(e.stato in ['CERTIFICATO', 'RESPINTO'])
             && (
               (
-                isRespNuovo()
-                && request.auth.uid in e.reviewerUids
+                (
+                  (isNuova4mVgf(e) && isNuova4mPrimaryCertifier())
+                  || (!isNuova4mVgf(e) && isRespNuovo() && request.auth.uid in e.reviewerUids)
+                )
                 && d.diff(e).affectedKeys().hasOnly([
                   'approvazioneNuovo', 'approvazioneUsato', 'stato', 'isUfficiale',
                   'vgfFinaleCertificato', 'dataCertificazioneFinale', 'updatedAt'
@@ -566,8 +622,10 @@ service cloud.firestore {
                 )
               )
               || (
-                isRespUsato()
-                && request.auth.uid in e.reviewerUids
+                (
+                  (isNuova4mVgf(e) && isNuova4mBackupCertifier())
+                  || (!isNuova4mVgf(e) && isRespUsato() && request.auth.uid in e.reviewerUids)
+                )
                 && d.diff(e).affectedKeys().hasOnly([
                   'approvazioneNuovo', 'approvazioneUsato', 'stato', 'isUfficiale',
                   'vgfFinaleCertificato', 'dataCertificazioneFinale', 'updatedAt'
@@ -583,11 +641,12 @@ service cloud.firestore {
               )
               || (
                 (
-                  (isRespNuovo() || isRespUsato())
+                  (!isNuova4mVgf(e) && (isRespNuovo() || isRespUsato()))
+                  || (isNuova4mVgf(e) && isNuova4mCertifier())
                   || (!isTitolare() && !isBackOffice() && e.venditoreUid == request.auth.uid && e.stato in ['IN_ATTESA', 'RETTIFICA_RICHIESTA'])
                 )
                 && d.diff(e).affectedKeys().hasOnly([
-                  'clienteNome', 'clienteNomeProp', 'clienteCognome', 'tipoVgf',
+                  'azienda', 'clienteNome', 'clienteNomeProp', 'clienteCognome', 'tipoVgf',
                   'riferimentoPratica', 'tipoVendita', 'marca', 'modello',
                   'allestimento', 'alimentazione', 'cambio', 'targaOTelaio', 'kmAttuali',
                   'prezzoListino', 'prezzoVendita', 'durataMesi', 'kmAnnui', 'kmTotali', 'anticipo',
@@ -610,7 +669,7 @@ service cloud.firestore {
 
     function isValidAuditLog(data) {
       return data.keys().hasAll(['id', 'requestId', 'actorUid', 'actorNome', 'actorRole', 'azione', 'vgfValore', 'dettagli', 'visibleToUids', 'createdAt'])
-        && data.keys().hasOnly(['id', 'requestId', 'actorUid', 'actorNome', 'actorRole', 'azione', 'vgfValore', 'dettagli', 'visibleToUids', 'createdAt'])
+        && data.keys().hasOnly(['id', 'requestId', 'actorUid', 'actorNome', 'actorRole', 'azione', 'vgfValore', 'dettagli', 'visibleToUids', 'azienda', 'createdAt'])
         && isValidId(data.id)
         && isValidId(data.requestId)
         && isValidId(data.actorUid)
@@ -625,13 +684,14 @@ service cloud.firestore {
         && data.dettagli is string && data.dettagli.size() <= 600
         && data.visibleToUids is list && data.visibleToUids.size() >= 1 && data.visibleToUids.size() <= 30
         && data.visibleToUids[0] is string && data.visibleToUids[0].size() <= 128
+        && (!('azienda' in data) || isValidTradeInCompany(data.azienda))
         && data.createdAt is timestamp;
     }
 
     function isValidApproverWhatsAppContact(data, side) {
       return data.keys().hasAll(['side', 'responsabileUid', 'responsabileNome', 'telefono', 'updatedByUid', 'updatedAt'])
         && data.keys().hasOnly(['side', 'responsabileUid', 'responsabileNome', 'telefono', 'updatedByUid', 'updatedAt'])
-        && data.side in ['nuovo', 'usato']
+        && data.side in ['nuovo', 'usato', 'nuova4m_muffi', 'nuova4m_parenti']
         && data.side == side
         && data.responsabileUid is string && data.responsabileUid.size() <= 128
         && data.responsabileNome is string && data.responsabileNome.size() <= 120
@@ -978,12 +1038,12 @@ service cloud.firestore {
     // =========================================================================
     match /whatsapp_confermatori/{side} {
       allow get: if isActiveSuiteUser()
-        && side in ['nuovo', 'usato']
-        && (isAdmin() || isStaffActive());
+        && side in ['nuovo', 'usato', 'nuova4m_muffi', 'nuova4m_parenti']
+        && (isAdmin() || isStaffActive() || isNuova4mCertifier());
       allow list: if false;
 
       allow create, update: if isActiveSuiteUser()
-        && side in ['nuovo', 'usato']
+        && side in ['nuovo', 'usato', 'nuova4m_muffi', 'nuova4m_parenti']
         && isValidApproverWhatsAppContact(incoming(), side)
         && incoming().updatedByUid == request.auth.uid
         && incoming().updatedAt == request.time
@@ -991,9 +1051,11 @@ service cloud.firestore {
           isAdmin()
           || (side == 'nuovo' && isRespNuovo())
           || (side == 'usato' && isRespUsato())
+          || (side == 'nuova4m_muffi' && isNuova4mPrimaryCertifier())
+          || (side == 'nuova4m_parenti' && isNuova4mBackupCertifier())
         );
 
-      allow delete: if isSignedIn() && isAdmin() && side in ['nuovo', 'usato'];
+      allow delete: if isSignedIn() && isAdmin() && side in ['nuovo', 'usato', 'nuova4m_muffi', 'nuova4m_parenti'];
     }
 
     // =========================================================================
@@ -1008,6 +1070,7 @@ service cloud.firestore {
           || isBackOffice()
           || existing().venditoreUid == request.auth.uid
           || request.auth.uid in existing().reviewerUids
+          || (isNuova4mCertifier() && isNuova4mVgf(existing()))
         );
 
       allow list: if isActiveSuiteUser()
@@ -1015,6 +1078,7 @@ service cloud.firestore {
           isBootstrappedAdmin()
           || resource.data.venditoreUid == request.auth.uid
           || request.auth.uid in resource.data.reviewerUids
+          || (isNuova4mCertifier() && resource.data.azienda == 'NUOVA 4M SRL')
         );
 
       allow create: if isActiveSuiteUser()
@@ -1037,10 +1101,15 @@ service cloud.firestore {
             || isBackOffice()
             || get(/databases/$(database)/documents/vgf_requests/$(requestId)).data.venditoreUid == request.auth.uid
             || request.auth.uid in get(/databases/$(database)/documents/vgf_requests/$(requestId)).data.reviewerUids
+            || (isNuova4mCertifier() && isNuova4mVgf(get(/databases/$(database)/documents/vgf_requests/$(requestId)).data))
           );
 
         allow list: if isActiveSuiteUser()
-          && (isBootstrappedAdmin() || request.auth.uid in resource.data.visibleToUids);
+          && (
+            isBootstrappedAdmin()
+            || request.auth.uid in resource.data.visibleToUids
+            || (isNuova4mCertifier() && resource.data.azienda == 'NUOVA 4M SRL')
+          );
 
         allow create: if isActiveSuiteUser()
           && isValidId(requestId)
@@ -1060,6 +1129,7 @@ service cloud.firestore {
             || isTitolare()
             || get(/databases/$(database)/documents/vgf_requests/$(requestId)).data.venditoreUid == request.auth.uid
             || request.auth.uid in get(/databases/$(database)/documents/vgf_requests/$(requestId)).data.reviewerUids
+            || (isNuova4mCertifier() && isNuova4mVgf(get(/databases/$(database)/documents/vgf_requests/$(requestId)).data))
           );
 
         allow update: if false;
@@ -1083,10 +1153,13 @@ service cloud.firestore {
         || (isActiveSuiteUser() && hasUserDoc() && !(getUserDoc().role in ['titolare', 'back_office']));
     }
 
-    // STRICT BUSINESS RULE: ONLY Responsabile Usato (role == 'resp_usato') can certify a Trade-In.
+    // STRICT BUSINESS RULE:
+    // - NUOVA 4M SRL: ONLY maurizio.muffi@nuova4m.it OR massimiliano.parenti@palmucci.it can certify.
+    // - PALMUCCI SPA / PALMUCCI SRL: ONLY Responsabile Usato (role == 'resp_usato') can certify.
     // Even Admin / Titolare / Back Office / Resp. Nuovo / Sellers are strictly denied.
-    function canCertifyTradeIn() {
-      return isRespUsato();
+    function canCertifyTradeInForCompany(company) {
+      return (company == 'NUOVA 4M SRL' && isNuova4mCertifier())
+        || (company != 'NUOVA 4M SRL' && isRespUsato());
     }
 
     // STRICT BUSINESS RULE: ONLY Titolare (role == 'titolare') can freeze/unfreeze a Trade-In.
@@ -1095,7 +1168,7 @@ service cloud.firestore {
     }
 
     function canManageTradeInWhatsApp() {
-      return isAdmin() || isRespUsato();
+      return isAdmin() || isRespUsato() || isNuova4mCertifier();
     }
 
     function allowedTradeInPhotoSlots() {
@@ -1307,10 +1380,25 @@ service cloud.firestore {
 
     function isValidTradeInWhatsAppConfig(data) {
       return data.keys().hasAll(['managerWhatsappNumber', 'updatedAt'])
-        && data.keys().hasOnly(['managerWhatsappNumber', 'updatedAt'])
+        && data.keys().hasOnly([
+          'managerWhatsappNumber',
+          'nuova4mPrimaryWhatsappNumber',
+          'nuova4mBackupWhatsappNumber',
+          'updatedAt'
+        ])
         && data.managerWhatsappNumber is string
         && data.managerWhatsappNumber.size() <= 20
         && data.managerWhatsappNumber.matches('^$|^[0-9]{8,15}$')
+        && (!('nuova4mPrimaryWhatsappNumber' in data) || (
+          data.nuova4mPrimaryWhatsappNumber is string
+          && data.nuova4mPrimaryWhatsappNumber.size() <= 20
+          && data.nuova4mPrimaryWhatsappNumber.matches('^$|^[0-9]{8,15}$')
+        ))
+        && (!('nuova4mBackupWhatsappNumber' in data) || (
+          data.nuova4mBackupWhatsappNumber is string
+          && data.nuova4mBackupWhatsappNumber.size() <= 20
+          && data.nuova4mBackupWhatsappNumber.matches('^$|^[0-9]{8,15}$')
+        ))
         && data.updatedAt == request.time;
     }
 
@@ -1338,9 +1426,9 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action 1: Official Certification — STRICTLY Responsabile Usato ONLY (blocked if frozen)
+          // Action 1: Official Certification — Company-scoped certifier ONLY (blocked if frozen)
           (
-            canCertifyTradeIn()
+            canCertifyTradeInForCompany(existing().company)
             && existing().status == 'IN ATTESA'
             && existing().isFrozen == false
             && isValidCertifiedTradeIn(incoming(), tradeInId)

@@ -14,10 +14,16 @@ import {
   X,
 } from 'lucide-react';
 import {
+  NUOVA_4M_BACKUP_CERTIFIER_EMAIL,
+  NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
+  TRADE_IN_COMPANIES,
   VGF_STATUS_META,
   VGF_TYPE_META,
   VGF_TYPE_ORDER,
+  getSuiteCompanyMeta,
   getVgfFormulaAlert,
+  isNuova4mBackupCertifierEmail,
+  isNuova4mPrimaryCertifierEmail,
 } from '../../constants/packages';
 import { isBootstrappedAdminEmail } from '../../services/firestoreService';
 import {
@@ -30,10 +36,11 @@ import {
   subscribeVgfRequests,
   updateVgfRequestDetails,
   type VgfRequestFormInput,
+  type VgfWhatsAppContactsMap,
 } from '../../services/vgfService';
 import type {
-  ApproverWhatsAppContactDoc,
   StaffDirectoryEntryDoc,
+  TradeInCompany,
   UserProfileDoc,
   VgfRequestDoc,
   VgfStatus,
@@ -57,6 +64,7 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
+  const [companyFilter, setCompanyFilter] = useState<TradeInCompany | 'ALL'>('ALL');
   const [statusFilter, setStatusFilter] = useState<VgfStatus | 'ALL'>('ALL');
   const [typeFilter, setTypeFilter] = useState<VgfType | 'ALL'>('ALL');
 
@@ -69,15 +77,21 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
   const [buybackSourceReq, setBuybackSourceReq] = useState<VgfRequestDoc | null>(null);
 
   // WhatsApp contacts
-  const [waContacts, setWaContacts] = useState<{
-    nuovo: ApproverWhatsAppContactDoc | null;
-    usato: ApproverWhatsAppContactDoc | null;
-  }>({ nuovo: null, usato: null });
+  const [waContacts, setWaContacts] = useState<VgfWhatsAppContactsMap>({
+    nuovo: null,
+    usato: null,
+    nuova4m_muffi: null,
+    nuova4m_parenti: null,
+  });
   const [waModalOpen, setWaModalOpen] = useState(false);
   const [waNuovoNome, setWaNuovoNome] = useState('');
   const [waNuovoTel, setWaNuovoTel] = useState('');
   const [waUsatoNome, setWaUsatoNome] = useState('');
   const [waUsatoTel, setWaUsatoTel] = useState('');
+  const [waMuffiNome, setWaMuffiNome] = useState('Maurizio Muffi');
+  const [waMuffiTel, setWaMuffiTel] = useState('');
+  const [waParentiNome, setWaParentiNome] = useState('Massimiliano Parenti');
+  const [waParentiTel, setWaParentiTel] = useState('');
   const [waSaving, setWaSaving] = useState(false);
   const [waSavedMsg, setWaSavedMsg] = useState<string | null>(null);
 
@@ -86,6 +100,9 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
   const canCreate = userProfile.role !== 'titolare' && userProfile.role !== 'back_office';
   const canEditWaNuovo = isAdmin || userProfile.role === 'resp_nuovo';
   const canEditWaUsato = isAdmin || userProfile.role === 'resp_usato';
+  const canEditWaMuffi = isAdmin || isNuova4mPrimaryCertifierEmail(userProfile.email);
+  const canEditWaParenti = isAdmin || isNuova4mBackupCertifierEmail(userProfile.email);
+  const canOpenWaModal = canEditWaNuovo || canEditWaUsato || canEditWaMuffi || canEditWaParenti;
 
   useEffect(() => {
     setLoading(true);
@@ -112,6 +129,10 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
       setWaNuovoTel(res.nuovo?.telefono || '');
       setWaUsatoNome(res.usato?.responsabileNome || '');
       setWaUsatoTel(res.usato?.telefono || '');
+      setWaMuffiNome(res.nuova4m_muffi?.responsabileNome || 'Maurizio Muffi');
+      setWaMuffiTel(res.nuova4m_muffi?.telefono || '');
+      setWaParentiNome(res.nuova4m_parenti?.responsabileNome || 'Massimiliano Parenti');
+      setWaParentiTel(res.nuova4m_parenti?.telefono || '');
     });
 
     return () => {
@@ -128,6 +149,8 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
   const filteredRequests = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return requests.filter((r) => {
+      const resolvedCompany = r.azienda || 'PALMUCCI SPA';
+      if (companyFilter !== 'ALL' && resolvedCompany !== companyFilter) return false;
       if (statusFilter !== 'ALL' && r.stato !== statusFilter) return false;
       if (typeFilter !== 'ALL' && r.tipoVgf !== typeFilter) return false;
       if (!q) return true;
@@ -137,10 +160,11 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
         r.marca.toLowerCase().includes(q) ||
         r.modello.toLowerCase().includes(q) ||
         r.targaOTelaio.toLowerCase().includes(q) ||
-        r.venditoreNome.toLowerCase().includes(q)
+        r.venditoreNome.toLowerCase().includes(q) ||
+        getSuiteCompanyMeta(r.azienda).label.toLowerCase().includes(q)
       );
     });
-  }, [requests, searchQuery, statusFilter, typeFilter]);
+  }, [requests, searchQuery, companyFilter, statusFilter, typeFilter]);
 
   const kpis = useMemo(() => {
     let pending = 0;
@@ -196,6 +220,24 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
           actorUid: userProfile.uid,
         });
       }
+      if (canEditWaMuffi) {
+        await saveWhatsAppContact({
+          side: 'nuova4m_muffi',
+          responsabileUid: userProfile.uid,
+          responsabileNome: waMuffiNome || 'Maurizio Muffi',
+          telefono: waMuffiTel,
+          actorUid: userProfile.uid,
+        });
+      }
+      if (canEditWaParenti) {
+        await saveWhatsAppContact({
+          side: 'nuova4m_parenti',
+          responsabileUid: userProfile.uid,
+          responsabileNome: waParentiNome || 'Massimiliano Parenti',
+          telefono: waParentiTel,
+          actorUid: userProfile.uid,
+        });
+      }
       const updated = await getWhatsAppContacts();
       setWaContacts(updated);
       setWaSavedMsg('Numeri WhatsApp salvati correttamente.');
@@ -240,7 +282,7 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            {(canEditWaNuovo || canEditWaUsato) && (
+            {canOpenWaModal && (
               <button
                 type="button"
                 onClick={() => {
@@ -326,18 +368,33 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
       {/* Filters & High-Density Requests Table */}
       <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_3px_rgba(11,31,66,0.06)] overflow-hidden">
         <div className="p-4 border-b border-slate-200/90 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-          <div className="md:col-span-5 relative">
+          <div className="md:col-span-4 relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cerca protocollo, cliente, marca, modello, targa o venditore..."
+              placeholder="Cerca protocollo, azienda, cliente, veicolo, targa..."
               className="w-full pl-9 pr-3 py-2 text-xs bg-[#F8FAFC] border border-slate-300 rounded-lg focus:outline-none focus:border-[#0B1F42]"
             />
           </div>
 
           <div className="md:col-span-3">
+            <select
+              value={companyFilter}
+              onChange={(e) => setCompanyFilter(e.target.value as TradeInCompany | 'ALL')}
+              className="w-full px-3 py-2 text-xs font-semibold bg-[#F8FAFC] border border-slate-300 rounded-lg text-slate-700"
+            >
+              <option value="ALL">Tutte le aziende (3)</option>
+              {TRADE_IN_COMPANIES.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="md:col-span-2">
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as VgfStatus | 'ALL')}
@@ -352,7 +409,7 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
             </select>
           </div>
 
-          <div className="md:col-span-4">
+          <div className="md:col-span-3">
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value as VgfType | 'ALL')}
@@ -419,6 +476,9 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
                         <div className="font-mono font-bold text-[#0B1F42] flex items-center gap-1.5">
                           {req.congelato && <Lock className="w-3.5 h-3.5 text-[#B00014]" />}
                           {req.protocollo}
+                        </div>
+                        <div className="text-[11px] font-bold text-[#B00014] mt-0.5">
+                          {getSuiteCompanyMeta(req.azienda).shortLabel}
                         </div>
                         <div className="text-[11px] text-slate-500 tabular-nums">
                           {formatTimestamp(req.updatedAt)}
@@ -651,8 +711,8 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
 
       {/* WhatsApp Approver Contacts Modal */}
       {waModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden my-auto">
             <div className="bg-[#0B1F42] px-6 py-4 flex items-center justify-between text-white">
               <div className="flex items-center gap-2">
                 <MessageCircle className="w-4 h-4 text-emerald-400" />
@@ -679,7 +739,9 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
 
               {canEditWaNuovo && (
                 <div className="p-4 rounded-xl bg-[#F8FAFC] border border-slate-200 space-y-3">
-                  <div className="text-xs font-bold text-[#0B1F42]">Responsabile Nuovo</div>
+                  <div className="text-xs font-bold text-[#0B1F42]">
+                    Dott. M. Palmucci S.p.A. / Palmucci S.r.l. — Responsabile Nuovo
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <input
                       type="text"
@@ -703,7 +765,9 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
 
               {canEditWaUsato && (
                 <div className="p-4 rounded-xl bg-[#F8FAFC] border border-slate-200 space-y-3">
-                  <div className="text-xs font-bold text-[#0B1F42]">Responsabile Usato</div>
+                  <div className="text-xs font-bold text-[#0B1F42]">
+                    Dott. M. Palmucci S.p.A. / Palmucci S.r.l. — Responsabile Usato
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <input
                       type="text"
@@ -718,6 +782,58 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
                       value={waUsatoTel}
                       onChange={(e) => setWaUsatoTel(e.target.value)}
                       placeholder="+39 333 7654321"
+                      maxLength={32}
+                      className="px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {canEditWaMuffi && (
+                <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-200 space-y-3">
+                  <div className="text-xs font-bold text-[#0B1F42]">
+                    Nuova 4M S.r.l. — Maurizio Muffi ({NUOVA_4M_PRIMARY_CERTIFIER_EMAIL})
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input
+                      type="text"
+                      value={waMuffiNome}
+                      onChange={(e) => setWaMuffiNome(e.target.value)}
+                      placeholder="Maurizio Muffi"
+                      maxLength={120}
+                      className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+                    />
+                    <input
+                      type="tel"
+                      value={waMuffiTel}
+                      onChange={(e) => setWaMuffiTel(e.target.value)}
+                      placeholder="+39 333 0000000"
+                      maxLength={32}
+                      className="px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {canEditWaParenti && (
+                <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-200 space-y-3">
+                  <div className="text-xs font-bold text-[#0B1F42]">
+                    Nuova 4M S.r.l. — Massimiliano Parenti ({NUOVA_4M_BACKUP_CERTIFIER_EMAIL})
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input
+                      type="text"
+                      value={waParentiNome}
+                      onChange={(e) => setWaParentiNome(e.target.value)}
+                      placeholder="Massimiliano Parenti"
+                      maxLength={120}
+                      className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+                    />
+                    <input
+                      type="tel"
+                      value={waParentiTel}
+                      onChange={(e) => setWaParentiTel(e.target.value)}
+                      placeholder="+39 333 0000000"
                       maxLength={32}
                       className="px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg"
                     />
