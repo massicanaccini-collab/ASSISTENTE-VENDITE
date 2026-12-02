@@ -24,19 +24,28 @@ import {
   RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL,
   RIEPILOGO_PALMUCCI_BACKUP_CERTIFIER_EMAIL,
   RIEPILOGO_PALMUCCI_PRIMARY_CERTIFIER_EMAIL,
+  RIEPILOGO_USED_CERTIFIER_EMAIL,
 } from '../../constants/packages';
 import { isBootstrappedAdminEmail } from '../../services/firestoreService';
 import {
+  buildRiepilogoCertificationPdfMeta,
   buildRiepilogoWhatsAppUrl,
   canUserCertifyDiscountSummary,
+  canUserCertifyUsedDiscountSummary,
   canUserEditDiscountSummary,
   canUserFreezeDiscountSummary,
   canUserPrintCertifiedDiscountSummary,
+  canUserReopenDiscountSummaryForSeller,
   certifyDiscountSummary,
+  certifyDiscountSummaryUsed,
+  doesSummaryRequireUsedCert,
   formatRiepilogoTimestamp,
   getBackOfficeTeamLabel,
   getRiepilogoWhatsAppRecipient,
+  hasNuovoSignature,
+  hasUsedSignature,
   rejectDiscountSummary,
+  reopenDiscountSummaryForSeller,
   resubmitDiscountSummaryForCertification,
   setDiscountSummaryFrozenState,
 } from '../../services/riepilogoScontiService';
@@ -74,8 +83,11 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
   onRequestOwnerDelete,
 }) => {
   const [certifierNotes, setCertifierNotes] = useState('');
+  const [usedCertNotes, setUsedCertNotes] = useState('');
   const [rejectMode, setRejectMode] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
+  const [showReopenForm, setShowReopenForm] = useState(false);
+  const [reopenNote, setReopenNote] = useState('');
   const [freezeNote, setFreezeNote] = useState(summary.frozenNote || '');
   const [showFreezeForm, setShowFreezeForm] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -87,8 +99,14 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
   const totals = useMemo(() => computeRiepilogoScontiTotals(data), [data]);
   const showRespUsato = useMemo(() => hasRiepilogoUsatoOrRottamazione(data), [data]);
 
+  const requiresUsedCert = doesSummaryRequireUsedCert(summary);
+  const nuovoSigned = hasNuovoSignature(summary);
+  const usedSigned = hasUsedSignature(summary);
+
   const canCertify = canUserCertifyDiscountSummary(userProfile, summary.company);
+  const canCertifyUsed = canUserCertifyUsedDiscountSummary(userProfile, summary);
   const canEditBO = canUserEditDiscountSummary(userProfile, summary.company);
+  const canReopenForSeller = canUserReopenDiscountSummaryForSeller(userProfile, summary);
   const canPrintPdf = canUserPrintCertifiedDiscountSummary(userProfile, summary);
   const canFreeze = canUserFreezeDiscountSummary(userProfile);
   const isOwnerAdmin = isBootstrappedAdminEmail(userProfile.email);
@@ -117,11 +135,34 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
     try {
       const res = await certifyDiscountSummary(summary, userProfile, certifierNotes);
       setActionSuccess(
-        `Documento certificato con firma digitale (${res.certificateCode} · ${res.digitalSignatureCode}). Ora il Back Office può stampare il PDF ufficiale.`
+        res.completed
+          ? `Documento certificato con firma digitale (${res.certificateCode} · ${res.digitalSignatureCode}). Ora il Back Office può stampare il PDF ufficiale.`
+          : `Firma digitale Resp. Vendite Nuovo apposta (${res.digitalSignatureCode}). In attesa della firma del Referente Usato (${RIEPILOGO_USED_CERTIFIER_EMAIL}) per completare la certificazione.`
       );
       setCertifierNotes('');
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Errore durante la certificazione.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleCertifyUsed = async () => {
+    setActionError(null);
+    setActionSuccess(null);
+    setBusyAction('certify_used');
+    try {
+      const res = await certifyDiscountSummaryUsed(summary, userProfile, usedCertNotes);
+      setActionSuccess(
+        res.completed
+          ? `Doppia certificazione completata con firma Referente Usato (${res.certificateCode} · ${res.digitalSignatureCode}). Ora il Back Office può stampare il PDF ufficiale.`
+          : `Firma digitale Referente Usato apposta (${res.digitalSignatureCode}). In attesa della firma del Resp. Vendite Nuovo (${waRecipient.name}) per completare la certificazione.`
+      );
+      setUsedCertNotes('');
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Errore durante la certificazione lato Usato.'
+      );
     } finally {
       setBusyAction(null);
     }
@@ -155,13 +196,42 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
       const wasInitialBoVerify = summary.status === 'IN_VERIFICA_BO';
       await resubmitDiscountSummaryForCertification(summary, userProfile);
       setJustResubmitted(true);
+      const targetsText = requiresUsedCert
+        ? `Resp. Vendite Nuovo (${waRecipient.name}) e Referente Usato (${RIEPILOGO_USED_CERTIFIER_EMAIL})`
+        : `Resp. Vendite Nuovo (${waRecipient.name})`;
       setActionSuccess(
         wasInitialBoVerify
-          ? `Documento inviato al Resp. Vendite Nuovo (${waRecipient.name}) per certificazione. La stampa PDF sarà abilitata solo dopo la firma digitale.`
-          : `Documento reinviato a ${waRecipient.name} per nuova certificazione. La stampa PDF sarà riabilitata dopo la nuova firma digitale.`
+          ? `Documento inviato a ${targetsText} per certificazione. La stampa PDF sarà abilitata solo al completamento della certificazione digitale.`
+          : `Documento reinviato a ${targetsText} per nuova certificazione. La stampa PDF sarà riabilitata dopo la nuova firma digitale.`
       );
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Errore durante l’invio.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleReopenForSeller = async () => {
+    setActionError(null);
+    setActionSuccess(null);
+    if (reopenNote.trim().length < 3) {
+      setActionError(
+        'Inserisci una spiegazione chiara (almeno 3 caratteri) su cosa il venditore deve sistemare.'
+      );
+      return;
+    }
+    setBusyAction('reopen');
+    try {
+      await reopenDiscountSummaryForSeller(summary, reopenNote, userProfile);
+      setActionSuccess(
+        `Pratica riaperta per il venditore ${summary.sellerName}. Il venditore riceverà una notifica nella Suite con la tua nota di correzione.`
+      );
+      setShowReopenForm(false);
+      setReopenNote('');
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Errore durante la riapertura per il venditore.'
+      );
     } finally {
       setBusyAction(null);
     }
@@ -188,19 +258,13 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
   };
 
   const handleDownloadCertifiedPdf = () => {
-    if (!canPrintPdf || !summary.certificateCode || !summary.certifiedByName) return;
-    downloadRiepilogoScontiPdf(data, catalog, {
-      protocollo: summary.protocollo,
-      certificateCode: summary.certificateCode,
-      digitalSignatureCode: summary.digitalSignatureCode || 'DIG-VERIFIED',
-      certifiedByName: summary.certifiedByName,
-      certifiedByEmail: summary.certifiedByEmail || '',
-      certifiedAtLabel: formatRiepilogoTimestamp(summary.certifiedAt),
-      revisionCount: summary.revisionCount,
-      certifierNotes: summary.certifierNotes,
-    });
+    const certMeta = buildRiepilogoCertificationPdfMeta(summary);
+    if (!canPrintPdf || !certMeta) return;
+    downloadRiepilogoScontiPdf(data, catalog, certMeta);
     setActionSuccess(
-      `PDF certificato ${summary.certificateCode} (con firma digitale di ${summary.certifiedByName}) scaricato.`
+      certMeta.usedCertification
+        ? `PDF certificato ${certMeta.certificateCode} (con doppia firma digitale: ${certMeta.certifiedByName} + ${certMeta.usedCertification.certifiedByName}) scaricato.`
+        : `PDF certificato ${certMeta.certificateCode} (con firma digitale di ${certMeta.certifiedByName}) scaricato.`
     );
   };
 
@@ -216,22 +280,32 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
       ? 'Certificato Ufficiale'
       : summary.status === 'IN_VERIFICA_BO'
         ? `In Verifica ${boTeamLabel}`
-        : summary.status === 'MODIFICATO_BO'
-          ? 'Modificato Back Office · Da Inviare'
-          : summary.status === 'RESPINTO'
-            ? 'Respinto dal Responsabile'
-            : 'In Attesa Firma Resp. Vendite Nuovo';
+        : summary.status === 'RIAPERTO_VENDITORE'
+          ? 'Riaperto per Correzione Venditore'
+          : summary.status === 'MODIFICATO_BO'
+            ? 'Modificato Back Office · Da Inviare'
+            : summary.status === 'RESPINTO'
+              ? 'Respinto dal Responsabile'
+              : requiresUsedCert
+                ? nuovoSigned && !usedSigned
+                  ? 'Firma Nuovo OK · Attesa Ref. Usato'
+                  : usedSigned && !nuovoSigned
+                    ? 'Firma Usato OK · Attesa Resp. Nuovo'
+                    : 'In Attesa Doppia Firma (Nuovo + Usato)'
+                : 'In Attesa Firma Resp. Vendite Nuovo';
 
   const statusTone =
     summary.status === 'CERTIFICATO'
       ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
       : summary.status === 'IN_VERIFICA_BO'
         ? 'bg-indigo-500/20 text-indigo-200 border-indigo-400/40'
-        : summary.status === 'MODIFICATO_BO'
-          ? 'bg-amber-500/20 text-amber-200 border-amber-400/40'
-          : summary.status === 'RESPINTO'
-            ? 'bg-red-500/20 text-red-200 border-red-400/40'
-            : 'bg-sky-500/20 text-sky-200 border-sky-400/40';
+        : summary.status === 'RIAPERTO_VENDITORE'
+          ? 'bg-orange-500/25 text-orange-200 border-orange-400/50'
+          : summary.status === 'MODIFICATO_BO'
+            ? 'bg-amber-500/20 text-amber-200 border-amber-400/40'
+            : summary.status === 'RESPINTO'
+              ? 'bg-red-500/20 text-red-200 border-red-400/40'
+              : 'bg-sky-500/20 text-sky-200 border-sky-400/40';
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
@@ -333,23 +407,43 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
                   <Award className="w-5 h-5" />
                 </div>
-                <div className="text-xs text-emerald-950 space-y-0.5">
+                <div className="text-xs text-emerald-950 space-y-1">
                   <div className="font-display font-extrabold text-sm text-emerald-900 uppercase tracking-tight">
-                    Documento Certificato con Firma Digitale
+                    {summary.usedCertification
+                      ? 'Documento Certificato con Doppia Firma Digitale (Nuovo + Usato)'
+                      : 'Documento Certificato con Firma Digitale'}
                   </div>
                   <p>
-                    Firmato digitalmente da{' '}
+                    <strong>Resp. Vendite Nuovo:</strong>{' '}
                     <strong className="text-[#0B1F42]">{summary.certifiedByName}</strong> (
                     {summary.certifiedByEmail}) il{' '}
                     <strong>{formatRiepilogoTimestamp(summary.certifiedAt)}</strong>
                   </p>
+                  {summary.usedCertification && (
+                    <p>
+                      <strong>Referente Usato:</strong>{' '}
+                      <strong className="text-[#0B1F42]">
+                        {summary.usedCertification.certifiedByName}
+                      </strong>{' '}
+                      ({summary.usedCertification.certifiedByEmail}) il{' '}
+                      <strong>{formatRiepilogoTimestamp(summary.usedCertification.certifiedAt)}</strong>
+                    </p>
+                  )}
                   <p className="font-mono text-[11px] font-bold text-emerald-800">
-                    CERTIFICATO: {summary.certificateCode} · FIRMA DIGITALE:{' '}
+                    CERTIFICATO: {summary.certificateCode} · FIRMA NUOVO:{' '}
                     {summary.digitalSignatureCode}
+                    {summary.usedCertification
+                      ? ` · FIRMA USATO: ${summary.usedCertification.digitalSignatureCode}`
+                      : ''}
                   </p>
                   {summary.certifierNotes && (
                     <p className="text-emerald-900 pt-0.5">
-                      <strong>Note certificatore:</strong> {summary.certifierNotes}
+                      <strong>Note Resp. Nuovo:</strong> {summary.certifierNotes}
+                    </p>
+                  )}
+                  {summary.usedCertification?.notes && (
+                    <p className="text-emerald-900">
+                      <strong>Note Ref. Usato:</strong> {summary.usedCertification.notes}
                     </p>
                   )}
                 </div>
@@ -377,6 +471,110 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
             </div>
           )}
 
+          {/* Dual Certification Progress Banner (when Valued Trade-In requires both Nuovo & Usato signatures) */}
+          {requiresUsedCert && summary.status === 'IN_ATTESA' && (
+            <div className="bg-white border-2 border-indigo-200 rounded-xl p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-indigo-800">
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Doppia Certificazione Obbligatoria (Usato di Valore)</span>
+                </div>
+                <span className="text-[11px] font-bold text-slate-500">
+                  {[nuovoSigned, usedSigned].filter(Boolean).length} / 2 firme apposte
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div
+                  className={`rounded-xl border p-3 ${
+                    nuovoSigned
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                      : 'bg-slate-50 border-slate-200 text-slate-700'
+                  }`}
+                >
+                  <div className="font-bold flex items-center justify-between gap-2">
+                    <span>1. Resp. Vendite Nuovo</span>
+                    <span
+                      className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded ${
+                        nuovoSigned
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-sky-100 text-sky-800'
+                      }`}
+                    >
+                      {nuovoSigned ? 'Firmato' : 'In Attesa'}
+                    </span>
+                  </div>
+                  {nuovoSigned ? (
+                    <div className="text-[11px] mt-1">
+                      <strong>{summary.certifiedByName}</strong> ·{' '}
+                      {formatRiepilogoTimestamp(summary.certifiedAt)}
+                      <div className="font-mono text-[10px] text-emerald-800 mt-0.5">
+                        SIG: {summary.digitalSignatureCode}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-slate-500 mt-1">
+                      In attesa di {waRecipient.name}
+                    </div>
+                  )}
+                </div>
+
+                <div
+                  className={`rounded-xl border p-3 ${
+                    usedSigned
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                      : 'bg-slate-50 border-slate-200 text-slate-700'
+                  }`}
+                >
+                  <div className="font-bold flex items-center justify-between gap-2">
+                    <span>2. Referente Usato</span>
+                    <span
+                      className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded ${
+                        usedSigned
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-sky-100 text-sky-800'
+                      }`}
+                    >
+                      {usedSigned ? 'Firmato' : 'In Attesa'}
+                    </span>
+                  </div>
+                  {usedSigned && summary.usedCertification ? (
+                    <div className="text-[11px] mt-1">
+                      <strong>{summary.usedCertification.certifiedByName}</strong> ·{' '}
+                      {formatRiepilogoTimestamp(summary.usedCertification.certifiedAt)}
+                      <div className="font-mono text-[10px] text-emerald-800 mt-0.5">
+                        SIG: {summary.usedCertification.digitalSignatureCode}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-slate-500 mt-1">
+                      In attesa di Christian Mendola ({RIEPILOGO_USED_CERTIFIER_EMAIL})
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Reopened for Seller Correction Banner */}
+          {summary.status === 'RIAPERTO_VENDITORE' && summary.reopenRequest && (
+            <div className="bg-orange-50 border-2 border-orange-400 rounded-xl p-4 space-y-1.5 text-xs text-orange-950">
+              <div className="font-display font-extrabold text-sm text-orange-900 flex items-center gap-2">
+                <RotateCcw className="w-4 h-4 text-orange-700" />
+                <span>Pratica Riaperta per Correzione dal Venditore ({summary.sellerName})</span>
+              </div>
+              <p className="text-[11px] text-orange-800">
+                Riaperto da <strong>{summary.reopenRequest.reopenedByName}</strong> il{' '}
+                <strong>{formatRiepilogoTimestamp(summary.reopenRequest.reopenedAt)}</strong>
+              </p>
+              <div className="bg-white border border-orange-200 rounded-lg px-3 py-2 font-semibold text-slate-900">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-orange-700 block mb-0.5">
+                  Nota inviata al venditore:
+                </span>
+                {summary.reopenRequest.note}
+              </div>
+            </div>
+          )}
+
           {/* Back Office Initial Verification Banner (Seller -> Back Office Palmucci / Nuova 4M) */}
           {summary.status === 'IN_VERIFICA_BO' && (
             <div className="bg-indigo-50 border-2 border-indigo-300 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -388,10 +586,21 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                   </div>
                   <p>
                     Compilata e salvata dal venditore <strong>{summary.sellerName}</strong>.{' '}
-                    <strong>{boTeamLabel}</strong> può verificarla, modificarla e salvarla, poi
-                    inviarla al <strong>Resp. Vendite Nuovo ({waRecipient.name})</strong> per la
-                    certificazione con firma digitale.
+                    <strong>{boTeamLabel}</strong> può verificarla, modificarla, riaprirla per il
+                    venditore oppure inviarla a{' '}
+                    <strong>
+                      {requiresUsedCert
+                        ? `Resp. Vendite Nuovo (${waRecipient.name}) + Referente Usato (${RIEPILOGO_USED_CERTIFIER_EMAIL})`
+                        : `Resp. Vendite Nuovo (${waRecipient.name})`}
+                    </strong>{' '}
+                    per la certificazione con firma digitale.
                   </p>
+                  {summary.reopenRequest?.note && (
+                    <p className="text-[11px] text-indigo-900 bg-white/80 border border-indigo-200 rounded-lg px-2.5 py-1.5 mt-1">
+                      <strong>Precedente richiesta correzione BO:</strong>{' '}
+                      {summary.reopenRequest.note} (corretta e reinviata dal venditore)
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -829,20 +1038,28 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
           {/* ROLE ACTION PANELS */}
           {/* ================================================================= */}
 
-          {/* 1. Certifier Decision Panel (ONLY Simone Petroni / Maurizio Meoni for Palmucci; Massimiliano Parenti for Nuova 4M) */}
-          {canCertify && summary.status === 'IN_ATTESA' && !summary.isFrozen && (
+          {/* 1a. Nuovo Certifier Decision Panel (Simone Petroni / Maurizio Meoni for Palmucci; Massimiliano Parenti for Nuova 4M) */}
+          {canCertify && summary.status === 'IN_ATTESA' && !summary.isFrozen && !nuovoSigned && (
             <div className="bg-white border-2 border-[#0B1F42] rounded-2xl p-5 space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-700">
                     <ShieldCheck className="w-4 h-4" />
-                    <span>Area Certificazione Responsabile Vendite (Sola Lettura Dati)</span>
+                    <span>Area Certificazione Responsabile Vendite Nuovo (Sola Lettura Dati)</span>
                   </div>
                   <p className="text-xs text-slate-600 mt-1">
                     Verifica i valori della quadratura. Puoi <strong>Confermare / Certificare</strong>{' '}
                     (verrà apposta la tua firma digitale con nominativo{' '}
                     <strong className="text-[#0B1F42]">{userProfile.displayName}</strong> sul PDF)
                     oppure <strong>Rifiutare</strong> il Riepilogo Sconti.
+                    {requiresUsedCert && !usedSigned && (
+                      <>
+                        {' '}
+                        Essendo presente un <strong>usato di valore</strong>, per completare la
+                        certificazione servirà anche la firma di{' '}
+                        <strong>Christian Mendola ({RIEPILOGO_USED_CERTIFIER_EMAIL})</strong>.
+                      </>
+                    )}
                   </p>
                 </div>
               </div>
@@ -851,7 +1068,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 <div className="space-y-3">
                   <div>
                     <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
-                      Note Certificazione (opzionali)
+                      Note Certificazione Resp. Nuovo (opzionali)
                     </label>
                     <input
                       type="text"
@@ -874,7 +1091,11 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                       ) : (
                         <FileCheck2 className="w-4 h-4" />
                       )}
-                      <span>Conferma / Certifica Riepilogo Sconti</span>
+                      <span>
+                        {requiresUsedCert && !usedSigned
+                          ? 'Conferma / Firma Digitale Lato Nuovo'
+                          : 'Conferma / Certifica Riepilogo Sconti'}
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -931,26 +1152,168 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
             </div>
           )}
 
-          {/* 1b. Certifier Waiting on Back Office Notice */}
-          {canCertify &&
-            (summary.status === 'IN_VERIFICA_BO' || summary.status === 'MODIFICATO_BO') &&
+          {canCertify && summary.status === 'IN_ATTESA' && nuovoSigned && requiresUsedCert && !usedSigned && (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-start gap-3 text-xs text-emerald-950">
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold text-emerald-900">
+                  Firma Resp. Vendite Nuovo già apposta ({summary.certifiedByName})
+                </div>
+                <p className="mt-0.5">
+                  In attesa della certificazione lato Usato da parte di{' '}
+                  <strong>Christian Mendola ({RIEPILOGO_USED_CERTIFIER_EMAIL})</strong> per
+                  completare la pratica e abilitare la stampa PDF al Back Office.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* 1b. Referente Usato Certifier Decision Panel (ONLY christian.mendola@palmucci.it when Valued Trade-In) */}
+          {canCertifyUsed && summary.status === 'IN_ATTESA' && !summary.isFrozen && !usedSigned && (
+            <div className="bg-white border-2 border-indigo-700 rounded-2xl p-5 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-indigo-800">
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>Area Certificazione Referente Usato (Usato di Valore · Sola Lettura)</span>
+                  </div>
+                  <p className="text-xs text-slate-600 mt-1">
+                    Questa pratica include un <strong>usato di valore</strong> (non rottamazione).
+                    Verifica la valutazione permuta e premi{' '}
+                    <strong>Conferma / Certifica Lato Usato</strong> per apporre la tua firma
+                    digitale (<strong className="text-[#0B1F42]">{userProfile.displayName}</strong>)
+                    oppure <strong>Rifiuta</strong> la pratica.
+                  </p>
+                </div>
+              </div>
+
+              {!rejectMode ? (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                      Note Referente Usato (opzionali)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={1000}
+                      value={usedCertNotes}
+                      onChange={(e) => setUsedCertNotes(e.target.value)}
+                      placeholder="Eventuale nota sulla valutazione permuta..."
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-indigo-700"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={handleCertifyUsed}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors cursor-pointer shadow-sm disabled:opacity-50"
+                    >
+                      {busyAction === 'certify_used' ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <FileCheck2 className="w-4 h-4" />
+                      )}
+                      <span>
+                        {nuovoSigned
+                          ? 'Conferma / Completa Doppia Certificazione (Lato Usato)'
+                          : 'Conferma / Certifica Lato Usato'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => {
+                        setRejectMode(true);
+                        setActionError(null);
+                      }}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-red-300 bg-red-50 hover:bg-red-100 text-[#B00014] text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <XCircle className="w-4 h-4" />
+                      <span>Rifiuta Riepilogo Sconti</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3 bg-red-50 border border-red-200 rounded-xl p-4">
+                  <label className="block text-xs font-bold text-[#B00014]">
+                    Motivazione del Rifiuto (obbligatoria)
+                  </label>
+                  <textarea
+                    rows={2}
+                    maxLength={1000}
+                    value={rejectionReason}
+                    onChange={(e) => setRejectionReason(e.target.value)}
+                    placeholder="Indica il motivo del rifiuto sulla permuta/valutazione usato..."
+                    className="w-full rounded-lg border border-red-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#B00014]"
+                  />
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={handleReject}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#B00014] hover:bg-[#8E0010] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      {busyAction === 'reject' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <XCircle className="w-3.5 h-3.5" />
+                      )}
+                      <span>Conferma Rifiuto</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => setRejectMode(false)}
+                      className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Annulla
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {canCertifyUsed && summary.status === 'IN_ATTESA' && usedSigned && !nuovoSigned && (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-start gap-3 text-xs text-emerald-950">
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold text-emerald-900">
+                  Firma Referente Usato già apposta ({summary.usedCertification?.certifiedByName})
+                </div>
+                <p className="mt-0.5">
+                  In attesa della firma digitale del Resp. Vendite Nuovo ({waRecipient.name}) per
+                  completare la certificazione.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* 1c. Certifier Waiting on Back Office / Seller Notice */}
+          {(canCertify || canCertifyUsed) &&
+            (summary.status === 'IN_VERIFICA_BO' ||
+              summary.status === 'MODIFICATO_BO' ||
+              summary.status === 'RIAPERTO_VENDITORE') &&
             !summary.isFrozen && (
               <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex items-start gap-3 text-xs text-slate-700">
                 <Lock className="w-4 h-4 text-[#0B1F42] shrink-0 mt-0.5" />
                 <div>
                   <div className="font-bold text-[#0B1F42]">
-                    In attesa di inoltro da parte di {boTeamLabel}
+                    {summary.status === 'RIAPERTO_VENDITORE'
+                      ? 'Pratica riaperta al venditore per correzione'
+                      : `In attesa di inoltro da parte di ${boTeamLabel}`}
                   </div>
                   <p className="mt-0.5 leading-relaxed">
                     Potrai confermare e certificare il Riepilogo Sconti non appena{' '}
-                    <strong>{boTeamLabel}</strong> avrà completato la verifica e premuto{' '}
-                    <strong>“Invia a Resp. Vendite Nuovo”</strong>.
+                    <strong>{boTeamLabel}</strong> avrà completato la verifica e trasmesso la
+                    pratica alla certificazione.
                   </p>
                 </div>
               </div>
             )}
 
-          {/* 2. Back Office Operational Panel (Company-scoped Back Office ONLY: Modify, Save, Send to Resp. Vendite Nuovo, Print Certified PDF) */}
+          {/* 2. Back Office Operational Panel (Modify, Save, Send to Certifiers, Reopen for Seller, Print Certified PDF) */}
           {canEditBO && (
             <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -959,9 +1322,11 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     Operazioni Riservate · {boTeamLabel}
                   </div>
                   <p className="text-xs text-slate-600 mt-0.5">
-                    Puoi modificare i dati del documento, salvare le rettifiche, inviare la pratica
-                    al Resp. Vendite Nuovo ({waRecipient.name}) e stampare il PDF ufficiale solo
-                    dopo la certificazione con firma digitale.
+                    Puoi modificare direttamente i dati e inviare la pratica alla certificazione (
+                    {requiresUsedCert
+                      ? `${waRecipient.name} + Christian Mendola`
+                      : waRecipient.name}
+                    ), oppure riaprire il file al venditore con una nota di correzione.
                   </p>
                 </div>
               </div>
@@ -977,6 +1342,21 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                   <span>Modifica Documento</span>
                 </button>
 
+                {canReopenForSeller && !summary.isFrozen && (
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() => {
+                      setShowReopenForm((prev) => !prev);
+                      setActionError(null);
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-orange-400 bg-orange-50 hover:bg-orange-100 text-orange-900 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <RotateCcw className="w-4 h-4 text-orange-700" />
+                    <span>Riapri per Correzione Venditore</span>
+                  </button>
+                )}
+
                 {summary.status === 'IN_VERIFICA_BO' && !summary.isFrozen && (
                   <button
                     type="button"
@@ -989,7 +1369,11 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     ) : (
                       <Send className="w-4 h-4" />
                     )}
-                    <span>Invia a Resp. Vendite Nuovo</span>
+                    <span>
+                      {requiresUsedCert
+                        ? 'Invia a Certificazione (Nuovo + Usato)'
+                        : 'Invia a Resp. Vendite Nuovo'}
+                    </span>
                   </button>
                 )}
 
@@ -1044,6 +1428,56 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                   </a>
                 )}
               </div>
+
+              {/* Inline Back Office Reopen Form with Editable Note for Seller */}
+              {showReopenForm && !summary.isFrozen && (
+                <div className="bg-orange-50 border border-orange-300 rounded-xl p-4 space-y-3 mt-2">
+                  <div>
+                    <label className="block text-xs font-bold text-orange-950">
+                      Cosa deve sistemare il venditore ({summary.sellerName})?{' '}
+                      <span className="text-[#B00014]">*</span>
+                    </label>
+                    <p className="text-[11px] text-orange-800 mt-0.5">
+                      Il file verrà riaperto esclusivamente al venditore con una notifica in Suite e
+                      questo messaggio ben visibile nel modulo di correzione.
+                    </p>
+                  </div>
+                  <textarea
+                    rows={3}
+                    maxLength={1000}
+                    value={reopenNote}
+                    onChange={(e) => setReopenNote(e.target.value)}
+                    placeholder="Es. Verificare l’importo dell’incentivo rottamazione e correggere la valutazione della permuta secondo Eurotax..."
+                    className="w-full rounded-lg border border-orange-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-orange-600"
+                  />
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={handleReopenForSeller}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      {busyAction === 'reopen' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <RotateCcw className="w-3.5 h-3.5" />
+                      )}
+                      <span>Conferma Riapertura e Avvisa Venditore</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => {
+                        setShowReopenForm(false);
+                        setReopenNote('');
+                      }}
+                      className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Annulla
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1146,6 +1580,13 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                   </strong>{' '}
                   (alternativa: <strong>{RIEPILOGO_PALMUCCI_BACKUP_CERTIFIER_EMAIL}</strong>) ·
                   WhatsApp solo a Simone Petroni
+                </span>
+              )}
+              {requiresUsedCert && (
+                <span>
+                  {' '}
+                  · <strong>Referente Usato:</strong>{' '}
+                  <strong className="text-indigo-800">{RIEPILOGO_USED_CERTIFIER_EMAIL}</strong>
                 </span>
               )}
             </div>

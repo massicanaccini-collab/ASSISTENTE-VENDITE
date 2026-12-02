@@ -20,6 +20,7 @@ import {
   isRiepilogoNuova4mCertifierEmail,
   isRiepilogoPalmucciCertifierEmail,
   isRiepilogoPalmucciPrimaryCertifierEmail,
+  isRiepilogoUsedCertifierEmail,
 } from '../constants/packages';
 import {
   DEFAULT_RIEPILOGO_SCONTI_CATALOG,
@@ -37,7 +38,11 @@ import type {
   UserProfileDoc,
 } from '../types';
 import { formatEuro } from '../utils/currency';
-import { computeRiepilogoScontiTotals } from '../utils/riepilogoScontiPdfGenerator';
+import {
+  computeRiepilogoScontiTotals,
+  hasRiepilogoValuedTradeIn,
+  type RiepilogoScontiCertificationMeta,
+} from '../utils/riepilogoScontiPdfGenerator';
 
 const CATALOG_COLLECTION = 'riepilogo_sconti_settings';
 const CATALOG_DOC_ID = 'default';
@@ -46,6 +51,7 @@ const WHATSAPP_CONFIG_DOC_ID = 'riepilogo_sconti_whatsapp';
 
 const ALL_STATUSES: DiscountSummaryStatus[] = [
   'IN_VERIFICA_BO',
+  'RIAPERTO_VENDITORE',
   'IN_ATTESA',
   'CERTIFICATO',
   'MODIFICATO_BO',
@@ -72,11 +78,43 @@ export function getBackOfficeTeamLabel(company: TradeInCompany): string {
 // Role & Permission Helpers (1-to-1 mirror of Firestore Security Rules)
 // ============================================================================
 
+export function doesSummaryRequireUsedCert(
+  summary: Pick<DiscountSummaryDoc, 'requiresUsedCertification' | 'payload'>
+): boolean {
+  if (typeof summary.requiresUsedCertification === 'boolean') {
+    return summary.requiresUsedCertification;
+  }
+  return summary.payload ? hasRiepilogoValuedTradeIn(summary.payload) : false;
+}
+
+export function hasNuovoSignature(
+  summary: Pick<DiscountSummaryDoc, 'certifiedAt' | 'certifiedByUid'>
+): boolean {
+  return Boolean(summary.certifiedAt && summary.certifiedByUid);
+}
+
+export function hasUsedSignature(
+  summary: Pick<DiscountSummaryDoc, 'usedCertification'>
+): boolean {
+  return Boolean(
+    summary.usedCertification?.certifiedAt && summary.usedCertification?.certifiedByUid
+  );
+}
+
 export function canUserCertifyDiscountSummary(
   userProfile: Pick<UserProfileDoc, 'email'>,
   company: TradeInCompany
 ): boolean {
   return canEmailCertifyRiepilogoForCompany(userProfile.email, company);
+}
+
+export function canUserCertifyUsedDiscountSummary(
+  userProfile: Pick<UserProfileDoc, 'email'>,
+  summary: Pick<DiscountSummaryDoc, 'requiresUsedCertification' | 'payload'>
+): boolean {
+  return (
+    isRiepilogoUsedCertifierEmail(userProfile.email) && doesSummaryRequireUsedCert(summary)
+  );
 }
 
 export function canUserCreateDiscountSummary(
@@ -93,6 +131,26 @@ export function canUserEditDiscountSummary(
     return canBackOfficeRoleHandleCompany(userProfile.role, company);
   }
   return isAnyBackOfficeRole(userProfile.role);
+}
+
+export function canUserReopenDiscountSummaryForSeller(
+  userProfile: Pick<UserProfileDoc, 'role'>,
+  summary: Pick<DiscountSummaryDoc, 'company' | 'isFrozen'>
+): boolean {
+  return (
+    canBackOfficeRoleHandleCompany(userProfile.role, summary.company) && !summary.isFrozen
+  );
+}
+
+export function canSellerEditReopenedDiscountSummary(
+  userProfile: Pick<UserProfileDoc, 'uid'>,
+  summary: Pick<DiscountSummaryDoc, 'sellerUid' | 'status' | 'isFrozen'>
+): boolean {
+  return (
+    summary.status === 'RIAPERTO_VENDITORE' &&
+    !summary.isFrozen &&
+    summary.sellerUid === userProfile.uid
+  );
 }
 
 export function canUserPrintCertifiedDiscountSummary(
@@ -124,14 +182,16 @@ export function canUserManageRiepilogoWhatsApp(
 
 /**
  * STRICT BUSINESS RULE:
- * After saving, a seller CANNOT reopen their Riepilogo Sconti document.
- * Only Back Office (scoped to Palmucci or Nuova 4M), Titolari, Admin, or the designated
- * Company Certifier (Simone Petroni / Maurizio Meoni for Palmucci; Massimiliano Parenti for Nuova 4M)
- * can open the saved document detail view.
+ * After saving, a seller CANNOT reopen their Riepilogo Sconti document UNLESS Back Office
+ * explicitly reopens it for correction (status === 'RIAPERTO_VENDITORE'), in which case the
+ * seller opens the correction form directly.
+ * Detail view is accessible to Back Office (scoped to Palmucci or Nuova 4M), Titolari, Admin,
+ * the designated Company Certifier (Simone Petroni / Maurizio Meoni / Massimiliano Parenti),
+ * and the Referente Usato (christian.mendola@palmucci.it) when valued trade-in is present.
  */
 export function canUserViewDiscountSummaryDetail(
   userProfile: Pick<UserProfileDoc, 'role' | 'email'>,
-  summary: Pick<DiscountSummaryDoc, 'company'>
+  summary: Pick<DiscountSummaryDoc, 'company' | 'requiresUsedCertification' | 'payload'>
 ): boolean {
   if (
     userProfile.role === 'admin' ||
@@ -140,7 +200,39 @@ export function canUserViewDiscountSummaryDetail(
   ) {
     return true;
   }
-  return canUserCertifyDiscountSummary(userProfile, summary.company);
+  return (
+    canUserCertifyDiscountSummary(userProfile, summary.company) ||
+    canUserCertifyUsedDiscountSummary(userProfile, summary)
+  );
+}
+
+export function buildRiepilogoCertificationPdfMeta(
+  summary: DiscountSummaryDoc
+): RiepilogoScontiCertificationMeta | undefined {
+  if (summary.status !== 'CERTIFICATO' || !summary.certificateCode || !summary.certifiedByName) {
+    return undefined;
+  }
+  const used = summary.usedCertification;
+  return {
+    protocollo: summary.protocollo,
+    certificateCode: summary.certificateCode,
+    digitalSignatureCode: summary.digitalSignatureCode || 'DIG-VERIFIED',
+    certifiedByName: summary.certifiedByName,
+    certifiedByEmail: summary.certifiedByEmail || '',
+    certifiedAtLabel: formatRiepilogoTimestamp(summary.certifiedAt),
+    revisionCount: summary.revisionCount,
+    certifierNotes: summary.certifierNotes,
+    usedCertification:
+      used && used.certifiedByName
+        ? {
+            certifiedByName: used.certifiedByName,
+            certifiedByEmail: used.certifiedByEmail || '',
+            certifiedAtLabel: formatRiepilogoTimestamp(used.certifiedAt),
+            digitalSignatureCode: used.digitalSignatureCode || 'DIG-USED',
+            notes: used.notes || '',
+          }
+        : null,
+  };
 }
 
 // ============================================================================
@@ -403,6 +495,7 @@ export async function createDiscountSummary(
   const payload = sanitizePayloadForStorage(formData, sellerName);
   const totals = computeRiepilogoScontiTotals(payload);
   const company = societaToCompany(payload.societa);
+  const requiresUsedCertification = hasRiepilogoValuedTradeIn(payload);
 
   const record: Omit<DiscountSummaryDoc, 'createdAt' | 'updatedAt'> = {
     id,
@@ -423,6 +516,9 @@ export async function createDiscountSummary(
     totaleEffettivo: clampMoney(payload.totaleEffettivo, 0, 10000000),
     delta: clampMoney(totals.delta, -10000000, 10000000),
     payload,
+    requiresUsedCertification,
+    usedCertification: null,
+    reopenRequest: null,
     certificateCode: null,
     digitalSignatureCode: null,
     certifiedAt: null,
@@ -482,19 +578,23 @@ export function subscribeDiscountSummaries(
   const isBoNuova4m = userProfile.role === 'back_office_nuova4m';
   const isPalmucciCert = isRiepilogoPalmucciCertifierEmail(userProfile.email);
   const isNuova4mCert = isRiepilogoNuova4mCertifierEmail(userProfile.email);
+  const isUsedCert = isRiepilogoUsedCertifierEmail(userProfile.email);
 
   const watchPalmucci = isBoPalmucci || isPalmucciCert;
   const watchNuova4m = isBoNuova4m || isNuova4mCert;
 
   const queriesToWatch = isGlobalReader
     ? [query(colRef, where('status', 'in', ALL_STATUSES))]
-    : watchPalmucci || watchNuova4m
+    : watchPalmucci || watchNuova4m || isUsedCert
       ? [
           ...(watchPalmucci
             ? [query(colRef, where('company', 'in', ['PALMUCCI SPA', 'PALMUCCI SRL']))]
             : []),
           ...(watchNuova4m
             ? [query(colRef, where('company', '==', 'NUOVA 4M SRL'))]
+            : []),
+          ...(isUsedCert
+            ? [query(colRef, where('requiresUsedCertification', '==', true))]
             : []),
           ...(!isAnyBackOfficeRole(userProfile.role)
             ? [query(colRef, where('sellerUid', '==', userProfile.uid))]
@@ -546,11 +646,40 @@ export function subscribeDiscountSummaries(
   };
 }
 
+/**
+ * Lightweight subscription used in Suite Hub / top header to alert a seller whenever
+ * Back Office has reopened one or more Riepilogo Sconti documents for correction.
+ */
+export function subscribeSellerReopenedDiscountSummaries(
+  sellerUid: string,
+  onUpdate: (items: DiscountSummaryDoc[]) => void
+): Unsubscribe {
+  const colRef = collection(db, SUMMARIES_COLLECTION);
+  const q = query(colRef, where('sellerUid', '==', sellerUid));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const reopened = snap.docs
+        .map((d) => d.data() as DiscountSummaryDoc)
+        .filter((item) => item.status === 'RIAPERTO_VENDITORE' && !item.isFrozen)
+        .sort((a, b) => toEpochMs(b.updatedAt) - toEpochMs(a.updatedAt));
+      onUpdate(reopened);
+    },
+    () => {
+      onUpdate([]);
+    }
+  );
+}
+
 export async function certifyDiscountSummary(
   summary: DiscountSummaryDoc,
   userProfile: UserProfileDoc,
   certifierNotes = ''
-): Promise<{ certificateCode: string; digitalSignatureCode: string }> {
+): Promise<{
+  certificateCode: string | null;
+  digitalSignatureCode: string;
+  completed: boolean;
+}> {
   if (!canUserCertifyDiscountSummary(userProfile, summary.company)) {
     throw new Error('Non sei autorizzato a certificare questo Riepilogo Sconti.');
   }
@@ -560,29 +689,107 @@ export async function certifyDiscountSummary(
   if (summary.status !== 'IN_ATTESA') {
     throw new Error('La pratica non è in stato IN ATTESA di certificazione.');
   }
+  if (hasNuovoSignature(summary)) {
+    throw new Error('La certificazione lato Resp. Vendite Nuovo risulta già apposta.');
+  }
 
-  const certificateCode = generateProtocolCode();
+  const needsUsed = doesSummaryRequireUsedCert(summary);
+  const alreadyHasUsed = hasUsedSignature(summary);
+  const willComplete = !needsUsed || alreadyHasUsed;
+
+  const certificateCode = willComplete ? generateProtocolCode() : null;
   const digitalSignatureCode = generateDigitalSignatureCode();
-  const signerName = (userProfile.displayName || userProfile.email || 'Responsabile Vendite')
+  const signerUid = auth.currentUser?.uid || userProfile.uid;
+  const signerName = (
+    userProfile.displayName?.trim() ||
+    userProfile.email?.trim() ||
+    auth.currentUser?.email?.trim() ||
+    'Responsabile Vendite'
+  ).slice(0, 120);
+  const signerEmail = (userProfile.email || auth.currentUser?.email || '')
     .trim()
-    .slice(0, 120);
-  const signerEmail = (userProfile.email || '').trim().toLowerCase().slice(0, 254);
+    .toLowerCase()
+    .slice(0, 254);
   const path = `${SUMMARIES_COLLECTION}/${summary.id}`;
 
   try {
     await updateDoc(doc(db, SUMMARIES_COLLECTION, summary.id), {
-      status: 'CERTIFICATO',
+      status: willComplete ? 'CERTIFICATO' : 'IN_ATTESA',
+      requiresUsedCertification: needsUsed,
       certificateCode,
       digitalSignatureCode,
       certifiedAt: serverTimestamp(),
-      certifiedByUid: userProfile.uid,
+      certifiedByUid: signerUid,
       certifiedByName: signerName,
       certifiedByEmail: signerEmail,
       certifierNotes: certifierNotes.trim().slice(0, 1000),
       rejectionReason: '',
       updatedAt: serverTimestamp(),
     });
-    return { certificateCode, digitalSignatureCode };
+    return { certificateCode, digitalSignatureCode, completed: willComplete };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function certifyDiscountSummaryUsed(
+  summary: DiscountSummaryDoc,
+  userProfile: UserProfileDoc,
+  usedNotes = ''
+): Promise<{
+  certificateCode: string | null;
+  digitalSignatureCode: string;
+  completed: boolean;
+}> {
+  if (!canUserCertifyUsedDiscountSummary(userProfile, summary)) {
+    throw new Error(
+      'Non sei autorizzato alla certificazione lato Usato (riservata a christian.mendola@palmucci.it per pratiche con usato di valore).'
+    );
+  }
+  if (summary.isFrozen) {
+    throw new Error('Pratica congelata dalla Direzione: impossibile certificare.');
+  }
+  if (summary.status !== 'IN_ATTESA') {
+    throw new Error('La pratica non è in stato IN ATTESA di certificazione.');
+  }
+  if (hasUsedSignature(summary)) {
+    throw new Error('La certificazione lato Referente Usato risulta già apposta.');
+  }
+
+  const alreadyHasNuovo = hasNuovoSignature(summary);
+  const willComplete = alreadyHasNuovo;
+
+  const certificateCode = willComplete ? generateProtocolCode() : null;
+  const digitalSignatureCode = generateDigitalSignatureCode();
+  const signerUid = auth.currentUser?.uid || userProfile.uid;
+  const signerName = (
+    userProfile.displayName?.trim() ||
+    userProfile.email?.trim() ||
+    auth.currentUser?.email?.trim() ||
+    'Referente Usato'
+  ).slice(0, 120);
+  const signerEmail = (userProfile.email || auth.currentUser?.email || '')
+    .trim()
+    .toLowerCase()
+    .slice(0, 254);
+  const path = `${SUMMARIES_COLLECTION}/${summary.id}`;
+
+  try {
+    await updateDoc(doc(db, SUMMARIES_COLLECTION, summary.id), {
+      status: willComplete ? 'CERTIFICATO' : 'IN_ATTESA',
+      certificateCode,
+      usedCertification: {
+        certifiedAt: serverTimestamp(),
+        certifiedByUid: signerUid,
+        certifiedByName: signerName,
+        certifiedByEmail: signerEmail,
+        digitalSignatureCode,
+        notes: usedNotes.trim().slice(0, 1000),
+      },
+      rejectionReason: '',
+      updatedAt: serverTimestamp(),
+    });
+    return { certificateCode, digitalSignatureCode, completed: willComplete };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -593,20 +800,30 @@ export async function rejectDiscountSummary(
   userProfile: UserProfileDoc,
   rejectionReason: string
 ): Promise<void> {
-  if (!canUserCertifyDiscountSummary(userProfile, summary.company)) {
+  const allowed =
+    canUserCertifyDiscountSummary(userProfile, summary.company) ||
+    canUserCertifyUsedDiscountSummary(userProfile, summary);
+  if (!allowed) {
     throw new Error('Non sei autorizzato a rifiutare questo Riepilogo Sconti.');
   }
   if (summary.isFrozen) {
     throw new Error('Pratica congelata dalla Direzione: impossibile rifiutare.');
+  }
+  if (summary.status !== 'IN_ATTESA') {
+    throw new Error('La pratica non è in stato IN ATTESA di certificazione.');
   }
   const cleanReason = rejectionReason.trim().slice(0, 1000);
   if (cleanReason.length < 3) {
     throw new Error('Inserisci una motivazione valida del rifiuto (almeno 3 caratteri).');
   }
 
-  const signerName = (userProfile.displayName || userProfile.email || 'Responsabile Vendite')
-    .trim()
-    .slice(0, 120);
+  const signerUid = auth.currentUser?.uid || userProfile.uid;
+  const signerName = (
+    userProfile.displayName?.trim() ||
+    userProfile.email?.trim() ||
+    auth.currentUser?.email?.trim() ||
+    'Responsabile Vendite'
+  ).slice(0, 120);
   const path = `${SUMMARIES_COLLECTION}/${summary.id}`;
 
   try {
@@ -615,7 +832,7 @@ export async function rejectDiscountSummary(
       rejectionReason: cleanReason,
       certifierNotes: cleanReason,
       rejectedAt: serverTimestamp(),
-      rejectedByUid: userProfile.uid,
+      rejectedByUid: signerUid,
       rejectedByName: signerName,
       updatedAt: serverTimestamp(),
     });
@@ -643,6 +860,7 @@ export async function modifyDiscountSummaryAsBackOffice(
   const payload = sanitizePayloadForStorage(updatedFormData, summary.sellerName);
   const totals = computeRiepilogoScontiTotals(payload);
   const company = societaToCompany(payload.societa);
+  const requiresUsedCertification = hasRiepilogoValuedTradeIn(payload);
   if (!canBackOfficeRoleHandleCompany(userProfile.role, company)) {
     throw new Error(
       'Non puoi spostare il documento su una società fuori dal tuo perimetro Back Office.'
@@ -673,6 +891,9 @@ export async function modifyDiscountSummaryAsBackOffice(
     totaleEffettivo: clampMoney(payload.totaleEffettivo, 0, 10000000),
     delta: clampMoney(totals.delta, -10000000, 10000000),
     payload,
+    requiresUsedCertification,
+    usedCertification: null,
+    reopenRequest: null,
     // Invalidate any previous certification/rejection
     certificateCode: null,
     digitalSignatureCode: null,
@@ -724,17 +945,129 @@ export async function resubmitDiscountSummaryForCertification(
     );
   }
 
-  const boName = (userProfile.displayName || userProfile.email || 'Back Office')
-    .trim()
-    .slice(0, 120);
+  const boUid = auth.currentUser?.uid || userProfile.uid;
+  const boName = (
+    userProfile.displayName?.trim() ||
+    userProfile.email?.trim() ||
+    auth.currentUser?.email?.trim() ||
+    'Back Office'
+  ).slice(0, 120);
   const path = `${SUMMARIES_COLLECTION}/${summary.id}`;
 
   try {
     await updateDoc(doc(db, SUMMARIES_COLLECTION, summary.id), {
       status: 'IN_ATTESA',
+      requiresUsedCertification: doesSummaryRequireUsedCert(summary),
+      reopenRequest: null,
       resubmittedAt: serverTimestamp(),
-      resubmittedByUid: userProfile.uid,
+      resubmittedByUid: boUid,
       resubmittedByName: boName,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function reopenDiscountSummaryForSeller(
+  summary: DiscountSummaryDoc,
+  reopenNote: string,
+  userProfile: UserProfileDoc
+): Promise<void> {
+  if (!canBackOfficeRoleHandleCompany(userProfile.role, summary.company)) {
+    throw new Error(
+      `Solo il personale di ${getBackOfficeTeamLabel(summary.company)} può riaprire il documento per il venditore.`
+    );
+  }
+  if (summary.isFrozen) {
+    throw new Error('Pratica congelata dalla Direzione: impossibile riaprire.');
+  }
+  const cleanNote = reopenNote.trim().slice(0, 1000);
+  if (cleanNote.length < 3) {
+    throw new Error(
+      'Inserisci una nota chiara (almeno 3 caratteri) per spiegare al venditore cosa sistemare.'
+    );
+  }
+
+  const boUid = auth.currentUser?.uid || userProfile.uid;
+  const boName = (
+    userProfile.displayName?.trim() ||
+    userProfile.email?.trim() ||
+    auth.currentUser?.email?.trim() ||
+    'Back Office'
+  ).slice(0, 120);
+  const path = `${SUMMARIES_COLLECTION}/${summary.id}`;
+
+  try {
+    await updateDoc(doc(db, SUMMARIES_COLLECTION, summary.id), {
+      status: 'RIAPERTO_VENDITORE',
+      reopenRequest: {
+        note: cleanNote,
+        reopenedAt: serverTimestamp(),
+        reopenedByUid: boUid,
+        reopenedByName: boName,
+      },
+      // Invalidate any previous signatures or rejection so the corrected summary goes through fresh verification
+      certificateCode: null,
+      digitalSignatureCode: null,
+      certifiedAt: null,
+      certifiedByUid: null,
+      certifiedByName: null,
+      certifiedByEmail: null,
+      certifierNotes: '',
+      usedCertification: null,
+      rejectionReason: '',
+      rejectedAt: null,
+      rejectedByUid: null,
+      rejectedByName: null,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function saveSellerCorrectedDiscountSummary(
+  summary: DiscountSummaryDoc,
+  updatedFormData: RiepilogoScontiData,
+  userProfile: UserProfileDoc
+): Promise<void> {
+  if (!canSellerEditReopenedDiscountSummary(userProfile, summary)) {
+    throw new Error(
+      'Non puoi modificare questo Riepilogo Sconti: il documento non risulta riaperto a tuo nome dal Back Office.'
+    );
+  }
+  if (!updatedFormData.tipoVettura || !updatedFormData.tipoPagamento) {
+    throw new Error('Seleziona Tipologia Vettura e Modalità Pagamento prima di salvare.');
+  }
+  if (!updatedFormData.clienteCognome?.trim() || !updatedFormData.clienteNome?.trim()) {
+    throw new Error('Inserisci Cognome e Nome del cliente prima di salvare.');
+  }
+
+  const payload = sanitizePayloadForStorage(updatedFormData, summary.sellerName);
+  const totals = computeRiepilogoScontiTotals(payload);
+  const company = societaToCompany(payload.societa);
+  const requiresUsedCertification = hasRiepilogoValuedTradeIn(payload);
+  const path = `${SUMMARIES_COLLECTION}/${summary.id}`;
+
+  try {
+    await updateDoc(doc(db, SUMMARIES_COLLECTION, summary.id), {
+      status: 'IN_VERIFICA_BO',
+      company,
+      societa: payload.societa,
+      clienteCognome: payload.clienteCognome,
+      clienteNome: payload.clienteNome,
+      marca: payload.marca,
+      modello: payload.modello,
+      tipoVettura: payload.tipoVettura as 'NUOVA' | 'KMZERO',
+      tipoPagamento: payload.tipoPagamento as 'CONTANTI' | 'FINANZIATO',
+      dataContratto: payload.dataContratto,
+      totaleTeorico: clampMoney(totals.totaleTeorico, -5000000, 10000000),
+      totaleEffettivo: clampMoney(payload.totaleEffettivo, 0, 10000000),
+      delta: clampMoney(totals.delta, -10000000, 10000000),
+      payload,
+      requiresUsedCertification,
+      revisionCount: (summary.revisionCount || 0) + 1,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -751,9 +1084,13 @@ export async function setDiscountSummaryFrozenState(
   if (userProfile.role !== 'titolare') {
     throw new Error('Solo i Titolari possono bloccare o sbloccare la pratica.');
   }
-  const titolareName = (userProfile.displayName || userProfile.email || 'Titolare')
-    .trim()
-    .slice(0, 120);
+  const titolareUid = auth.currentUser?.uid || userProfile.uid;
+  const titolareName = (
+    userProfile.displayName?.trim() ||
+    userProfile.email?.trim() ||
+    auth.currentUser?.email?.trim() ||
+    'Titolare'
+  ).slice(0, 120);
   const path = `${SUMMARIES_COLLECTION}/${summary.id}`;
 
   try {
@@ -761,7 +1098,7 @@ export async function setDiscountSummaryFrozenState(
       isFrozen: freeze,
       frozenNote: freeze ? frozenNote.trim().slice(0, 500) : '',
       frozenAt: freeze ? serverTimestamp() : null,
-      frozenByUid: freeze ? userProfile.uid : null,
+      frozenByUid: freeze ? titolareUid : null,
       frozenByName: freeze ? titolareName : null,
       updatedAt: serverTimestamp(),
     });
@@ -927,6 +1264,9 @@ export function buildRiepilogoWhatsAppUrl(
     `Totale Teorico: ${formatEuro(summary.totaleTeorico)}`,
     `Totale Effettivo: ${formatEuro(summary.totaleEffettivo)}`,
     `Delta: ${deltaStr}`,
+    ...(doesSummaryRequireUsedCert(summary)
+      ? ['Doppia certificazione richiesta: Resp. Vendite Nuovo + Referente Usato (Christian Mendola)']
+      : []),
     ...(kind === 'REINVIO_BO' && summary.backOfficeEditNotes
       ? [`Nota modifica Back Office: ${summary.backOfficeEditNotes}`]
       : []),

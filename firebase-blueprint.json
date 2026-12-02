@@ -1211,7 +1211,7 @@
         },
         "status": {
           "type": "string",
-          "enum": ["IN_VERIFICA_BO", "IN_ATTESA", "CERTIFICATO", "MODIFICATO_BO", "RESPINTO"]
+          "enum": ["IN_VERIFICA_BO", "RIAPERTO_VENDITORE", "IN_ATTESA", "CERTIFICATO", "MODIFICATO_BO", "RESPINTO"]
         },
         "company": {
           "type": "string",
@@ -1271,6 +1271,73 @@
         },
         "payload": {
           "type": "object"
+        },
+        "requiresUsedCertification": {
+          "type": "boolean"
+        },
+        "usedCertification": {
+          "type": "object",
+          "properties": {
+            "certifiedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "certifiedByUid": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "certifiedByName": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "certifiedByEmail": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 254
+            },
+            "digitalSignatureCode": {
+              "type": "string",
+              "minLength": 6,
+              "maxLength": 40
+            },
+            "notes": {
+              "type": "string",
+              "maxLength": 1000
+            }
+          },
+          "required": [
+            "certifiedAt",
+            "certifiedByUid",
+            "certifiedByName",
+            "certifiedByEmail",
+            "digitalSignatureCode",
+            "notes"
+          ]
+        },
+        "reopenRequest": {
+          "type": "object",
+          "properties": {
+            "note": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 1000
+            },
+            "reopenedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "reopenedByUid": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "reopenedByName": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            }
+          },
+          "required": ["note", "reopenedAt", "reopenedByUid", "reopenedByName"]
         },
         "certificateCode": {
           "type": "string",

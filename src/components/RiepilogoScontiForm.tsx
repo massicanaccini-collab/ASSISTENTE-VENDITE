@@ -38,16 +38,24 @@ import {
   computeRiepilogoScontiTotals,
   FINANZIAMENTO_TYPE_LABELS,
   hasRiepilogoUsatoOrRottamazione,
+  hasRiepilogoValuedTradeIn,
 } from '../utils/riepilogoScontiPdfGenerator';
-import { canBackOfficeRoleHandleCompany } from '../constants/packages';
-import { getBackOfficeTeamLabel, societaToCompany } from '../services/riepilogoScontiService';
+import {
+  RIEPILOGO_USED_CERTIFIER_EMAIL,
+  canBackOfficeRoleHandleCompany,
+} from '../constants/packages';
+import {
+  formatRiepilogoTimestamp,
+  getBackOfficeTeamLabel,
+  societaToCompany,
+} from '../services/riepilogoScontiService';
 
 interface RiepilogoScontiFormProps {
   userProfile: UserProfileDoc;
   catalog: RiepilogoScontiCatalogDoc;
   onBack: () => void;
   onOpenCatalogManager?: () => void;
-  mode?: 'create' | 'back_office_edit';
+  mode?: 'create' | 'back_office_edit' | 'seller_fix';
   initialSummary?: DiscountSummaryDoc | null;
   backLabel?: string;
   onCreated?: (saved: DiscountSummaryDoc) => void;
@@ -56,6 +64,7 @@ interface RiepilogoScontiFormProps {
     editNotes: string,
     sendDirectlyToCertifier: boolean
   ) => Promise<void>;
+  onSellerFixSave?: (updatedData: RiepilogoScontiData) => Promise<void>;
 }
 
 const COMPANY_OPTIONS: Array<{
@@ -242,13 +251,17 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
   backLabel = 'Torna alle Pratiche',
   onCreated,
   onBackOfficeSave,
+  onSellerFixSave,
 }) => {
   const isBackOfficeEdit = mode === 'back_office_edit' && Boolean(initialSummary);
+  const isSellerFix = mode === 'seller_fix' && Boolean(initialSummary);
+  const isEditingExisting = isBackOfficeEdit || isSellerFix;
   const loggedSellerName = (userProfile.displayName || userProfile.email || '').trim();
-  const lockedSellerName = isBackOfficeEdit && initialSummary ? initialSummary.sellerName : loggedSellerName;
+  const lockedSellerName =
+    isEditingExisting && initialSummary ? initialSummary.sellerName : loggedSellerName;
 
   const [data, setData] = useState<RiepilogoScontiData>(() =>
-    isBackOfficeEdit && initialSummary
+    isEditingExisting && initialSummary
       ? {
           ...initialSummary.payload,
           clienteCognome:
@@ -292,6 +305,7 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
 
   const totals = useMemo(() => computeRiepilogoScontiTotals(data), [data]);
   const showRespUsatoSignature = useMemo(() => hasRiepilogoUsatoOrRottamazione(data), [data]);
+  const requiresUsedCert = useMemo(() => hasRiepilogoValuedTradeIn(data), [data]);
 
   const companyBrands =
     data.societa === 'Nuova 4M S.r.l.' ? NUOVA_4M_BRANDS : PALMUCCI_BRANDS;
@@ -515,7 +529,7 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
   };
 
   const handleReset = () => {
-    if (isBackOfficeEdit && initialSummary) {
+    if (isEditingExisting && initialSummary) {
       setData({
         ...initialSummary.payload,
         clienteCognome:
@@ -523,7 +537,9 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
         clienteNome: initialSummary.payload.clienteNome ?? initialSummary.clienteNome ?? '',
         venditore: initialSummary.sellerName,
       });
-      setBackOfficeNotes(initialSummary.backOfficeEditNotes || '');
+      if (isBackOfficeEdit) {
+        setBackOfficeNotes(initialSummary.backOfficeEditNotes || '');
+      }
     } else {
       setData(createInitialData(loggedSellerName, data.societa));
     }
@@ -552,6 +568,10 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
     try {
       if (isBackOfficeEdit && onBackOfficeSave) {
         await onBackOfficeSave(data, backOfficeNotes, sendDirectlyToCertifier);
+        return;
+      }
+      if (isSellerFix && onSellerFixSave) {
+        await onSellerFixSave(data);
         return;
       }
       const created = await createDiscountSummary(data, userProfile);
@@ -614,20 +634,28 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
           </button>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 truncate">
-              <span>{isBackOfficeEdit ? `Modifica Back Office · ${initialSummary?.protocollo}` : 'Nuova Pratica da Certificare'}</span>
+              <span>
+                {isBackOfficeEdit
+                  ? `Modifica Back Office · ${initialSummary?.protocollo}`
+                  : isSellerFix
+                    ? `Correzione Richiesta dal Back Office · ${initialSummary?.protocollo}`
+                    : 'Nuova Pratica da Certificare'}
+              </span>
               <span aria-hidden="true">·</span>
               <span className="text-[#0B1F42] font-bold">{data.societa}</span>
             </div>
             <h1 className="font-display text-lg sm:text-xl font-extrabold text-[#0B1F42] tracking-tight truncate">
               {isBackOfficeEdit
                 ? 'Modifica Back Office — Riepilogo Sconti Nuovo Km Zero'
-                : 'Compila Riepilogo Sconti Nuovo Km Zero'}
+                : isSellerFix
+                  ? 'Correggi e Reinvia Riepilogo Sconti Nuovo Km Zero'
+                  : 'Compila Riepilogo Sconti Nuovo Km Zero'}
             </h1>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {onOpenCatalogManager && !isBackOfficeEdit && (
+          {onOpenCatalogManager && !isEditingExisting && (
             <button
               type="button"
               onClick={onOpenCatalogManager}
@@ -644,7 +672,7 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>{isBackOfficeEdit ? 'Ripristina Valori' : 'Azzera Campi'}</span>
+            <span>{isEditingExisting ? 'Ripristina Valori' : 'Azzera Campi'}</span>
           </button>
           {isBackOfficeEdit ? (
             <>
@@ -680,9 +708,33 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                 ) : (
                   <Send className="w-4 h-4" />
                 )}
-                <span>Salva e Invia a Resp. Vendite Nuovo</span>
+                <span>
+                  {requiresUsedCert
+                    ? 'Salva e Invia a Certificazione (Nuovo + Usato)'
+                    : 'Salva e Invia a Resp. Vendite Nuovo'}
+                </span>
               </button>
             </>
+          ) : isSellerFix ? (
+            <button
+              type="button"
+              disabled={!isUnlocked || submitting}
+              onClick={() => handleSubmitForm(false)}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                isUnlocked && !submitting
+                  ? 'bg-[#B00014] hover:bg-[#8E0010] text-white cursor-pointer shadow-sm'
+                  : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+              }`}
+            >
+              {submitting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Send className="w-4 h-4" />
+              )}
+              <span>
+                {submitting ? 'Salvataggio...' : 'Salva Correzioni e Reinvia al Back Office'}
+              </span>
+            </button>
           ) : (
             <button
               type="button"
@@ -727,6 +779,31 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
         </div>
       )}
 
+      {isSellerFix && initialSummary?.reopenRequest && (
+        <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 sm:p-5 space-y-2 shadow-sm">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <div className="space-y-1 text-xs text-amber-950 flex-1">
+              <div className="font-display font-extrabold text-sm text-amber-900">
+                File riaperto dal Back Office per correzione · {initialSummary.protocollo}
+              </div>
+              <p className="text-[11px] text-amber-800">
+                Riaperto da <strong>{initialSummary.reopenRequest.reopenedByName}</strong> il{' '}
+                <strong>{formatRiepilogoTimestamp(initialSummary.reopenRequest.reopenedAt)}</strong>
+              </p>
+              <div className="mt-2 bg-white border border-amber-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-semibold leading-relaxed">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-700 block mb-0.5">
+                  Indicazioni Back Office su cosa sistemare:
+                </span>
+                {initialSummary.reopenRequest.note}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {isBackOfficeEdit && (
         <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 space-y-2.5">
           <div className="flex items-start gap-2.5">
@@ -734,9 +811,14 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
             <div className="text-xs text-amber-950 leading-relaxed">
               <strong>Area Verifica e Modifica Back Office:</strong> puoi correggere i dati e
               scegliere <strong>“Salva Modifiche”</strong> oppure{' '}
-              <strong>“Salva e Invia a Resp. Vendite Nuovo”</strong> per trasmettere subito la
-              pratica alla certificazione. Se il documento era già certificato, la modifica annulla
-              la firma precedente e richiede una nuova certificazione prima della stampa PDF.
+              <strong>
+                {requiresUsedCert
+                  ? '“Salva e Invia a Certificazione (Nuovo + Usato)”'
+                  : '“Salva e Invia a Resp. Vendite Nuovo”'}
+              </strong>{' '}
+              per trasmettere subito la pratica alla certificazione. Se il documento era già
+              certificato, la modifica annulla le firme precedenti e richiede una nuova
+              certificazione prima della stampa PDF.
             </div>
           </div>
           <div>
@@ -1141,7 +1223,19 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                   <div className="px-3.5 py-2.5 rounded-xl bg-red-50/75 border border-red-200 text-xs font-semibold text-[#B00014]">
                     Rottamazione selezionata: il valore usato è fissato di default a{' '}
                     <span className="font-mono tabular-nums font-bold">€ 0,00</span> senza
-                    possibilità di modifica.
+                    possibilità di modifica. (Certificazione richiesta solo al Resp. Vendite Nuovo).
+                  </div>
+                )}
+
+                {requiresUsedCert && (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-950 flex items-start gap-2">
+                    <ShieldCheck className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Usato di valore rilevato:</strong> la certificazione del Riepilogo
+                      Sconti richiederà la <strong>doppia firma digitale</strong> sia del{' '}
+                      <strong>Resp. Vendite Nuovo</strong> sia del{' '}
+                      <strong>Referente Usato ({RIEPILOGO_USED_CERTIFIER_EMAIL})</strong>.
+                    </span>
                   </div>
                 )}
 
@@ -2079,10 +2173,30 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                       <span>
                         {submitting
                           ? 'Invio in corso...'
-                          : 'Salva e Invia a Resp. Vendite Nuovo'}
+                          : requiresUsedCert
+                            ? 'Salva e Invia a Certificazione (Nuovo + Usato)'
+                            : 'Salva e Invia a Resp. Vendite Nuovo'}
                       </span>
                     </button>
                   </div>
+                ) : isSellerFix ? (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => handleSubmitForm(false)}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#B00014] hover:bg-[#8E0010] text-white text-sm font-bold transition-colors cursor-pointer shadow-sm disabled:opacity-50"
+                  >
+                    {submitting ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Send className="w-4 h-4" />
+                    )}
+                    <span>
+                      {submitting
+                        ? 'Invio correzioni...'
+                        : 'Salva Correzioni e Reinvia al Back Office'}
+                    </span>
+                  </button>
                 ) : (
                   <button
                     type="button"
@@ -2112,9 +2226,23 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                   {isBackOfficeEdit ? (
                     <span>
                       Puoi salvare le modifiche oppure inviare subito la pratica al{' '}
-                      <strong className="text-[#0B1F42]">Resp. Vendite Nuovo</strong> per la
-                      certificazione con firma digitale. La stampa PDF si abilita solo dopo la
-                      certificazione.
+                      <strong className="text-[#0B1F42]">
+                        {requiresUsedCert
+                          ? 'Resp. Vendite Nuovo e Referente Usato (Christian Mendola)'
+                          : 'Resp. Vendite Nuovo'}
+                      </strong>{' '}
+                      per la certificazione con firma digitale. La stampa PDF si abilita solo dopo
+                      la certificazione.
+                    </span>
+                  ) : isSellerFix ? (
+                    <span>
+                      Al salvataggio delle correzioni il Riepilogo Sconti tornerà in carico a{' '}
+                      <strong className="text-[#0B1F42]">
+                        {data.societa === 'Nuova 4M S.r.l.'
+                          ? 'Back Office Nuova 4M'
+                          : 'Back Office Palmucci'}
+                      </strong>{' '}
+                      e sarà nuovamente bloccato per il venditore.
                     </span>
                   ) : (
                     <span>
@@ -2124,14 +2252,20 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                           ? 'Back Office Nuova 4M'
                           : 'Back Office Palmucci'}
                       </strong>{' '}
-                      (per controllo/modifica e invio al Resp. Vendite Nuovo) e{' '}
+                      (per controllo/modifica e invio alla certificazione) e{' '}
                       <strong className="text-[#0B1F42]">
                         non potrà più essere riaperto dal venditore
-                      </strong>
-                      .
-                      {showRespUsatoSignature && (
-                        <> Il PDF certificato includerà anche lo spazio visto Resp. Usato.</>
-                      )}
+                      </strong>{' '}
+                      (salvo eventuale riapertura per correzione richiesta dal Back Office).
+                      {requiresUsedCert ? (
+                        <>
+                          {' '}
+                          Con usato di valore, il documento richiederà la doppia firma digitale
+                          (Resp. Vendite Nuovo + Referente Usato Christian Mendola).
+                        </>
+                      ) : showRespUsatoSignature ? (
+                        <> Il PDF certificato includerà anche lo spazio visto Rottamazione.</>
+                      ) : null}
                     </span>
                   )}
                 </div>

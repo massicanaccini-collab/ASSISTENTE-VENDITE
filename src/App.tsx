@@ -69,11 +69,13 @@ import {
   upsertBrand,
 } from './services/firestoreService';
 import { getBuiltinFiatBundle, getBuiltinUsedBundle } from './services/localStore';
+import { subscribeSellerReopenedDiscountSummaries } from './services/riepilogoScontiService';
 import type {
   BrandDoc,
   DealershipCompanyId,
   DealershipSettingsDoc,
   DepartmentMode,
+  DiscountSummaryDoc,
   FinancingTableDoc,
   FormulaCode,
   RoleInviteDoc,
@@ -99,6 +101,9 @@ function SuiteMadreShell() {
   // Admin-only centralized users & invites state
   const [managedUsers, setManagedUsers] = useState<UserProfileDoc[]>([]);
   const [roleInvites, setRoleInvites] = useState<RoleInviteDoc[]>([]);
+  const [reopenedRiepilogoSummaries, setReopenedRiepilogoSummaries] = useState<
+    DiscountSummaryDoc[]
+  >([]);
 
   // Assistente Vendite state
   const [activeCompany, setActiveCompany] = useState<DealershipCompanyId>('palmucci');
@@ -282,6 +287,19 @@ function SuiteMadreShell() {
       unsubInvites();
     };
   }, [isSuiteAdmin]);
+
+  // 2b. Live seller notification for Riepilogo Sconti reopened by Back Office
+  useEffect(() => {
+    if (!userProfile?.active || !userProfile.uid) {
+      setReopenedRiepilogoSummaries([]);
+      return;
+    }
+    const unsubReopened = subscribeSellerReopenedDiscountSummaries(
+      userProfile.uid,
+      setReopenedRiepilogoSummaries
+    );
+    return () => unsubReopened();
+  }, [userProfile?.active, userProfile?.uid]);
 
   // 3. Real-time Firestore brands & settings subscription (active for authenticated verified Suite users)
   useEffect(() => {
@@ -1003,13 +1021,21 @@ function SuiteMadreShell() {
               <button
                 type="button"
                 onClick={() => openModule('riepilogo_sconti')}
-                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 ${
+                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 inline-flex items-center gap-1.5 ${
                   activeModule === 'riepilogo_sconti'
                     ? 'text-[#0B1F42] border-[#B00014]'
                     : 'border-transparent hover:text-[#0B1F42]'
                 }`}
               >
-                Riepilogo Sconti
+                <span>Riepilogo Sconti</span>
+                {reopenedRiepilogoSummaries.length > 0 && (
+                  <span
+                    title="Riepiloghi Sconti riaperti dal Back Office per correzione"
+                    className="inline-flex items-center justify-center px-1.5 py-0.5 rounded bg-orange-600 text-white text-[10px] font-bold leading-none tabular-nums"
+                  >
+                    {reopenedRiepilogoSummaries.length}
+                  </span>
+                )}
               </button>
             )}
             {(canUseAssistente || canUseVgf || canUseRiepilogoSconti || isSuiteAdmin) && (
@@ -1116,11 +1142,16 @@ function SuiteMadreShell() {
             <button
               type="button"
               onClick={() => openModule('riepilogo_sconti')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
                 activeModule === 'riepilogo_sconti' ? 'bg-[#0B1F42] text-white' : 'text-slate-600'
               }`}
             >
-              Riepilogo Sconti
+              <span>Riepilogo Sconti</span>
+              {reopenedRiepilogoSummaries.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-orange-600 text-white text-[10px] font-bold leading-none tabular-nums">
+                  {reopenedRiepilogoSummaries.length}
+                </span>
+              )}
             </button>
           )}
           {(canUseAssistente || canUseVgf || canUseRiepilogoSconti || isSuiteAdmin) && (
@@ -1261,6 +1292,7 @@ function SuiteMadreShell() {
             userProfile={userProfile}
             onSelectModule={openModule}
             pendingUsersCount={pendingUsersCount}
+            reopenedSummaries={reopenedRiepilogoSummaries}
           />
         </main>
       ) : activeModule === 'documents' &&

@@ -711,10 +711,27 @@ export interface RiepilogoScontiData {
 
 export type DiscountSummaryStatus =
   | 'IN_VERIFICA_BO'
+  | 'RIAPERTO_VENDITORE'
   | 'IN_ATTESA'
   | 'CERTIFICATO'
   | 'MODIFICATO_BO'
   | 'RESPINTO';
+
+export interface DiscountSummaryUsedCertification {
+  certifiedAt: unknown;
+  certifiedByUid: string;
+  certifiedByName: string;
+  certifiedByEmail: string;
+  digitalSignatureCode: string;
+  notes: string;
+}
+
+export interface DiscountSummaryReopenRequest {
+  note: string;
+  reopenedAt: unknown;
+  reopenedByUid: string;
+  reopenedByName: string;
+}
 
 export interface DiscountSummaryDoc {
   id: string;
@@ -738,7 +755,14 @@ export interface DiscountSummaryDoc {
   delta: number;
   payload: RiepilogoScontiData;
 
-  // Certificazione digitale (solo Petroni / Meoni per Palmucci; Parenti per Nuova 4M)
+  // Doppia certificazione quando presente Usato di valore (NON rottamazione) -> Referente Usato christian.mendola@palmucci.it
+  requiresUsedCertification?: boolean;
+  usedCertification?: DiscountSummaryUsedCertification | null;
+
+  // Riapertura richiesta dal Back Office per correzione da parte del Venditore
+  reopenRequest?: DiscountSummaryReopenRequest | null;
+
+  // Certificazione digitale Resp. Vendite Nuovo (solo Petroni / Meoni per Palmucci; Parenti per Nuova 4M)
   certificateCode: string | null;
   digitalSignatureCode: string | null;
   certifiedAt: unknown | null;
@@ -747,7 +771,7 @@ export interface DiscountSummaryDoc {
   certifiedByEmail: string | null;
   certifierNotes: string;
 
-  // Eventuale rifiuto da parte del certificatore
+  // Eventuale rifiuto da parte del certificatore (Resp. Nuovo o Ref. Usato)
   rejectionReason: string;
   rejectedAt: unknown | null;
   rejectedByUid: string | null;

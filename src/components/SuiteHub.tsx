@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   ArrowRight,
+  Bell,
   Calculator,
   CarFront,
   FileCheck2,
@@ -10,19 +11,21 @@ import {
   Users,
 } from 'lucide-react';
 import { SUITE_ROLE_META, isNuova4mCertifierEmail } from '../constants/packages';
-import type { SuiteModuleView, UserProfileDoc } from '../types';
+import type { DiscountSummaryDoc, SuiteModuleView, UserProfileDoc } from '../types';
 import { PalmucciLogo } from './BrandLogos';
 
 interface SuiteHubProps {
   userProfile: UserProfileDoc;
   onSelectModule: (module: SuiteModuleView) => void;
   pendingUsersCount?: number;
+  reopenedSummaries?: DiscountSummaryDoc[];
 }
 
 export const SuiteHub: React.FC<SuiteHubProps> = ({
   userProfile,
   onSelectModule,
   pendingUsersCount = 0,
+  reopenedSummaries = [],
 }) => {
   const isAdmin = userProfile.role === 'admin';
   const canUseNuovo = isAdmin || userProfile.allowedApps.includes('assistente_nuovo');
@@ -74,6 +77,42 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
           </span>
         </div>
       </section>
+
+      {/* Live Seller Notification Banner for Reopened Riepilogo Sconti */}
+      {reopenedSummaries.length > 0 && (
+        <section className="bg-orange-50 border-2 border-orange-400 rounded-2xl p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-orange-600 text-white flex items-center justify-center shrink-0">
+              <Bell className="w-5 h-5" />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <div className="font-display font-extrabold text-sm sm:text-base text-orange-950">
+                {reopenedSummaries.length === 1
+                  ? 'Notifica Back Office: 1 Riepilogo Sconti riaperto per correzione'
+                  : `Notifica Back Office: ${reopenedSummaries.length} Riepiloghi Sconti riaperti per correzione`}
+              </div>
+              <p className="text-xs text-orange-900 leading-relaxed">
+                <strong>{reopenedSummaries[0].protocollo}</strong> ({reopenedSummaries[0].marca}{' '}
+                {reopenedSummaries[0].modello})
+                {reopenedSummaries[0].reopenRequest?.note
+                  ? ` — “${reopenedSummaries[0].reopenRequest.note}”`
+                  : ''}
+                {reopenedSummaries.length > 1
+                  ? ` (+ altri ${reopenedSummaries.length - 1})`
+                  : ''}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onSelectModule('riepilogo_sconti')}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold transition-colors cursor-pointer shrink-0 shadow-sm"
+          >
+            <span>Apri e Correggi Ora</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </section>
+      )}
 
       {/* Authorized Software Modules Grid */}
       <section className="space-y-4">
@@ -221,21 +260,29 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
                   <div className="w-12 h-12 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0">
                     <FileSpreadsheet className="w-6 h-6" />
                   </div>
-                  <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Modulo 04 · Riepilogo Sconti
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {reopenedSummaries.length > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-orange-600 text-white text-[11px] font-bold">
+                        <Bell className="w-3 h-3" />
+                        <span>{reopenedSummaries.length} da correggere</span>
+                      </span>
+                    )}
+                    <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Modulo 04 · Riepilogo Sconti
+                    </span>
+                  </div>
                 </div>
 
                 <h3 className="font-display text-xl sm:text-2xl font-extrabold text-[#0B1F42] tracking-tight mt-5">
                   Riepilogo Sconti Nuovo Km Zero
                 </h3>
                 <p className="text-xs font-semibold text-amber-700 mt-1">
-                  Venditore → Back Office Palmucci / Nuova 4M → Certificazione Resp. Vendite
+                  Venditore → Back Office Palmucci / Nuova 4M → Certificazione (Nuovo + Ref. Usato)
                 </p>
                 <p className="text-sm text-slate-600 mt-2.5 leading-relaxed">
-                  Compilazione venditore con passaggio a Back Office Palmucci o Nuova 4M per
-                  verifica, modifica e invio al Resp. Vendite Nuovo, certificazione con firma
-                  digitale e stampa PDF certificato.
+                  Compilazione venditore, verifica/modifica o riapertura con nota dal Back Office,
+                  certificazione digitale Resp. Vendite Nuovo (e Referente Usato se usato di valore)
+                  e stampa PDF certificato.
                 </p>
               </div>
 
