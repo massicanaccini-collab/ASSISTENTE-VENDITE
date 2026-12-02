@@ -96,7 +96,10 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
   const isTitolare = userProfile.role === 'titolare';
   const isRespNuovo = userProfile.role === 'resp_nuovo';
   const isRespUsato = userProfile.role === 'resp_usato';
-  const isBackOffice = userProfile.role === 'back_office';
+  const isBackOffice =
+    userProfile.role === 'back_office' ||
+    userProfile.role === 'back_office_palmucci' ||
+    userProfile.role === 'back_office_nuova4m';
 
   const companyMeta = getSuiteCompanyMeta(request.azienda);
   const isNuova4m = request.azienda === 'NUOVA 4M SRL';

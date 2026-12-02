@@ -140,11 +140,30 @@ export const SUITE_ROLE_META: Record<
     defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
     defaultCanManageExcel: false,
   },
+  back_office_palmucci: {
+    role: 'back_office_palmucci',
+    label: 'Back Office Palmucci',
+    shortLabel: 'BO Palmucci',
+    description:
+      'Verifica, modifica, invio al Resp. Vendite Nuovo e stampa PDF certificati per Dott. M. Palmucci S.p.A. e Palmucci S.r.l. (sola lettura VGF/Permuta).',
+    defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
+    defaultCanManageExcel: false,
+  },
+  back_office_nuova4m: {
+    role: 'back_office_nuova4m',
+    label: 'Back Office Nuova 4M',
+    shortLabel: 'BO Nuova 4M',
+    description:
+      'Verifica, modifica, invio al Resp. Vendite Nuovo e stampa PDF certificati per Nuova 4M S.r.l. (sola lettura VGF/Permuta).',
+    defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
+    defaultCanManageExcel: false,
+  },
   back_office: {
     role: 'back_office',
-    label: 'Back Office / Amministrazione',
+    label: 'Back Office Generale (Tutte le Aziende)',
     shortLabel: 'Back Office',
-    description: 'Consultazione listini e archivio certificazioni VGF e Permuta (sola lettura pratiche).',
+    description:
+      'Operatività Back Office su tutte le società del Gruppo e consultazione archivi VGF e Permuta.',
     defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
     defaultCanManageExcel: false,
   },
@@ -156,10 +175,34 @@ export const SUITE_ROLE_ORDER: SuiteRole[] = [
   'venditore',
   'resp_nuovo',
   'resp_usato',
+  'back_office_palmucci',
+  'back_office_nuova4m',
   'back_office',
   'titolare',
   'admin',
 ];
+
+export function isAnyBackOfficeRole(role: SuiteRole): boolean {
+  return (
+    role === 'back_office' ||
+    role === 'back_office_palmucci' ||
+    role === 'back_office_nuova4m'
+  );
+}
+
+export function canBackOfficeRoleHandleCompany(
+  role: SuiteRole,
+  company: TradeInCompany
+): boolean {
+  if (role === 'back_office') return true;
+  if (role === 'back_office_palmucci') {
+    return company === 'PALMUCCI SPA' || company === 'PALMUCCI SRL';
+  }
+  if (role === 'back_office_nuova4m') {
+    return company === 'NUOVA 4M SRL';
+  }
+  return false;
+}
 
 export const VGF_TYPE_META: Record<
   VgfType,
@@ -740,6 +783,46 @@ export function isNuova4mBackupCertifierEmail(email?: string | null): boolean {
 
 export function isNuova4mCertifierEmail(email?: string | null): boolean {
   return isNuova4mPrimaryCertifierEmail(email) || isNuova4mBackupCertifierEmail(email);
+}
+
+// ============================================================================
+// Riepilogo Sconti Nuovo Km Zero — Certificatori Aziendali & WhatsApp
+// ============================================================================
+export const RIEPILOGO_PALMUCCI_PRIMARY_CERTIFIER_EMAIL = 'simone.petroni@palmucci.it';
+export const RIEPILOGO_PALMUCCI_BACKUP_CERTIFIER_EMAIL = 'maurizio.meoni@palmucci.it';
+export const RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL = 'massimiliano.parenti@palmucci.it';
+
+export function isRiepilogoPalmucciPrimaryCertifierEmail(email?: string | null): boolean {
+  return (email ?? '').trim().toLowerCase() === RIEPILOGO_PALMUCCI_PRIMARY_CERTIFIER_EMAIL;
+}
+
+export function isRiepilogoPalmucciBackupCertifierEmail(email?: string | null): boolean {
+  return (email ?? '').trim().toLowerCase() === RIEPILOGO_PALMUCCI_BACKUP_CERTIFIER_EMAIL;
+}
+
+export function isRiepilogoPalmucciCertifierEmail(email?: string | null): boolean {
+  return (
+    isRiepilogoPalmucciPrimaryCertifierEmail(email) ||
+    isRiepilogoPalmucciBackupCertifierEmail(email)
+  );
+}
+
+export function isRiepilogoNuova4mCertifierEmail(email?: string | null): boolean {
+  return (email ?? '').trim().toLowerCase() === RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL;
+}
+
+export function isAnyRiepilogoCertifierEmail(email?: string | null): boolean {
+  return isRiepilogoPalmucciCertifierEmail(email) || isRiepilogoNuova4mCertifierEmail(email);
+}
+
+export function canEmailCertifyRiepilogoForCompany(
+  email: string | null | undefined,
+  company: TradeInCompany
+): boolean {
+  if (company === 'NUOVA 4M SRL') {
+    return isRiepilogoNuova4mCertifierEmail(email);
+  }
+  return isRiepilogoPalmucciCertifierEmail(email);
 }
 
 export const TRADE_IN_COMPANIES: Array<{

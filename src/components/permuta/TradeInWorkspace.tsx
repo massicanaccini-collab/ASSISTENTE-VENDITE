@@ -106,7 +106,11 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({ userProfile 
   const [deleting, setDeleting] = useState(false);
 
   // Role capabilities (aligned 1-to-1 with Firestore security rules)
-  const canCreate = userProfile.role !== 'titolare' && userProfile.role !== 'back_office';
+  const isAnyBackOffice =
+    userProfile.role === 'back_office' ||
+    userProfile.role === 'back_office_palmucci' ||
+    userProfile.role === 'back_office_nuova4m';
+  const canCreate = userProfile.role !== 'titolare' && !isAnyBackOffice;
   const isRespUsato = userProfile.role === 'resp_usato';
   const isNuova4mCertifier = isNuova4mCertifierEmail(userProfile.email);
   const canFreeze = userProfile.role === 'titolare';
@@ -126,7 +130,7 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({ userProfile 
     if (canFreeze) {
       return 'Titolare / Direzione · Consultazione in sola lettura con potere di congelamento e blocco pratiche.';
     }
-    if (userProfile.role === 'back_office') {
+    if (isAnyBackOffice) {
       return 'Back Office · Consultazione in sola lettura e stampa certificati già approvati.';
     }
     if (userProfile.role === 'admin') {

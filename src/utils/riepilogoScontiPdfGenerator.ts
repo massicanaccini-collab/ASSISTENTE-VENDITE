@@ -43,6 +43,17 @@ export interface RiepilogoScontiTotals {
   delta: number;
 }
 
+export interface RiepilogoScontiCertificationMeta {
+  protocollo: string;
+  certificateCode: string;
+  digitalSignatureCode: string;
+  certifiedByName: string;
+  certifiedByEmail: string;
+  certifiedAtLabel: string;
+  revisionCount?: number;
+  certifierNotes?: string;
+}
+
 export function computeRiepilogoScontiTotals(data: RiepilogoScontiData): RiepilogoScontiTotals {
   const listino = Number.isFinite(data.listinoKmZero) ? data.listinoKmZero : 0;
   const scontoKm =
@@ -223,10 +234,14 @@ function drawField(
   doc.text(clampText(doc, value || '-', maxW), anchorX, y + 3.5, { align });
 }
 
-function drawHeader(doc: jsPDF, data: RiepilogoScontiData): number {
+function drawHeader(
+  doc: jsPDF,
+  data: RiepilogoScontiData,
+  certification?: RiepilogoScontiCertificationMeta
+): number {
   doc.setFillColor(...NAVY);
   doc.rect(0, 0, PAGE_W, 21.5, 'F');
-  doc.setFillColor(...CRIMSON);
+  doc.setFillColor(...(certification ? EMERALD : CRIMSON));
   doc.rect(0, 21.5, PAGE_W, 1.3, 'F');
 
   // Monogram P/
@@ -248,7 +263,13 @@ function drawHeader(doc: jsPDF, data: RiepilogoScontiData): number {
   doc.setTextColor(203, 213, 225);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.9);
-  doc.text('GRUPPO PALMUCCI  |  SCHEDA CONFIGURAZIONE VENDITA & QUADRATURA', MARGIN_X + 15.2, 15.0);
+  doc.text(
+    certification
+      ? `GRUPPO PALMUCCI  |  CERTIFICATO UFFICIALE ${safeText(certification.certificateCode)}`
+      : 'GRUPPO PALMUCCI  |  SCHEDA CONFIGURAZIONE VENDITA & QUADRATURA',
+    MARGIN_X + 15.2,
+    15.0
+  );
 
   // Right Document Title
   doc.setTextColor(255, 255, 255);
@@ -259,10 +280,17 @@ function drawHeader(doc: jsPDF, data: RiepilogoScontiData): number {
   const tipoVettLabel = data.tipoVettura === 'KMZERO' ? 'VETTURA KM ZERO' : 'VETTURA NUOVA';
   const tipoPagLabel =
     data.tipoPagamento === 'FINANZIATO' ? 'RATEALE / LEASING / NOLEGGIO' : 'CONTANTI';
-  doc.setTextColor(252, 165, 165);
+  doc.setTextColor(certification ? 134 : 252, certification ? 239 : 165, certification ? 172 : 165);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6.9);
-  doc.text(`${tipoVettLabel}  -  ${tipoPagLabel}`, PAGE_W - MARGIN_X, 15.0, { align: 'right' });
+  doc.text(
+    certification
+      ? `CERTIFICATO DIGITALMENTE  -  ${tipoVettLabel} / ${tipoPagLabel}`
+      : `${tipoVettLabel}  -  ${tipoPagLabel}`,
+    PAGE_W - MARGIN_X,
+    15.0,
+    { align: 'right' }
+  );
 
   // Metadata Strip
   const stripY = 22.8;
@@ -291,12 +319,14 @@ function drawHeader(doc: jsPDF, data: RiepilogoScontiData): number {
   };
 
   drawMeta(MARGIN_X, 'SOCIETA / CONCESSIONARIA', data.societa, 56);
-  drawMeta(MARGIN_X + 61, 'VENDITORE', (data.venditore || '-').toUpperCase(), 58);
+  drawMeta(MARGIN_X + 61, 'VENDITORE', (data.venditore || '-').toUpperCase(), 54);
   drawMeta(
-    MARGIN_X + 123,
-    'CONFIGURAZIONE',
-    `${tipoVettLabel} / ${data.tipoPagamento === 'FINANZIATO' ? 'FINANZIATO' : 'CONTANTI'}`,
-    43
+    MARGIN_X + 119,
+    certification ? 'PROTOCOLLO / CERTIFICATO' : 'CONFIGURAZIONE',
+    certification
+      ? `${certification.protocollo} / ${certification.certificateCode}`
+      : `${tipoVettLabel} / ${data.tipoPagamento === 'FINANZIATO' ? 'FINANZIATO' : 'CONTANTI'}`,
+    47
   );
   drawMeta(PAGE_W - MARGIN_X, 'DATA CONTRATTO', formatDateIt(data.dataContratto), 24, 'right');
 
@@ -305,7 +335,8 @@ function drawHeader(doc: jsPDF, data: RiepilogoScontiData): number {
 
 export function downloadRiepilogoScontiPdf(
   data: RiepilogoScontiData,
-  catalog: RiepilogoScontiCatalogDoc = DEFAULT_RIEPILOGO_SCONTI_CATALOG
+  catalog: RiepilogoScontiCatalogDoc = DEFAULT_RIEPILOGO_SCONTI_CATALOG,
+  certification?: RiepilogoScontiCertificationMeta
 ): void {
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -344,12 +375,13 @@ export function downloadRiepilogoScontiPdf(
   const GAP = denseMode ? 2.6 : 3.2;
   const TABLE_ROW_H = denseMode ? 4.7 : 5.3;
 
-  let y = drawHeader(doc, data);
+  let y = drawHeader(doc, data, certification);
 
   // =========================================================================
-  // 01. IDENTIFICAZIONE VEICOLO (Cleanly adapts to NUOVA vs KMZERO)
+  // 01. IDENTIFICAZIONE CLIENTE E VEICOLO (Cleanly adapts to NUOVA vs KMZERO)
   // =========================================================================
-  const card1H = 24.5;
+  const clienteFull = `${data.clienteCognome || ''} ${data.clienteNome || ''}`.trim().toUpperCase();
+  const card1H = 25.0;
   const c1Body = drawCardBox(
     doc,
     MARGIN_X,
@@ -357,38 +389,39 @@ export function downloadRiepilogoScontiPdf(
     CONTENT_W,
     card1H,
     nextSec(),
-    'Identificazione Veicolo',
+    'Identificazione Cliente e Veicolo',
     data.marca ? `${data.marca}${data.modello ? ` - ${data.modello}` : ''}` : undefined
   );
 
   const p1X = MARGIN_X + 3.4;
-  drawField(doc, p1X, c1Body + 3.6, 36, 'Marca Veicolo', (data.marca || '-').toUpperCase(), {
+  drawField(doc, p1X, c1Body + 3.6, 58, 'Cliente (Cognome e Nome)', clienteFull || '-', {
     highlight: true,
-    size: 8.4,
+    size: 8.3,
   });
-  drawField(doc, p1X + 40, c1Body + 3.6, 48, 'Modello Veicolo', (data.modello || '-').toUpperCase(), {
+  drawField(doc, p1X + 61, c1Body + 3.6, 30, 'Marca Veicolo', (data.marca || '-').toUpperCase(), {
     highlight: true,
-    size: 8.4,
+    size: 8.2,
   });
-  drawField(doc, p1X + 92, c1Body + 3.6, 52, 'Allestimento', (data.allestimento || '-').toUpperCase());
-  drawField(doc, p1X + 148, c1Body + 3.6, 33, 'Data Contratto', formatDateIt(data.dataContratto), {
-    align: 'right',
+  drawField(doc, p1X + 94, c1Body + 3.6, 40, 'Modello Veicolo', (data.modello || '-').toUpperCase(), {
+    highlight: true,
+    size: 8.2,
   });
+  drawField(doc, p1X + 137, c1Body + 3.6, 44, 'Allestimento', (data.allestimento || '-').toUpperCase());
 
   doc.setDrawColor(235, 240, 246);
   doc.setLineWidth(0.2);
-  doc.line(p1X, c1Body + 9.2, MARGIN_X + CONTENT_W - 3.4, c1Body + 9.2);
+  doc.line(p1X, c1Body + 9.4, MARGIN_X + CONTENT_W - 3.4, c1Body + 9.4);
 
   if (isNuova) {
-    drawField(doc, p1X, c1Body + 12.6, 58, 'Numero Telaio (VIN)', (data.telaio || '-').toUpperCase(), {
+    drawField(doc, p1X, c1Body + 12.8, 58, 'Numero Telaio (VIN)', (data.telaio || '-').toUpperCase(), {
       mono: true,
       size: 8.0,
     });
-    drawField(doc, p1X + 62, c1Body + 12.6, 62, 'Venditore', (data.venditore || '-').toUpperCase());
+    drawField(doc, p1X + 62, c1Body + 12.8, 62, 'Venditore', (data.venditore || '-').toUpperCase());
 
     const linkX = p1X + 128;
     const linkW = 53.2;
-    const linkY = c1Body + 10.2;
+    const linkY = c1Body + 10.4;
     const linkH = 7.4;
     doc.setFillColor(...BLUE_TINT);
     doc.setDrawColor(...BLUE_BORDER);
@@ -410,11 +443,14 @@ export function downloadRiepilogoScontiPdf(
     });
   } else {
     // KM ZERO: NO Prezzo Link Fiat shown at all
-    drawField(doc, p1X, c1Body + 12.6, 86, 'Numero Telaio (VIN)', (data.telaio || '-').toUpperCase(), {
+    drawField(doc, p1X, c1Body + 12.8, 72, 'Numero Telaio (VIN)', (data.telaio || '-').toUpperCase(), {
       mono: true,
       size: 8.2,
     });
-    drawField(doc, p1X + 92, c1Body + 12.6, 89, 'Venditore', (data.venditore || '-').toUpperCase());
+    drawField(doc, p1X + 76, c1Body + 12.8, 68, 'Venditore', (data.venditore || '-').toUpperCase());
+    drawField(doc, p1X + 148, c1Body + 12.8, 33, 'Data Contratto', formatDateIt(data.dataContratto), {
+      align: 'right',
+    });
   }
 
   y += card1H + GAP;
@@ -1173,13 +1209,17 @@ export function downloadRiepilogoScontiPdf(
   });
 
   // Bottom Navy Ribbon
-  doc.setFillColor(...NAVY);
+  doc.setFillColor(...(certification ? EMERALD : NAVY));
   doc.rect(MARGIN_X + 0.2, y + kpiAreaH, CONTENT_W - 0.4, card7H - kpiAreaH - 0.2, 'F');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6.5);
-  doc.setTextColor(226, 232, 240);
+  doc.setTextColor(255, 255, 255);
   doc.text(
-    'QUADRATURA VERIFICATA  |  SCHEDA PRONTA PER APPROVAZIONE RESPONSABILI',
+    certification
+      ? safeText(
+          `DOCUMENTO CERTIFICATO DIGITALMENTE DA ${certification.certifiedByName.toUpperCase()}  |  COD. ${certification.certificateCode}`
+        )
+      : 'QUADRATURA VERIFICATA  |  SCHEDA PRONTA PER APPROVAZIONE RESPONSABILI',
     MARGIN_X + CONTENT_W / 2,
     y + kpiAreaH + 4.4,
     { align: 'center' }
@@ -1188,11 +1228,11 @@ export function downloadRiepilogoScontiPdf(
   y += card7H + GAP;
 
   // =========================================================================
-  // AUTORIZZAZIONI & FIRME (Resp. Usato solo se presente usato o rottamazione)
+  // AUTORIZZAZIONI & FIRME (Con Firma Digitale Certificata + Visto Resp. Usato se presente usato/rottamazione)
   // =========================================================================
   const showRespUsato = hasRiepilogoUsatoOrRottamazione(data);
   const maxFooterSafeY = PAGE_H - 13.5; // 283.5mm
-  const sigCardH = Math.min(28.0, Math.max(22.0, maxFooterSafeY - y));
+  const sigCardH = Math.min(31.0, Math.max(24.0, maxFooterSafeY - y));
 
   const leftW = CONTENT_W * 0.34;
   const rightW = CONTENT_W - leftW - COL_GAP;
@@ -1206,12 +1246,31 @@ export function downloadRiepilogoScontiPdf(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6.6);
   doc.setTextColor(...NAVY);
-  doc.text('CONTROLLI INTERNI', MARGIN_X + 3.4, y + 5.6);
+  doc.text('CONTROLLI INTERNI', MARGIN_X + 3.4, y + 5.4);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.3);
+  doc.setFontSize(6.1);
   doc.setTextColor(...SLATE_700);
-  if (showRespUsato) {
+  if (certification) {
+    doc.setTextColor(...EMERALD);
+    doc.setFont('helvetica', 'bold');
+    doc.text('[X] Certificazione Dir. Vendite Emessa', MARGIN_X + 3.4, y + 10.2);
+    doc.setTextColor(...SLATE_700);
+    doc.setFont('helvetica', 'normal');
+    if (showRespUsato) {
+      doc.text(
+        data.rottamazione ? '[  ] Verifica Resp. Usato / Rottamazione' : '[  ] Verifica Resp. Usato / Permuta',
+        MARGIN_X + 3.4,
+        y + 14.5
+      );
+      doc.text('[  ] Sblocco Logistica Direzione Gen.', MARGIN_X + 3.4, y + 18.6);
+    } else {
+      doc.text('[  ] Sblocco Logistica Direzione Gen.', MARGIN_X + 3.4, y + 14.8);
+      if (certification.revisionCount && certification.revisionCount > 0) {
+        doc.text(`Revisione Back Office n. ${certification.revisionCount}`, MARGIN_X + 3.4, y + 18.8);
+      }
+    }
+  } else if (showRespUsato) {
     doc.text(
       data.rottamazione ? '[  ] Verifica Resp. Usato / Rottamazione' : '[  ] Verifica Resp. Usato / Permuta',
       MARGIN_X + 3.4,
@@ -1224,62 +1283,115 @@ export function downloadRiepilogoScontiPdf(
   doc.text(
     `Venditore: ${clampText(doc, (data.venditore || '-').toUpperCase(), leftW - 18)}`,
     MARGIN_X + 3.4,
-    y + sigCardH - 3.6
+    y + sigCardH - 3.2
   );
 
   doc.setFillColor(...SURFACE_SOFT);
-  doc.setDrawColor(...SLATE_700);
-  doc.setLineWidth(0.35);
+  doc.setDrawColor(...(certification ? EMERALD : SLATE_700));
+  doc.setLineWidth(certification ? 0.45 : 0.35);
   doc.roundedRect(rightX, y, rightW, sigCardH, 1.8, 1.8, 'FD');
 
-  if (showRespUsato) {
-    const sigInnerPad = 6.0;
-    const sigGap = 10.0;
-    const sigColW = (rightW - sigInnerPad * 2 - sigGap) / 2;
-
-    const drawSigCol = (index: number, label: string, sub: string) => {
-      const sx = rightX + sigInnerPad + index * (sigColW + sigGap);
+  const drawDigitalSignatureBlock = (bx: number, bw: number) => {
+    if (!certification) {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(7.2);
       doc.setTextColor(...NAVY);
-      doc.text(label.toUpperCase(), sx + sigColW / 2, y + 5.8, { align: 'center' });
+      doc.text('FIRMA DIR. VENDITE', bx + bw / 2, y + 5.8, { align: 'center' });
 
       doc.setDrawColor(...SLATE_700);
       doc.setLineWidth(0.32);
-      doc.line(sx, y + sigCardH - 6.2, sx + sigColW, y + sigCardH - 6.2);
+      doc.line(bx, y + sigCardH - 6.2, bx + bw, y + sigCardH - 6.2);
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(5.7);
       doc.setTextColor(...SLATE_500);
-      doc.text(sub, sx + sigColW / 2, y + sigCardH - 2.8, { align: 'center' });
-    };
+      doc.text('Autorizzazione sconto e quadratura', bx + bw / 2, y + sigCardH - 2.8, {
+        align: 'center',
+      });
+      return;
+    }
 
-    drawSigCol(
-      0,
-      'Firma Resp. Usato',
-      data.rottamazione ? 'Visto pratica rottamazione' : 'Approvazione valutazione permuta'
-    );
-    drawSigCol(1, 'Firma Dir. Vendite', 'Autorizzazione sconto e quadratura');
-  } else {
-    // Nessun usato o rottamazione: solo Firma Dir. Vendite centrata
-    const singleW = Math.min(72, rightW - 24);
-    const sx = rightX + (rightW - singleW) / 2;
+    // Digital Signature Stamp Card
+    doc.setFillColor(236, 253, 245); // emerald-50
+    doc.setDrawColor(...EMERALD);
+    doc.setLineWidth(0.32);
+    doc.roundedRect(bx, y + 2.2, bw, sigCardH - 4.4, 1.4, 1.4, 'FD');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.4);
-    doc.setTextColor(...NAVY);
-    doc.text('FIRMA DIR. VENDITE', rightX + rightW / 2, y + 5.8, { align: 'center' });
+    doc.setFontSize(5.6);
+    doc.setTextColor(6, 95, 70);
+    doc.text('FIRMA DIGITALE CERTIFICATA - DIR. VENDITE', bx + bw / 2, y + 5.6, { align: 'center' });
 
-    doc.setDrawColor(...SLATE_700);
-    doc.setLineWidth(0.32);
-    doc.line(sx, y + sigCardH - 6.2, sx + singleW, y + sigCardH - 6.2);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.4);
+    doc.setTextColor(...NAVY);
+    doc.text(clampText(doc, certification.certifiedByName.toUpperCase(), bw - 4), bx + bw / 2, y + 11.2, {
+      align: 'center',
+    });
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(5.8);
+    doc.setTextColor(...SLATE_700);
+    doc.text(
+      clampText(doc, `${certification.certifiedByEmail}  |  ${certification.certifiedAtLabel}`, bw - 4),
+      bx + bw / 2,
+      y + 15.2,
+      { align: 'center' }
+    );
+
+    doc.setDrawColor(167, 243, 208);
+    doc.setLineWidth(0.24);
+    doc.line(bx + 3, y + 17.2, bx + bw - 3, y + 17.2);
+
+    doc.setFont('courier', 'bold');
+    doc.setFontSize(6.2);
+    doc.setTextColor(6, 95, 70);
+    doc.text(
+      clampText(
+        doc,
+        `CERT: ${certification.certificateCode}  |  SIG: ${certification.digitalSignatureCode}`,
+        bw - 4
+      ),
+      bx + bw / 2,
+      y + sigCardH - 3.8,
+      { align: 'center' }
+    );
+  };
+
+  if (showRespUsato) {
+    const sigInnerPad = 4.2;
+    const sigGap = 6.0;
+    const sigColW = (rightW - sigInnerPad * 2 - sigGap) / 2;
+
+    // Col 0: Resp. Usato
+    const sx0 = rightX + sigInnerPad;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.2);
+    doc.setTextColor(...NAVY);
+    doc.text('FIRMA RESP. USATO', sx0 + sigColW / 2, y + 5.8, { align: 'center' });
+
+    doc.setDrawColor(...SLATE_700);
+    doc.setLineWidth(0.32);
+    doc.line(sx0, y + sigCardH - 6.2, sx0 + sigColW, y + sigCardH - 6.2);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(5.7);
     doc.setTextColor(...SLATE_500);
-    doc.text('Autorizzazione sconto e quadratura', rightX + rightW / 2, y + sigCardH - 2.8, {
-      align: 'center',
-    });
+    doc.text(
+      data.rottamazione ? 'Visto pratica rottamazione' : 'Approvazione valutazione permuta',
+      sx0 + sigColW / 2,
+      y + sigCardH - 2.8,
+      { align: 'center' }
+    );
+
+    // Col 1: Dir. Vendite (with Digital Signature Stamp when certified)
+    const sx1 = rightX + sigInnerPad + sigColW + sigGap;
+    drawDigitalSignatureBlock(sx1, sigColW);
+  } else {
+    // Nessun usato o rottamazione: solo Dir. Vendite centrata
+    const singleW = certification ? rightW - 8 : Math.min(72, rightW - 24);
+    const sx = rightX + (rightW - singleW) / 2;
+    drawDigitalSignatureBlock(sx, singleW);
   }
 
   // =========================================================================
@@ -1294,7 +1406,9 @@ export function downloadRiepilogoScontiPdf(
   doc.setTextColor(...SLATE_500);
   doc.text(
     safeText(
-      `${data.societa}  |  Riepilogo Sconti Nuovo Km Zero  |  Venditore: ${data.venditore || '-'}`
+      certification
+        ? `${data.societa}  |  Certificato ${certification.certificateCode}  |  Firmato digitalmente da ${certification.certifiedByName}`
+        : `${data.societa}  |  Riepilogo Sconti Nuovo Km Zero  |  Venditore: ${data.venditore || '-'}`
     ),
     MARGIN_X,
     PAGE_H - 6.2
@@ -1315,7 +1429,8 @@ export function downloadRiepilogoScontiPdf(
     .replace(/^_+|_+$/g, '')
     .slice(0, 26);
   const safeDate = (data.dataContratto || new Date().toISOString().slice(0, 10)).replace(/-/g, '');
+  const certPart = certification ? `_${safeText(certification.certificateCode)}` : '';
   doc.save(
-    `Riepilogo_Sconti_Nuovo_Km_Zero_${safeCompany}${safeVehicle ? `_${safeVehicle}` : ''}_${safeDate}.pdf`
+    `Riepilogo_Sconti_Nuovo_Km_Zero${certPart}_${safeCompany}${safeVehicle ? `_${safeVehicle}` : ''}_${safeDate}.pdf`
   );
 }

@@ -8,7 +8,9 @@ export type SuiteRole =
   | 'venditore_nuovo'
   | 'venditore_usato'
   | 'venditore'
-  | 'back_office';
+  | 'back_office'
+  | 'back_office_palmucci'
+  | 'back_office_nuova4m';
 
 export type SuiteAppId =
   | 'assistente_nuovo'
@@ -16,7 +18,14 @@ export type SuiteAppId =
   | 'certificazione_vgf'
   | 'certificazione_permuta';
 
-export type SuiteModuleView = 'hub' | 'assistente' | 'vgf' | 'permuta' | 'documents' | 'users';
+export type SuiteModuleView =
+  | 'hub'
+  | 'assistente'
+  | 'vgf'
+  | 'permuta'
+  | 'riepilogo_sconti'
+  | 'documents'
+  | 'users';
 
 export type DealershipCompanyId = 'palmucci' | 'nuova-4m';
 
@@ -638,7 +647,9 @@ export interface RiepilogoScontiData {
   tipoVettura: RiepilogoVetturaType;
   tipoPagamento: RiepilogoPagamentoType;
 
-  // 01. Identificazione Veicolo
+  // 01. Identificazione Cliente e Veicolo
+  clienteCognome: string;
+  clienteNome: string;
   marca: string;
   dataContratto: string; // YYYY-MM-DD
   modello: string;
@@ -696,6 +707,74 @@ export interface RiepilogoScontiData {
 
   // 08. Chiusura & Quadratura
   totaleEffettivo: number;
+}
+
+export type DiscountSummaryStatus =
+  | 'IN_VERIFICA_BO'
+  | 'IN_ATTESA'
+  | 'CERTIFICATO'
+  | 'MODIFICATO_BO'
+  | 'RESPINTO';
+
+export interface DiscountSummaryDoc {
+  id: string;
+  protocollo: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+  status: DiscountSummaryStatus;
+  company: TradeInCompany;
+  societa: RiepilogoScontiCompany;
+  sellerUid: string;
+  sellerName: string;
+  clienteCognome?: string;
+  clienteNome?: string;
+  marca: string;
+  modello: string;
+  tipoVettura: Exclude<RiepilogoVetturaType, ''>;
+  tipoPagamento: Exclude<RiepilogoPagamentoType, ''>;
+  dataContratto: string; // YYYY-MM-DD
+  totaleTeorico: number;
+  totaleEffettivo: number;
+  delta: number;
+  payload: RiepilogoScontiData;
+
+  // Certificazione digitale (solo Petroni / Meoni per Palmucci; Parenti per Nuova 4M)
+  certificateCode: string | null;
+  digitalSignatureCode: string | null;
+  certifiedAt: unknown | null;
+  certifiedByUid: string | null;
+  certifiedByName: string | null;
+  certifiedByEmail: string | null;
+  certifierNotes: string;
+
+  // Eventuale rifiuto da parte del certificatore
+  rejectionReason: string;
+  rejectedAt: unknown | null;
+  rejectedByUid: string | null;
+  rejectedByName: string | null;
+
+  // Revisioni Back Office (solo Back Office può modificare e reinviare)
+  revisionCount: number;
+  lastModifiedByBackOfficeUid: string | null;
+  lastModifiedByBackOfficeName: string | null;
+  lastModifiedByBackOfficeAt: unknown | null;
+  backOfficeEditNotes: string;
+  resubmittedAt: unknown | null;
+  resubmittedByUid: string | null;
+  resubmittedByName: string | null;
+
+  // Blocco / Congelamento Direzione (solo Titolare)
+  isFrozen: boolean;
+  frozenNote: string;
+  frozenAt: unknown | null;
+  frozenByUid: string | null;
+  frozenByName: string | null;
+}
+
+export interface RiepilogoScontiWhatsAppConfigDoc {
+  palmucciCertifierWhatsappNumber: string; // SOLO simone.petroni@palmucci.it
+  nuova4mCertifierWhatsappNumber: string; // massimiliano.parenti@palmucci.it
+  updatedAt?: unknown;
 }
 
 // ============================================================================

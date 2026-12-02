@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Building2,
   Calculator,
@@ -7,17 +8,22 @@ import {
   Check,
   CheckCircle2,
   CreditCard,
-  Download,
   FileCheck2,
+  Loader2,
+  Lock,
   Plus,
   RotateCcw,
+  Save,
+  Send,
   ShieldCheck,
   SlidersHorizontal,
   Trash2,
   Wallet,
 } from 'lucide-react';
 import { getCompanyFinanziarie } from '../constants/riepilogoScontiCatalog';
+import { createDiscountSummary } from '../services/riepilogoScontiService';
 import type {
+  DiscountSummaryDoc,
   RiepilogoFinanziamentoType,
   RiepilogoFonteQuotazione,
   RiepilogoPagamentoType,
@@ -30,16 +36,26 @@ import type {
 import { formatEuro } from '../utils/currency';
 import {
   computeRiepilogoScontiTotals,
-  downloadRiepilogoScontiPdf,
   FINANZIAMENTO_TYPE_LABELS,
   hasRiepilogoUsatoOrRottamazione,
 } from '../utils/riepilogoScontiPdfGenerator';
+import { canBackOfficeRoleHandleCompany } from '../constants/packages';
+import { getBackOfficeTeamLabel, societaToCompany } from '../services/riepilogoScontiService';
 
 interface RiepilogoScontiFormProps {
   userProfile: UserProfileDoc;
   catalog: RiepilogoScontiCatalogDoc;
   onBack: () => void;
   onOpenCatalogManager?: () => void;
+  mode?: 'create' | 'back_office_edit';
+  initialSummary?: DiscountSummaryDoc | null;
+  backLabel?: string;
+  onCreated?: (saved: DiscountSummaryDoc) => void;
+  onBackOfficeSave?: (
+    updatedData: RiepilogoScontiData,
+    editNotes: string,
+    sendDirectlyToCertifier: boolean
+  ) => Promise<void>;
 }
 
 const COMPANY_OPTIONS: Array<{
@@ -168,6 +184,8 @@ function createInitialData(
     societa,
     tipoVettura: '',
     tipoPagamento: '',
+    clienteCognome: '',
+    clienteNome: '',
     marca: '',
     dataContratto: new Date().toISOString().slice(0, 10),
     modello: '',
@@ -219,19 +237,39 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
   catalog,
   onBack,
   onOpenCatalogManager,
+  mode = 'create',
+  initialSummary = null,
+  backLabel = 'Torna alle Pratiche',
+  onCreated,
+  onBackOfficeSave,
 }) => {
+  const isBackOfficeEdit = mode === 'back_office_edit' && Boolean(initialSummary);
   const loggedSellerName = (userProfile.displayName || userProfile.email || '').trim();
+  const lockedSellerName = isBackOfficeEdit && initialSummary ? initialSummary.sellerName : loggedSellerName;
 
   const [data, setData] = useState<RiepilogoScontiData>(() =>
-    createInitialData(loggedSellerName)
+    isBackOfficeEdit && initialSummary
+      ? {
+          ...initialSummary.payload,
+          clienteCognome:
+            initialSummary.payload.clienteCognome ?? initialSummary.clienteCognome ?? '',
+          clienteNome: initialSummary.payload.clienteNome ?? initialSummary.clienteNome ?? '',
+          venditore: initialSummary.sellerName,
+        }
+      : createInitialData(loggedSellerName)
   );
-  const [pdfFeedback, setPdfFeedback] = useState<string | null>(null);
+  const [backOfficeNotes, setBackOfficeNotes] = useState<string>(
+    isBackOfficeEdit && initialSummary ? initialSummary.backOfficeEditNotes || '' : ''
+  );
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [formNotice, setFormNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (loggedSellerName && data.venditore !== loggedSellerName) {
-      setData((prev) => ({ ...prev, venditore: loggedSellerName }));
+    if (lockedSellerName && data.venditore !== lockedSellerName) {
+      setData((prev) => ({ ...prev, venditore: lockedSellerName }));
     }
-  }, [loggedSellerName, data.venditore]);
+  }, [lockedSellerName, data.venditore]);
 
   const isUnlocked = data.tipoVettura !== '' && data.tipoPagamento !== '';
   const isNuova = data.tipoVettura === 'NUOVA';
@@ -477,15 +515,60 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
   };
 
   const handleReset = () => {
-    setData(createInitialData(loggedSellerName, data.societa));
-    setPdfFeedback(null);
+    if (isBackOfficeEdit && initialSummary) {
+      setData({
+        ...initialSummary.payload,
+        clienteCognome:
+          initialSummary.payload.clienteCognome ?? initialSummary.clienteCognome ?? '',
+        clienteNome: initialSummary.payload.clienteNome ?? initialSummary.clienteNome ?? '',
+        venditore: initialSummary.sellerName,
+      });
+      setBackOfficeNotes(initialSummary.backOfficeEditNotes || '');
+    } else {
+      setData(createInitialData(loggedSellerName, data.societa));
+    }
+    setFormError(null);
+    setFormNotice(null);
   };
 
-  const handleGeneratePdf = () => {
-    if (!isUnlocked) return;
-    downloadRiepilogoScontiPdf(data, catalog);
-    setPdfFeedback('PDF Riepilogo Sconti Nuovo Km Zero (1 pagina A4) generato e scaricato.');
-    window.setTimeout(() => setPdfFeedback(null), 4000);
+  const handleSubmitForm = async (sendDirectlyToCertifier = false) => {
+    setFormError(null);
+    setFormNotice(null);
+
+    if (!isUnlocked) {
+      setFormError('Seleziona prima Tipologia Vettura (Nuova / Km Zero) e Modalità di Pagamento.');
+      return;
+    }
+    if (!data.clienteCognome.trim() || !data.clienteNome.trim()) {
+      setFormError('Inserisci Cognome e Nome del cliente prima di salvare.');
+      return;
+    }
+    if (!data.marca.trim() || !data.modello.trim()) {
+      setFormError('Compila almeno Marca e Modello del veicolo prima di salvare.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      if (isBackOfficeEdit && onBackOfficeSave) {
+        await onBackOfficeSave(data, backOfficeNotes, sendDirectlyToCertifier);
+        return;
+      }
+      const created = await createDiscountSummary(data, userProfile);
+      const boTeam = getBackOfficeTeamLabel(created.company);
+      setFormNotice(
+        `Riepilogo Sconti ${created.protocollo} salvato e inviato direttamente a ${boTeam} per verifica e inoltro al Resp. Vendite Nuovo.`
+      );
+      if (onCreated) {
+        onCreated(created);
+      }
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : 'Errore durante il salvataggio del Riepilogo Sconti.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const inputCls =
@@ -527,22 +610,24 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:border-[#0B1F42] text-xs font-semibold text-slate-700 hover:text-[#0B1F42] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Format Documenti</span>
+            <span>{backLabel}</span>
           </button>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 truncate">
-              <span>Format 02</span>
+              <span>{isBackOfficeEdit ? `Modifica Back Office · ${initialSummary?.protocollo}` : 'Nuova Pratica da Certificare'}</span>
               <span aria-hidden="true">·</span>
               <span className="text-[#0B1F42] font-bold">{data.societa}</span>
             </div>
             <h1 className="font-display text-lg sm:text-xl font-extrabold text-[#0B1F42] tracking-tight truncate">
-              Riepilogo Sconti Nuovo Km Zero
+              {isBackOfficeEdit
+                ? 'Modifica Back Office — Riepilogo Sconti Nuovo Km Zero'
+                : 'Compila Riepilogo Sconti Nuovo Km Zero'}
             </h1>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {onOpenCatalogManager && (
+          {onOpenCatalogManager && !isBackOfficeEdit && (
             <button
               type="button"
               onClick={onOpenCatalogManager}
@@ -555,31 +640,118 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
           <button
             type="button"
             onClick={handleReset}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            disabled={submitting}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>Nuova Scheda</span>
+            <span>{isBackOfficeEdit ? 'Ripristina Valori' : 'Azzera Campi'}</span>
           </button>
-          <button
-            type="button"
-            disabled={!isUnlocked}
-            onClick={handleGeneratePdf}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
-              isUnlocked
-                ? 'bg-[#B00014] hover:bg-[#8E0010] text-white cursor-pointer shadow-sm'
-                : 'bg-slate-200 text-slate-500 cursor-not-allowed'
-            }`}
-          >
-            <Download className="w-4 h-4" />
-            <span>Esporta PDF (1 Pagina A4)</span>
-          </button>
+          {isBackOfficeEdit ? (
+            <>
+              <button
+                type="button"
+                disabled={!isUnlocked || submitting}
+                onClick={() => handleSubmitForm(false)}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                  isUnlocked && !submitting
+                    ? 'bg-amber-600 hover:bg-amber-700 text-white cursor-pointer shadow-sm'
+                    : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                {submitting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Save className="w-4 h-4" />
+                )}
+                <span>{submitting ? 'Salvataggio...' : 'Salva Modifiche'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={!isUnlocked || submitting}
+                onClick={() => handleSubmitForm(true)}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                  isUnlocked && !submitting
+                    ? 'bg-[#B00014] hover:bg-[#8E0010] text-white cursor-pointer shadow-sm'
+                    : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                {submitting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Send className="w-4 h-4" />
+                )}
+                <span>Salva e Invia a Resp. Vendite Nuovo</span>
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              disabled={!isUnlocked || submitting}
+              onClick={() => handleSubmitForm(false)}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                isUnlocked && !submitting
+                  ? 'bg-[#B00014] hover:bg-[#8E0010] text-white cursor-pointer shadow-sm'
+                  : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+              }`}
+            >
+              {submitting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Send className="w-4 h-4" />
+              )}
+              <span>
+                {submitting
+                  ? 'Salvataggio...'
+                  : `Salva e Invia a ${
+                      data.societa === 'Nuova 4M S.r.l.'
+                        ? 'Back Office Nuova 4M'
+                        : 'Back Office Palmucci'
+                    }`}
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
-      {pdfFeedback && (
+      {formError && (
+        <div className="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-[#B00014] text-xs font-semibold">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{formError}</span>
+        </div>
+      )}
+
+      {formNotice && (
         <div className="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{pdfFeedback}</span>
+          <span>{formNotice}</span>
+        </div>
+      )}
+
+      {isBackOfficeEdit && (
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 space-y-2.5">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div className="text-xs text-amber-950 leading-relaxed">
+              <strong>Area Verifica e Modifica Back Office:</strong> puoi correggere i dati e
+              scegliere <strong>“Salva Modifiche”</strong> oppure{' '}
+              <strong>“Salva e Invia a Resp. Vendite Nuovo”</strong> per trasmettere subito la
+              pratica alla certificazione. Se il documento era già certificato, la modifica annulla
+              la firma precedente e richiede una nuova certificazione prima della stampa PDF.
+            </div>
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-amber-900 mb-1">
+              Nota / Motivazione Modifica Back Office (opzionale)
+            </label>
+            <input
+              type="text"
+              maxLength={1000}
+              value={backOfficeNotes}
+              onChange={(e) => setBackOfficeNotes(e.target.value)}
+              placeholder="Es. Verificato importo incentivo / rata finanziamento su contratto..."
+              className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-amber-600"
+            />
+          </div>
         </div>
       )}
 
@@ -588,15 +760,16 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <div className="text-xs font-bold text-sky-300 uppercase tracking-wider">
-              Impostazione Pratica
+              Impostazione Pratica &amp; Iter Operativo
             </div>
             <p className="text-xs text-slate-300 mt-0.5">
-              Seleziona concessionaria, tipologia veicolo e modalità di pagamento: la scheda adatta
-              automaticamente le sezioni e la stampa A4.
+              {data.societa === 'Nuova 4M S.r.l.'
+                ? 'Iter Nuova 4M S.r.l.: Venditore → Back Office Nuova 4M (verifica/modifica) → Massimiliano Parenti (certificazione + WhatsApp) → Stampa PDF certificato Back Office.'
+                : 'Iter Palmucci: Venditore → Back Office Palmucci (verifica/modifica) → Simone Petroni / Maurizio Meoni (certificazione; WhatsApp solo a Simone Petroni) → Stampa PDF certificato Back Office.'}
             </p>
           </div>
           <div className="text-xs text-slate-300 whitespace-nowrap">
-            Operatore: <strong className="text-white">{userProfile.displayName}</strong>
+            Venditore: <strong className="text-white">{lockedSellerName}</strong>
           </div>
         </div>
 
@@ -604,15 +777,23 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
           {COMPANY_OPTIONS.map((opt) => {
             const active = data.societa === opt.value;
+            const companyAllowed =
+              !isBackOfficeEdit ||
+              canBackOfficeRoleHandleCompany(userProfile.role, societaToCompany(opt.value));
             return (
               <button
                 key={opt.value}
                 type="button"
-                onClick={() => handleSelectCompany(opt.value)}
-                className={`text-left px-4 py-3 rounded-xl border transition-all cursor-pointer ${
-                  active
-                    ? 'bg-white text-[#0B1F42] border-white shadow-sm'
-                    : 'bg-white/5 text-white border-white/15 hover:bg-white/10'
+                disabled={!companyAllowed}
+                onClick={() => {
+                  if (companyAllowed) handleSelectCompany(opt.value);
+                }}
+                className={`text-left px-4 py-3 rounded-xl border transition-all ${
+                  !companyAllowed
+                    ? 'bg-white/5 text-slate-500 border-white/10 opacity-45 cursor-not-allowed'
+                    : active
+                      ? 'bg-white text-[#0B1F42] border-white shadow-sm cursor-pointer'
+                      : 'bg-white/5 text-white border-white/15 hover:bg-white/10 cursor-pointer'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -724,7 +905,7 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           {/* LEFT WORKSPACE (8 cols) */}
           <div className="xl:col-span-8 space-y-5">
-            {/* SECTION 01: IDENTIFICAZIONE VEICOLO */}
+            {/* SECTION 01: IDENTIFICAZIONE CLIENTE E VEICOLO */}
             <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
               <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
@@ -732,7 +913,7 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                     {secNum.veicolo}
                   </span>
                   <h2 className="font-display text-sm font-bold text-[#0B1F42]">
-                    Identificazione Veicolo
+                    Identificazione Cliente e Veicolo
                   </h2>
                 </div>
                 <span className="text-xs font-semibold text-slate-500">
@@ -741,6 +922,36 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
               </div>
 
               <div className="p-5 space-y-4">
+                {/* Cliente: Cognome poi Nome */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-3 border-b border-slate-100">
+                  <div>
+                    <label className={labelCls}>
+                      Cognome Cliente <span className="text-[#B00014]">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={data.clienteCognome}
+                      onChange={(e) => updateField('clienteCognome', e.target.value.toUpperCase())}
+                      placeholder="Es. ROSSI"
+                      className={`${inputCls} uppercase font-semibold`}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>
+                      Nome Cliente <span className="text-[#B00014]">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={data.clienteNome}
+                      onChange={(e) => updateField('clienteNome', e.target.value.toUpperCase())}
+                      placeholder="Es. MARIO"
+                      className={`${inputCls} uppercase font-semibold`}
+                    />
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   <div>
                     <label className={labelCls}>Marca Veicolo</label>
@@ -1838,29 +2049,92 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                   <div className={`text-xs font-bold ${deltaMeta.textCls}`}>{deltaMeta.label}</div>
                 </div>
 
-                {/* Primary CTA */}
-                <button
-                  type="button"
-                  onClick={handleGeneratePdf}
-                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#B00014] hover:bg-[#8E0010] text-white text-sm font-bold transition-colors cursor-pointer shadow-sm"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>Genera PDF (Unica Pagina A4)</span>
-                </button>
+                {/* Primary CTA(s) */}
+                {isBackOfficeEdit ? (
+                  <div className="space-y-2.5">
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => handleSubmitForm(false)}
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors cursor-pointer shadow-sm disabled:opacity-50"
+                    >
+                      {submitting ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Save className="w-4 h-4" />
+                      )}
+                      <span>{submitting ? 'Salvataggio...' : 'Salva Modifiche'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => handleSubmitForm(true)}
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#B00014] hover:bg-[#8E0010] text-white text-sm font-bold transition-colors cursor-pointer shadow-sm disabled:opacity-50"
+                    >
+                      {submitting ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Send className="w-4 h-4" />
+                      )}
+                      <span>
+                        {submitting
+                          ? 'Invio in corso...'
+                          : 'Salva e Invia a Resp. Vendite Nuovo'}
+                      </span>
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => handleSubmitForm(false)}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#B00014] hover:bg-[#8E0010] text-white text-sm font-bold transition-colors cursor-pointer shadow-sm disabled:opacity-50"
+                  >
+                    {submitting ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Send className="w-4 h-4" />
+                    )}
+                    <span>
+                      {submitting
+                        ? 'Salvataggio in corso...'
+                        : `Salva e Invia a ${
+                            data.societa === 'Nuova 4M S.r.l.'
+                              ? 'Back Office Nuova 4M'
+                              : 'Back Office Palmucci'
+                          }`}
+                    </span>
+                  </button>
+                )}
 
-                <p className="text-[11px] text-slate-500 text-center leading-relaxed">
-                  Il PDF include intestazione <strong>{data.societa}</strong>, quadratura completa e{' '}
-                  {showRespUsatoSignature ? (
-                    <>
-                      spazi firma per <strong>Resp. Usato</strong> e <strong>Dir. Vendite</strong>.
-                    </>
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-[11px] text-slate-600 leading-relaxed flex items-start gap-2">
+                  <Lock className="w-3.5 h-3.5 text-[#0B1F42] shrink-0 mt-0.5" />
+                  {isBackOfficeEdit ? (
+                    <span>
+                      Puoi salvare le modifiche oppure inviare subito la pratica al{' '}
+                      <strong className="text-[#0B1F42]">Resp. Vendite Nuovo</strong> per la
+                      certificazione con firma digitale. La stampa PDF si abilita solo dopo la
+                      certificazione.
+                    </span>
                   ) : (
-                    <>
-                      spazio firma per <strong>Dir. Vendite</strong> (nessun visto Resp. Usato in
-                      assenza di permuta o rottamazione).
-                    </>
+                    <span>
+                      Dopo il salvataggio il documento passa direttamente a{' '}
+                      <strong className="text-[#0B1F42]">
+                        {data.societa === 'Nuova 4M S.r.l.'
+                          ? 'Back Office Nuova 4M'
+                          : 'Back Office Palmucci'}
+                      </strong>{' '}
+                      (per controllo/modifica e invio al Resp. Vendite Nuovo) e{' '}
+                      <strong className="text-[#0B1F42]">
+                        non potrà più essere riaperto dal venditore
+                      </strong>
+                      .
+                      {showRespUsatoSignature && (
+                        <> Il PDF certificato includerà anche lo spazio visto Resp. Usato.</>
+                      )}
+                    </span>
                   )}
-                </p>
+                </div>
               </div>
             </div>
           </aside>

@@ -39,7 +39,15 @@ import type {
   VgfType,
 } from '../types';
 
-const REVIEWER_ROLES: SuiteRole[] = ['admin', 'titolare', 'resp_nuovo', 'resp_usato', 'back_office'];
+const REVIEWER_ROLES: SuiteRole[] = [
+  'admin',
+  'titolare',
+  'resp_nuovo',
+  'resp_usato',
+  'back_office',
+  'back_office_palmucci',
+  'back_office_nuova4m',
+];
 
 export function createPendingSignature(): ApprovalSignatureDoc {
   return {

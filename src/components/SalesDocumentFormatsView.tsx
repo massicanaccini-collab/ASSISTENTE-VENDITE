@@ -17,29 +17,23 @@ import { subscribeRiepilogoScontiCatalog } from '../services/riepilogoScontiServ
 import type { RiepilogoScontiCatalogDoc, UserProfileDoc } from '../types';
 import { FinancingIstruttoriaForm } from './FinancingIstruttoriaForm';
 import { RiepilogoScontiCatalogManager } from './RiepilogoScontiCatalogManager';
-import { RiepilogoScontiForm } from './RiepilogoScontiForm';
 
 interface SalesDocumentFormatsViewProps {
   userProfile: UserProfileDoc;
   canUseVgf: boolean;
   onOpenVgf: () => void;
+  onOpenRiepilogoSconti: () => void;
 }
 
-type ActiveDocumentFormat =
-  | 'index'
-  | 'istruttoria_finanziamento'
-  | 'riepilogo_sconti'
-  | 'riepilogo_catalog';
+type ActiveDocumentFormat = 'index' | 'istruttoria_finanziamento' | 'riepilogo_catalog';
 
 export const SalesDocumentFormatsView: React.FC<SalesDocumentFormatsViewProps> = ({
   userProfile,
   canUseVgf,
   onOpenVgf,
+  onOpenRiepilogoSconti,
 }) => {
   const [activeFormat, setActiveFormat] = useState<ActiveDocumentFormat>('index');
-  const [catalogReturnTarget, setCatalogReturnTarget] = useState<'index' | 'riepilogo_sconti'>(
-    'index'
-  );
   const [riepilogoCatalog, setRiepilogoCatalog] = useState<RiepilogoScontiCatalogDoc>(
     DEFAULT_RIEPILOGO_SCONTI_CATALOG
   );
@@ -53,9 +47,8 @@ export const SalesDocumentFormatsView: React.FC<SalesDocumentFormatsViewProps> =
     return () => unsubscribe();
   }, []);
 
-  const openCatalogManager = (from: 'index' | 'riepilogo_sconti') => {
+  const openCatalogManager = () => {
     if (!isOwnerAdmin) return;
-    setCatalogReturnTarget(from);
     setActiveFormat('riepilogo_catalog');
   };
 
@@ -73,20 +66,7 @@ export const SalesDocumentFormatsView: React.FC<SalesDocumentFormatsViewProps> =
       <RiepilogoScontiCatalogManager
         userProfile={userProfile}
         catalog={riepilogoCatalog}
-        onClose={() => setActiveFormat(catalogReturnTarget)}
-      />
-    );
-  }
-
-  if (activeFormat === 'riepilogo_sconti') {
-    return (
-      <RiepilogoScontiForm
-        userProfile={userProfile}
-        catalog={riepilogoCatalog}
-        onBack={() => setActiveFormat('index')}
-        onOpenCatalogManager={
-          isOwnerAdmin ? () => openCatalogManager('riepilogo_sconti') : undefined
-        }
+        onClose={() => setActiveFormat('index')}
       />
     );
   }
@@ -115,7 +95,7 @@ export const SalesDocumentFormatsView: React.FC<SalesDocumentFormatsViewProps> =
             {isOwnerAdmin && (
               <button
                 type="button"
-                onClick={() => openCatalogManager('index')}
+                onClick={openCatalogManager}
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0B1F42] hover:bg-[#16356B] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shadow-sm"
               >
                 <SlidersHorizontal className="w-4 h-4 text-sky-300" />
@@ -183,10 +163,10 @@ export const SalesDocumentFormatsView: React.FC<SalesDocumentFormatsViewProps> =
             </div>
           </button>
 
-          {/* Format 2: Riepilogo Sconti (Single-page A4 Executive PDF) */}
+          {/* Format 2: Riepilogo Sconti (Certified Workflow + Signed A4 Executive PDF) */}
           <button
             type="button"
-            onClick={() => setActiveFormat('riepilogo_sconti')}
+            onClick={onOpenRiepilogoSconti}
             className="group text-left bg-white border border-slate-200/90 hover:border-[#0B1F42] rounded-2xl p-6 shadow-[0_2px_8px_rgba(11,31,66,0.05)] hover:shadow-[0_12px_28px_rgba(11,31,66,0.10)] transition-all duration-200 cursor-pointer flex flex-col justify-between gap-5"
           >
             <div>
@@ -194,8 +174,8 @@ export const SalesDocumentFormatsView: React.FC<SalesDocumentFormatsViewProps> =
                 <div className="w-11 h-11 rounded-xl bg-[#0B1F42] text-white flex items-center justify-center shrink-0">
                   <Calculator className="w-5 h-5" />
                 </div>
-                <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  Format 02 · Quadratura
+                <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                  Format 02 · Certificato
                 </span>
               </div>
 
@@ -203,15 +183,15 @@ export const SalesDocumentFormatsView: React.FC<SalesDocumentFormatsViewProps> =
                 Riepilogo Sconti Nuovo Km Zero
               </h3>
               <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-                Scheda configurazione vendita multi-società (Nuova / Km Zero, Contanti o Rateale /
-                Leasing / Noleggio) con sezioni dinamiche, calcolo automatico sconti, incentivi,
-                permuta o rottamazione, delta live e stampa PDF in unica pagina A4.
+                Scheda vendita multi-società con invio automatico al Responsabile per la
+                certificazione, sollecito WhatsApp, rettifiche Back Office, blocco Direzione e PDF
+                con firma digitale stampabile solo da Back Office.
               </p>
             </div>
 
             <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
               <span className="font-display font-bold text-xs text-[#0B1F42] group-hover:text-[#B00014] transition-colors">
-                Compila Riepilogo Sconti Nuovo Km Zero
+                Apri Riepilogo Sconti Certificato
               </span>
               <span className="w-8 h-8 rounded-lg bg-slate-100 group-hover:bg-[#B00014] text-[#0B1F42] group-hover:text-white flex items-center justify-center transition-colors shrink-0">
                 <ArrowRight className="w-4 h-4" />

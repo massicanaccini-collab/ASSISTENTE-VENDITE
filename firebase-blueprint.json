@@ -31,6 +31,8 @@
             "resp_nuovo",
             "resp_usato",
             "back_office",
+            "back_office_palmucci",
+            "back_office_nuova4m",
             "titolare",
             "admin"
           ]
@@ -110,6 +112,8 @@
             "resp_nuovo",
             "resp_usato",
             "back_office",
+            "back_office_palmucci",
+            "back_office_nuova4m",
             "titolare",
             "admin"
           ]
@@ -168,6 +172,8 @@
             "resp_nuovo",
             "resp_usato",
             "back_office",
+            "back_office_palmucci",
+            "back_office_nuova4m",
             "titolare",
             "admin"
           ]
@@ -740,6 +746,8 @@
             "resp_nuovo",
             "resp_usato",
             "back_office",
+            "back_office_palmucci",
+            "back_office_nuova4m",
             "titolare",
             "admin"
           ]
@@ -1175,6 +1183,257 @@
         }
       },
       "required": ["managerWhatsappNumber", "updatedAt"]
+    },
+    "DiscountSummary": {
+      "title": "DiscountSummary",
+      "description": "Pratica certificata di Riepilogo Sconti Nuovo Km Zero con firma digitale certificatore aziendale, revisione Back Office e congelamento Direzione.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "protocollo": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 40,
+          "pattern": "^RS-[0-9]{4}-[A-Z0-9]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["IN_VERIFICA_BO", "IN_ATTESA", "CERTIFICATO", "MODIFICATO_BO", "RESPINTO"]
+        },
+        "company": {
+          "type": "string",
+          "enum": ["PALMUCCI SPA", "NUOVA 4M SRL", "PALMUCCI SRL"]
+        },
+        "societa": {
+          "type": "string",
+          "enum": ["Dott. M. Palmucci S.p.A.", "Nuova 4M S.r.l.", "Palmucci S.r.l."]
+        },
+        "sellerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sellerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "clienteCognome": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "clienteNome": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "marca": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "modello": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "tipoVettura": {
+          "type": "string",
+          "enum": ["NUOVA", "KMZERO"]
+        },
+        "tipoPagamento": {
+          "type": "string",
+          "enum": ["CONTANTI", "FINANZIATO"]
+        },
+        "dataContratto": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "totaleTeorico": {
+          "type": "number"
+        },
+        "totaleEffettivo": {
+          "type": "number"
+        },
+        "delta": {
+          "type": "number"
+        },
+        "payload": {
+          "type": "object"
+        },
+        "certificateCode": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^RS-[0-9]{4}-[A-Z0-9]{6}$"
+        },
+        "digitalSignatureCode": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "certifiedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "certifiedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "certifiedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "certifiedByEmail": {
+          "type": "string",
+          "maxLength": 254
+        },
+        "certifierNotes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "rejectionReason": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "rejectedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "rejectedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "rejectedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "revisionCount": {
+          "type": "integer"
+        },
+        "lastModifiedByBackOfficeUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "lastModifiedByBackOfficeName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "lastModifiedByBackOfficeAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "backOfficeEditNotes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "resubmittedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "resubmittedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "resubmittedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "isFrozen": {
+          "type": "boolean"
+        },
+        "frozenNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "frozenAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "frozenByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "frozenByName": {
+          "type": "string",
+          "maxLength": 120
+        }
+      },
+      "required": [
+        "id",
+        "protocollo",
+        "createdAt",
+        "updatedAt",
+        "status",
+        "company",
+        "societa",
+        "sellerUid",
+        "sellerName",
+        "marca",
+        "modello",
+        "tipoVettura",
+        "tipoPagamento",
+        "dataContratto",
+        "totaleTeorico",
+        "totaleEffettivo",
+        "delta",
+        "payload",
+        "certificateCode",
+        "digitalSignatureCode",
+        "certifiedAt",
+        "certifiedByUid",
+        "certifiedByName",
+        "certifiedByEmail",
+        "certifierNotes",
+        "rejectionReason",
+        "rejectedAt",
+        "rejectedByUid",
+        "rejectedByName",
+        "revisionCount",
+        "lastModifiedByBackOfficeUid",
+        "lastModifiedByBackOfficeName",
+        "lastModifiedByBackOfficeAt",
+        "backOfficeEditNotes",
+        "resubmittedAt",
+        "resubmittedByUid",
+        "resubmittedByName",
+        "isFrozen",
+        "frozenNote",
+        "frozenAt",
+        "frozenByUid",
+        "frozenByName"
+      ]
+    },
+    "RiepilogoScontiWhatsAppConfig": {
+      "title": "RiepilogoScontiWhatsAppConfig",
+      "description": "Numeri WhatsApp per invio e sollecito Riepilogo Sconti: Simone Petroni (Palmucci) e Massimiliano Parenti (Nuova 4M).",
+      "type": "object",
+      "properties": {
+        "palmucciCertifierWhatsappNumber": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^$|^[0-9]{8,15}$"
+        },
+        "nuova4mCertifierWhatsappNumber": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^$|^[0-9]{8,15}$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["palmucciCertifierWhatsappNumber", "nuova4mCertifierWhatsappNumber", "updatedAt"]
     }
   },
   "firestore": {
@@ -1226,6 +1485,10 @@
       "schema": { "$ref": "#/entities/RiepilogoScontiCatalog" },
       "description": "Catalogo finanziarie e servizi assicurativi (contanti e rateali) del Riepilogo Sconti gestito esclusivamente dal proprietario."
     },
+    "/discount_summaries/{summaryId}": {
+      "schema": { "$ref": "#/entities/DiscountSummary" },
+      "description": "Pratiche certificate Riepilogo Sconti Nuovo Km Zero con flusso Venditore -> Certificatore -> Back Office -> Direzione."
+    },
     "/tradeIns/{tradeInId}": {
       "schema": { "$ref": "#/entities/TradeIn" },
       "description": "Pratiche Gestione e Certificazione Permuta sincronizzate in tempo reale."
@@ -1236,7 +1499,7 @@
     },
     "/appSettings/{configId}": {
       "schema": { "$ref": "#/entities/WhatsAppConfig" },
-      "description": "Configurazione numero WhatsApp predefinito Responsabile Usato per pratiche permuta."
+      "description": "Configurazione numeri WhatsApp per Permute (whatsapp) e Riepilogo Sconti (riepilogo_sconti_whatsapp)."
     }
   }
 }

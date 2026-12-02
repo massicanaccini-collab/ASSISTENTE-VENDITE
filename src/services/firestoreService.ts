@@ -55,6 +55,8 @@ const VALID_SUITE_ROLES: SuiteRole[] = [
   'venditore_usato',
   'venditore',
   'back_office',
+  'back_office_palmucci',
+  'back_office_nuova4m',
 ];
 
 export function slugifyBrandId(rawName: string): string {
@@ -910,6 +912,56 @@ export async function saveFormulaTables(params: {
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+export async function deleteFinancingTableRowAdmin(params: {
+  brandId: string;
+  formula: FormulaCode;
+  rowIndex: number;
+  periodLabel: string;
+  allTables: Partial<Record<FormulaCode, FinancingTableDoc>>;
+}): Promise<RowCounts> {
+  const currentUser = auth.currentUser;
+  if (!currentUser || !isBootstrappedAdminEmail(currentUser.email)) {
+    throw new Error('Operazione consentita esclusivamente al titolare dell’utenza amministratore.');
+  }
+
+  const targetTable = params.allTables[params.formula];
+  if (!targetTable) {
+    throw new Error('Tabella finanziamenti non trovata.');
+  }
+  if (params.rowIndex < 0 || params.rowIndex >= targetTable.rows.length) {
+    throw new Error('Indice riga non valido.');
+  }
+
+  const nextRows = targetTable.rows.filter((_, idx) => idx !== params.rowIndex);
+  const brandSnap = await getDoc(doc(db, 'brands', params.brandId));
+
+  const tablesPayload: Partial<Record<FormulaCode, { headers: string[]; rows: TableRowMap[] }>> = {};
+
+  if (!brandSnap.exists()) {
+    // Materialize all existing builtin/local formulas into cloud so no other formula tab is lost
+    for (const code of FORMULA_ORDER) {
+      const tbl = params.allTables[code];
+      if (!tbl || tbl.headers.length === 0) continue;
+      tablesPayload[code] = {
+        headers: tbl.headers,
+        rows: code === params.formula ? nextRows : tbl.rows,
+      };
+    }
+  } else {
+    tablesPayload[params.formula] = {
+      headers: targetTable.headers,
+      rows: nextRows,
+    };
+  }
+
+  return saveFormulaTables({
+    brandId: params.brandId,
+    periodLabel: targetTable.periodLabel || params.periodLabel || 'Listino Attivo',
+    sourceFileName: targetTable.sourceFileName || 'Modifica manuale amministratore',
+    tables: tablesPayload,
+  });
 }
 
 export async function seedFiatNovember2026(): Promise<void> {

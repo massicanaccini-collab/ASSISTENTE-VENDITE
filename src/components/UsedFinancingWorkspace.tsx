@@ -10,10 +10,12 @@ import {
   Copy,
   FileSpreadsheet,
   Fuel,
+  Loader2,
   Lock,
   Printer,
   RotateCcw,
   Search,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
@@ -66,6 +68,8 @@ interface UsedFinancingWorkspaceProps {
   settings: DealershipSettingsDoc;
   isManagerAuthenticated: boolean;
   onOpenAdminImport: (brandId: string) => void;
+  canDeleteRows?: boolean;
+  onDeleteRow?: (brandId: string, formula: FormulaCode, originalRowIndex: number) => Promise<void>;
 }
 
 function parseMonthSortValue(val: string): number {
@@ -124,6 +128,8 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
   settings,
   isManagerAuthenticated,
   onOpenAdminImport,
+  canDeleteRows = false,
+  onDeleteRow,
 }) => {
   const isNuova4m = Boolean(dealershipName && dealershipName.toUpperCase().includes('4M'));
   const promoFormulaTitle = isNuova4m ? 'Formula Promo Nuova 4M' : 'Formula Promo Palmucci';
@@ -135,6 +141,12 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
   const [selectedRowIdx, setSelectedRowIdx] = useState<number | null>(null);
   const [copiedRowIdx, setCopiedRowIdx] = useState<number | null>(null);
   const [generatingPdf, setGeneratingPdf] = useState(false);
+  const [confirmDeleteEntry, setConfirmDeleteEntry] = useState<{
+    row: TableRowMap;
+    originalIdx: number;
+  } | null>(null);
+  const [deletingRow, setDeletingRow] = useState(false);
+  const [deleteRowError, setDeleteRowError] = useState<string | null>(null);
 
   // Automatic exact calendar-age calculation from registration date vs today's date
   const classification = useMemo(
@@ -195,12 +207,18 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
   const durationColIdx = useMemo(() => findColumnIndex(headers, /durata/i, 2), [headers]);
   const packageColIdx = useMemo(() => findColumnIndex(headers, /pacchetto|servizi/i, 9), [headers]);
 
-  const tierRows = useMemo(() => {
-    return allRows.filter((r) => {
+  const tierRowEntries = useMemo(() => {
+    const entries: Array<{ row: TableRowMap; originalIdx: number }> = [];
+    allRows.forEach((r, originalIdx) => {
       const val = (r[String(tierColIdx)] || '').toUpperCase().trim();
-      return val === effectiveTier;
+      if (val === effectiveTier) {
+        entries.push({ row: r, originalIdx });
+      }
     });
+    return entries;
   }, [allRows, tierColIdx, effectiveTier]);
+
+  const tierRows = useMemo(() => tierRowEntries.map((e) => e.row), [tierRowEntries]);
 
   const durationOptions = useMemo(() => {
     const subset = tierRows.filter(
@@ -220,9 +238,9 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
     ).sort((a, b) => a.localeCompare(b, 'it'));
   }, [tierRows, filterDuration, durationColIdx, packageColIdx]);
 
-  const filteredRows = useMemo(() => {
+  const filteredRowEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return tierRows.filter((r) => {
+    return tierRowEntries.filter(({ row: r }) => {
       if (filterDuration && (r[String(durationColIdx)] || '').trim() !== filterDuration) {
         return false;
       }
@@ -239,7 +257,7 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
       return true;
     });
   }, [
-    tierRows,
+    tierRowEntries,
     filterDuration,
     filterPackage,
     macroFormula,
@@ -247,6 +265,28 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
     packageColIdx,
     searchQuery,
   ]);
+
+  const filteredRows = useMemo(
+    () => filteredRowEntries.map((entry) => entry.row),
+    [filteredRowEntries]
+  );
+
+  const handleConfirmDeleteRow = async () => {
+    if (!confirmDeleteEntry || !selectedFormula || !onDeleteRow || !canDeleteRows) return;
+    setDeletingRow(true);
+    setDeleteRowError(null);
+    try {
+      await onDeleteRow(activeBrandId, selectedFormula, confirmDeleteEntry.originalIdx);
+      setConfirmDeleteEntry(null);
+      setSelectedRowIdx(null);
+    } catch (err) {
+      setDeleteRowError(
+        err instanceof Error ? err.message : 'Errore durante la cancellazione della riga.'
+      );
+    } finally {
+      setDeletingRow(false);
+    }
+  };
 
   const hasAnyFilter = Boolean(filterDuration || filterPackage || searchQuery.trim());
   // Strict duration gate: never render any solutions before Durata is selected
@@ -1100,7 +1140,7 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200/80">
-                      {filteredRows.map((row, rowIdx) => {
+                      {filteredRowEntries.map(({ row, originalIdx }, rowIdx) => {
                         const isRowSelected = selectedRowIdx === rowIdx;
                         const rowTarget = isRowSelected
                           ? resolveFinanziariaForRow(row, headers, settings)
@@ -1108,7 +1148,7 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
 
                         return (
                           <tr
-                            key={rowIdx}
+                            key={`${originalIdx}-${rowIdx}`}
                             onClick={() =>
                               setSelectedRowIdx((prev) => (prev === rowIdx ? null : rowIdx))
                             }
@@ -1204,6 +1244,21 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
                                     <Copy className="w-3.5 h-3.5" />
                                   )}
                                 </button>
+
+                                {canDeleteRows && onDeleteRow && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setDeleteRowError(null);
+                                      setConfirmDeleteEntry({ row, originalIdx });
+                                    }}
+                                    title="Elimina riga dal listino Usato (solo titolare utenza)"
+                                    aria-label="Elimina riga dal listino Usato"
+                                    className="inline-flex items-center justify-center p-1 text-red-700 bg-red-50 border border-red-200 hover:bg-[#B00014] hover:text-white hover:border-[#B00014] rounded transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -1218,6 +1273,87 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
         </div>
         )}
       </div>
+
+      {/* Owner-Only Row Delete Confirmation Modal */}
+      {confirmDeleteEntry && canDeleteRows && selectedFormula && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="bg-[#B00014] text-white px-5 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Trash2 className="w-4 h-4" />
+                <h3 className="font-display font-bold text-sm">
+                  Elimina Riga Listino Usato (Solo Proprietario)
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={deletingRow}
+                onClick={() => setConfirmDeleteEntry(null)}
+                className="p-1 rounded-lg text-white/80 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              {deleteRowError && (
+                <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-xs text-[#B00014] font-semibold">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{deleteRowError}</span>
+                </div>
+              )}
+              <p className="text-xs text-slate-700 leading-relaxed">
+                Confermi la rimozione definitiva di questa riga dal listino{' '}
+                <strong>
+                  Usato {effectiveTier} · {macroFormula === 'PROMO' ? promoFormulaTitle : 'Standard'} ·{' '}
+                  {FORMULA_META[selectedFormula].label}
+                </strong>
+                ?
+              </p>
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-700 space-y-1">
+                <div className="font-bold text-[#0B1F42]">
+                  {effectiveTier}
+                  {confirmDeleteEntry.row[String(durationColIdx)]
+                    ? ` · ${formatDurationOption(confirmDeleteEntry.row[String(durationColIdx)])}`
+                    : ''}
+                </div>
+                {findColumnValue(headers, confirmDeleteEntry.row, /tariffa/i) && (
+                  <div className="text-[11px] text-slate-600">
+                    Tariffa:{' '}
+                    <strong>
+                      {formatExecutiveText(
+                        findColumnValue(headers, confirmDeleteEntry.row, /tariffa/i)
+                      )}
+                    </strong>
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={deletingRow}
+                  onClick={() => setConfirmDeleteEntry(null)}
+                  className="px-3.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Annulla
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingRow}
+                  onClick={handleConfirmDeleteRow}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#B00014] hover:bg-[#8E0010] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {deletingRow ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>{deletingRow ? 'Eliminazione...' : 'Elimina Definitivamente'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

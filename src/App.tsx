@@ -36,6 +36,7 @@ import { SuiteHub } from './components/SuiteHub';
 import { UsedFinancingWorkspace } from './components/UsedFinancingWorkspace';
 import { UserManagementPanel } from './components/UserManagementPanel';
 import { TradeInWorkspace } from './components/permuta/TradeInWorkspace';
+import { RiepilogoScontiWorkspace } from './components/riepilogo/RiepilogoScontiWorkspace';
 import { VgfWorkspace } from './components/vgf/VgfWorkspace';
 import {
   DEALERSHIP_COMPANIES,
@@ -55,6 +56,8 @@ import {
 } from './constants/packages';
 import { auth } from './firebase';
 import {
+  deleteFinancingTableRowAdmin,
+  isBootstrappedAdminEmail,
   seedFiatNovember2026,
   subscribeAllUsers,
   subscribeBrandTables,
@@ -212,6 +215,7 @@ function SuiteMadreShell() {
         isNuova4mCertifierEmail(userProfile.email))
   );
   const canUsePermuta = Boolean(userProfile?.active);
+  const canUseRiepilogoSconti = Boolean(userProfile?.active);
 
   // 1. Firebase Auth listener + Suite Profile Sync
   useEffect(() => {
@@ -944,7 +948,7 @@ function SuiteMadreShell() {
           </div>
 
           {/* Zone 2: Clean Single-Line Suite Module Navigation */}
-          <nav className="hidden md:flex items-center gap-6 text-sm font-semibold text-slate-600">
+          <nav className="hidden md:flex items-center gap-4 lg:gap-5 text-[13px] font-semibold text-slate-600">
             <button
               type="button"
               onClick={() => openModule('hub')}
@@ -995,7 +999,20 @@ function SuiteMadreShell() {
                 Certificazione Permuta
               </button>
             )}
-            {(canUseAssistente || canUseVgf || isSuiteAdmin) && (
+            {canUseRiepilogoSconti && (
+              <button
+                type="button"
+                onClick={() => openModule('riepilogo_sconti')}
+                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 ${
+                  activeModule === 'riepilogo_sconti'
+                    ? 'text-[#0B1F42] border-[#B00014]'
+                    : 'border-transparent hover:text-[#0B1F42]'
+                }`}
+              >
+                Riepilogo Sconti
+              </button>
+            )}
+            {(canUseAssistente || canUseVgf || canUseRiepilogoSconti || isSuiteAdmin) && (
               <button
                 type="button"
                 onClick={() => openModule('documents')}
@@ -1095,7 +1112,18 @@ function SuiteMadreShell() {
               Certificazione Permuta
             </button>
           )}
-          {(canUseAssistente || canUseVgf || isSuiteAdmin) && (
+          {canUseRiepilogoSconti && (
+            <button
+              type="button"
+              onClick={() => openModule('riepilogo_sconti')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+                activeModule === 'riepilogo_sconti' ? 'bg-[#0B1F42] text-white' : 'text-slate-600'
+              }`}
+            >
+              Riepilogo Sconti
+            </button>
+          )}
+          {(canUseAssistente || canUseVgf || canUseRiepilogoSconti || isSuiteAdmin) && (
             <button
               type="button"
               onClick={() => openModule('documents')}
@@ -1235,12 +1263,14 @@ function SuiteMadreShell() {
             pendingUsersCount={pendingUsersCount}
           />
         </main>
-      ) : activeModule === 'documents' && (canUseAssistente || canUseVgf || isSuiteAdmin) ? (
+      ) : activeModule === 'documents' &&
+        (canUseAssistente || canUseVgf || canUseRiepilogoSconti || isSuiteAdmin) ? (
         <main className="flex-1 px-4 sm:px-6 py-5">
           <SalesDocumentFormatsView
             userProfile={userProfile}
             canUseVgf={canUseVgf}
             onOpenVgf={() => openModule('vgf')}
+            onOpenRiepilogoSconti={() => openModule('riepilogo_sconti')}
           />
         </main>
       ) : activeModule === 'users' && isSuiteAdmin ? (
@@ -1258,6 +1288,10 @@ function SuiteMadreShell() {
       ) : activeModule === 'permuta' && canUsePermuta ? (
         <main className="flex-1 px-4 sm:px-6 py-5">
           <TradeInWorkspace userProfile={userProfile} />
+        </main>
+      ) : activeModule === 'riepilogo_sconti' && canUseRiepilogoSconti ? (
+        <main className="flex-1 px-4 sm:px-6 py-5">
+          <RiepilogoScontiWorkspace userProfile={userProfile} />
         </main>
       ) : activeModule === 'assistente' && canUseAssistente ? (
         !showAssistenteWorkspace ? (
@@ -1405,6 +1439,19 @@ function SuiteMadreShell() {
                   loadingTables={loadingUsedTables}
                   settings={settings}
                   isManagerAuthenticated={canManageExcel}
+                  canDeleteRows={isBootstrappedAdminEmail(userProfile.email)}
+                  onDeleteRow={async (targetBrandId, formula, originalRowIndex) => {
+                    const isPromo = targetBrandId === activeUsedIds.PROMO;
+                    await deleteFinancingTableRowAdmin({
+                      brandId: targetBrandId,
+                      formula,
+                      rowIndex: originalRowIndex,
+                      periodLabel: isPromo
+                        ? usedPromoBrand.periodLabel
+                        : usedStandardBrand.periodLabel,
+                      allTables: isPromo ? effectiveUsedPromoTables : effectiveUsedStandardTables,
+                    });
+                  }}
                   onOpenAdminImport={(bId) => {
                     if (!canManageExcel) return;
                     setSelectedBrandId(bId);
@@ -1429,6 +1476,16 @@ function SuiteMadreShell() {
                   loadingTables={loadingCloudTables && Object.keys(brandTables).length === 0}
                   settings={settings}
                   isManagerAuthenticated={canManageExcel}
+                  canDeleteRows={isBootstrappedAdminEmail(userProfile.email)}
+                  onDeleteRow={async (formula, originalRowIndex) => {
+                    await deleteFinancingTableRowAdmin({
+                      brandId: activeBrand.id,
+                      formula,
+                      rowIndex: originalRowIndex,
+                      periodLabel: activeBrand.periodLabel,
+                      allTables: brandTables,
+                    });
+                  }}
                   onOpenAdminImport={(bId) => {
                     if (!canManageExcel) return;
                     setSelectedBrandId(bId);
