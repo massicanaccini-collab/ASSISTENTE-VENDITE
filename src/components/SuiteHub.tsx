@@ -54,7 +54,7 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
               <span className="text-slate-500">·</span> {userProfile.sede}
             </p>
             <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white mt-1.5">
-              Suite Operativa Gruppo Palmucci
+              Gruppo Palmucci - Suite Operativa
             </h1>
             <p className="text-sm text-slate-300 mt-1.5 max-w-2xl leading-relaxed">
               Seleziona l’applicativo abilitato per il tuo profilo. Il tuo nominativo e i tuoi

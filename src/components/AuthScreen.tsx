@@ -129,7 +129,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           <div className="relative z-10">
             <PalmucciLogo variant="dark" />
             <p className="mt-3 text-xs font-semibold uppercase tracking-[0.16em] text-slate-300">
-              Suite Gestionale Integrata · Gruppo Palmucci
+              Gruppo Palmucci - Suite Operativa
             </p>
           </div>
 

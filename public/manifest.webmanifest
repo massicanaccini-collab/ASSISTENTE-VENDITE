@@ -1,7 +1,7 @@
 {
-  "name": "Gruppo Palmucci — Portale Finanziamenti",
+  "name": "Gruppo Palmucci - Suite Operativa",
   "short_name": "Gruppo Palmucci",
-  "description": "Portale Finanziamenti multi-brand del Gruppo Palmucci (Dott. M. Palmucci S.p.A. e Nuova 4M S.r.l.)",
+  "description": "Suite Operativa del Gruppo Palmucci (Dott. M. Palmucci S.p.A., Nuova 4M S.r.l. e Palmucci S.r.l.)",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#FFFFFF",
