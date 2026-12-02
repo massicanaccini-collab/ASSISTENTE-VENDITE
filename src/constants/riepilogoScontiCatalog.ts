@@ -240,3 +240,68 @@ export function sanitizeRiepilogoScontiCatalog(
     cashPackages,
   };
 }
+
+export const PALMUCCI_SPA_BRAND_OPTIONS = [
+  'FIAT',
+  'JEEP',
+  'LANCIA',
+  'ALFA ROMEO',
+  'ABARTH',
+  'FIAT PROFESSIONAL',
+  'LEAPMOTOR',
+  'PEUGEOT',
+  'PEUGEOT PROFESSIONAL',
+  'MITSUBISHI',
+  'DFSK',
+];
+
+export const DEFAULT_PALMUCCI_SPA_MODELS_CATALOG: import('../types').PalmucciSpaModelsCatalogDoc = {
+  models: [],
+};
+
+export function sanitizePalmucciSpaModelsList(
+  raw: unknown
+): import('../types').PalmucciSpaModelDiscountItem[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: import('../types').PalmucciSpaModelDiscountItem[] = [];
+
+  for (let i = 0; i < raw.length; i += 1) {
+    const entry = raw[i];
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Partial<import('../types').PalmucciSpaModelDiscountItem>;
+    const marca = String(obj.marca ?? '').trim().toUpperCase().slice(0, 60);
+    const modello = String(obj.modello ?? '').trim().toUpperCase().slice(0, 120);
+    if (!modello) continue;
+    const codiceSconto = String(obj.codiceSconto ?? '').trim().toUpperCase().slice(0, 60);
+    const rawPerc = Number(obj.scontoPerc);
+    const scontoPerc = Number.isFinite(rawPerc)
+      ? Math.round(Math.max(0, Math.min(100, rawPerc)) * 100) / 100
+      : 0;
+
+    const dedupeKey = `${marca}||${modello}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+
+    const id = slugifyCatalogId(
+      String(obj.id ?? `${marca || 'GEN'}_${modello}`),
+      `MOD_${i + 1}`
+    ).slice(0, 64);
+
+    out.push({
+      id,
+      marca,
+      modello,
+      codiceSconto,
+      scontoPerc,
+    });
+    if (out.length >= 500) break;
+  }
+
+  return out.sort((a, b) => {
+    const brandCmp = a.marca.localeCompare(b.marca, 'it');
+    if (brandCmp !== 0) return brandCmp;
+    return a.modello.localeCompare(b.modello, 'it');
+  });
+}
+

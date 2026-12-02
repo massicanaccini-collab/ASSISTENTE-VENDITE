@@ -786,12 +786,17 @@ export function isNuova4mCertifierEmail(email?: string | null): boolean {
 }
 
 // ============================================================================
-// Riepilogo Sconti Nuovo Km Zero — Certificatori Aziendali & WhatsApp
+// Riepiloghi Sconti (Nuovo / Km Zero & Usato) — Certificatori Aziendali
 // ============================================================================
 export const RIEPILOGO_PALMUCCI_PRIMARY_CERTIFIER_EMAIL = 'simone.petroni@palmucci.it';
 export const RIEPILOGO_PALMUCCI_BACKUP_CERTIFIER_EMAIL = 'maurizio.meoni@palmucci.it';
 export const RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL = 'massimiliano.parenti@palmucci.it';
 export const RIEPILOGO_USED_CERTIFIER_EMAIL = 'christian.mendola@palmucci.it';
+
+// Certificatori dedicati Riepilogo Sconti USATO
+export const RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL = 'stefano.palmucci@palmucci.it';
+export const RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL = 'maurizio.muffi@nuova4m.it';
+export const RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL = 'massimiliano.parenti@palmucci.it';
 
 export function isRiepilogoPalmucciPrimaryCertifierEmail(email?: string | null): boolean {
   return (email ?? '').trim().toLowerCase() === RIEPILOGO_PALMUCCI_PRIMARY_CERTIFIER_EMAIL;
@@ -816,8 +821,42 @@ export function isRiepilogoUsedCertifierEmail(email?: string | null): boolean {
   return (email ?? '').trim().toLowerCase() === RIEPILOGO_USED_CERTIFIER_EMAIL;
 }
 
+export function isRiepilogoUsatoPalmucciCertifierEmail(email?: string | null): boolean {
+  return (email ?? '').trim().toLowerCase() === RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL;
+}
+
+export function isRiepilogoUsatoNuova4mPrimaryCertifierEmail(email?: string | null): boolean {
+  return (email ?? '').trim().toLowerCase() === RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL;
+}
+
+export function isRiepilogoUsatoNuova4mCertifierEmail(email?: string | null): boolean {
+  const normalized = (email ?? '').trim().toLowerCase();
+  return (
+    normalized === RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL ||
+    normalized === RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL
+  );
+}
+
+export function isAnyRiepilogoUsatoCertifierEmail(email?: string | null): boolean {
+  return (
+    isRiepilogoUsatoPalmucciCertifierEmail(email) ||
+    isRiepilogoUsatoNuova4mCertifierEmail(email)
+  );
+}
+
+export function isStrictlyUsatoCertifierEmail(email?: string | null): boolean {
+  return (
+    isRiepilogoUsatoPalmucciCertifierEmail(email) ||
+    isRiepilogoUsatoNuova4mPrimaryCertifierEmail(email)
+  );
+}
+
 export function isAnyRiepilogoCertifierEmail(email?: string | null): boolean {
-  return isRiepilogoPalmucciCertifierEmail(email) || isRiepilogoNuova4mCertifierEmail(email);
+  return (
+    isRiepilogoPalmucciCertifierEmail(email) ||
+    isRiepilogoNuova4mCertifierEmail(email) ||
+    isAnyRiepilogoUsatoCertifierEmail(email)
+  );
 }
 
 export function isAnyRiepilogoApproverEmail(email?: string | null): boolean {
@@ -826,8 +865,15 @@ export function isAnyRiepilogoApproverEmail(email?: string | null): boolean {
 
 export function canEmailCertifyRiepilogoForCompany(
   email: string | null | undefined,
-  company: TradeInCompany
+  company: TradeInCompany,
+  tipoVettura?: 'NUOVA' | 'KMZERO' | 'USATO' | ''
 ): boolean {
+  if (tipoVettura === 'USATO') {
+    if (company === 'NUOVA 4M SRL') {
+      return isRiepilogoUsatoNuova4mCertifierEmail(email);
+    }
+    return isRiepilogoUsatoPalmucciCertifierEmail(email);
+  }
   if (company === 'NUOVA 4M SRL') {
     return isRiepilogoNuova4mCertifierEmail(email);
   }

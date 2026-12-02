@@ -118,6 +118,11 @@ service cloud.firestore {
       return canBackOfficeHandleCompanies(company, company);
     }
 
+    function canManagePalmucciSpaModels() {
+      return isBootstrappedAdmin()
+        || (isSignedIn() && hasUserDoc() && userDocHasRole(getUserDoc(), ['back_office_palmucci', 'back_office']));
+    }
+
     function isNuova4mPrimaryCertifier() {
       return isSignedIn() && hasUserDoc() && userDocHasEmail(getUserDoc(), ['maurizio.muffi@nuova4m.it']);
     }
@@ -158,25 +163,31 @@ service cloud.firestore {
       return isSignedIn() && hasUserDoc() && userDocHasEmail(getUserDoc(), ['christian.mendola@palmucci.it']);
     }
 
-    function userCanCertifyRiepilogo(u, company) {
+    function userCanCertifyRiepilogo(u, company, tipoVettura) {
       let em = u.email.lower();
       return u.active == true && (
-        (company == 'NUOVA 4M SRL' && em == 'massimiliano.parenti@palmucci.it')
-        || (company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && em in ['simone.petroni@palmucci.it', 'maurizio.meoni@palmucci.it'])
+        (tipoVettura == 'USATO' && (
+          (company == 'NUOVA 4M SRL' && em in ['maurizio.muffi@nuova4m.it', 'massimiliano.parenti@palmucci.it'])
+          || (company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && em == 'stefano.palmucci@palmucci.it')
+        ))
+        || (tipoVettura != 'USATO' && (
+          (company == 'NUOVA 4M SRL' && em == 'massimiliano.parenti@palmucci.it')
+          || (company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && em in ['simone.petroni@palmucci.it', 'maurizio.meoni@palmucci.it'])
+        ))
       );
     }
 
-    function canCertifyRiepilogoForCompany(company) {
-      return isSignedIn() && hasUserDoc() && userCanCertifyRiepilogo(getUserDoc(), company);
+    function canCertifyRiepilogoForCompany(company, tipoVettura) {
+      return isSignedIn() && hasUserDoc() && userCanCertifyRiepilogo(getUserDoc(), company, tipoVettura);
     }
 
-    function userCanCertifyOrRejectRiepilogo(u, company, needsUsed) {
-      return userCanCertifyRiepilogo(u, company)
-        || (needsUsed && userDocHasEmail(u, ['christian.mendola@palmucci.it']));
+    function userCanCertifyOrRejectRiepilogo(u, company, tipoVettura, needsUsed) {
+      return userCanCertifyRiepilogo(u, company, tipoVettura)
+        || (tipoVettura != 'USATO' && needsUsed && userDocHasEmail(u, ['christian.mendola@palmucci.it']));
     }
 
-    function canCertifyOrRejectRiepilogo(company, needsUsed) {
-      return isSignedIn() && hasUserDoc() && userCanCertifyOrRejectRiepilogo(getUserDoc(), company, needsUsed);
+    function canCertifyOrRejectRiepilogo(company, tipoVettura, needsUsed) {
+      return isSignedIn() && hasUserDoc() && userCanCertifyOrRejectRiepilogo(getUserDoc(), company, tipoVettura, needsUsed);
     }
 
     function userCanReadDiscountSummary(u, company, needsUsed) {
@@ -184,8 +195,8 @@ service cloud.firestore {
       return u.active == true && (
         u.role in ['admin', 'titolare', 'back_office']
         || (needsUsed && em == 'christian.mendola@palmucci.it')
-        || (company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && (u.role == 'back_office_palmucci' || em in ['simone.petroni@palmucci.it', 'maurizio.meoni@palmucci.it']))
-        || (company == 'NUOVA 4M SRL' && (u.role == 'back_office_nuova4m' || em == 'massimiliano.parenti@palmucci.it'))
+        || (company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && (u.role == 'back_office_palmucci' || em in ['simone.petroni@palmucci.it', 'maurizio.meoni@palmucci.it', 'stefano.palmucci@palmucci.it']))
+        || (company == 'NUOVA 4M SRL' && (u.role == 'back_office_nuova4m' || em in ['massimiliano.parenti@palmucci.it', 'maurizio.muffi@nuova4m.it']))
       );
     }
 
@@ -213,7 +224,12 @@ service cloud.firestore {
           && hasUserDoc()
           && (
             userDocHasRole(getUserDoc(), ['admin'])
-            || userDocHasEmail(getUserDoc(), ['simone.petroni@palmucci.it', 'massimiliano.parenti@palmucci.it'])
+            || userDocHasEmail(getUserDoc(), [
+              'simone.petroni@palmucci.it',
+              'massimiliano.parenti@palmucci.it',
+              'stefano.palmucci@palmucci.it',
+              'maurizio.muffi@nuova4m.it'
+            ])
           )
         );
     }
@@ -503,6 +519,25 @@ service cloud.firestore {
         && (data.cashPackages.size() == 0 || data.cashPackages[0] is map)
         && isValidId(data.updatedBy)
         && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPalmucciSpaModelsCatalog(data) {
+      return data.keys().hasAll(['models', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && data.keys().hasOnly(['models', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && data.models is list
+        && data.models.size() <= 500
+        && (data.models.size() == 0 || (
+          data.models[0] is map
+          && data.models[0].modello is string
+          && data.models[0].modello.size() >= 1
+          && data.models[0].modello.size() <= 120
+        ))
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.updatedByName is string
+        && data.updatedByName.size() >= 1
+        && data.updatedByName.size() <= 120
         && data.updatedAt is timestamp;
     }
 
@@ -1138,29 +1173,46 @@ service cloud.firestore {
     }
 
     // =========================================================================
-    // Collection: /riepilogo_sconti_settings/{settingId} (Owner-only catalog)
+    // Collection: /riepilogo_sconti_settings/{settingId}
+    //   - 'default': Owner-only finanziarie & servizi catalog
+    //   - 'palmucci_spa_models': Owner + Back Office Palmucci models & auto discount codes
     // =========================================================================
     match /riepilogo_sconti_settings/{settingId} {
-      allow get: if isActiveSuiteUser() && isValidId(settingId) && settingId == 'default';
+      allow get: if isActiveSuiteUser()
+        && isValidId(settingId)
+        && settingId in ['default', 'palmucci_spa_models'];
       allow list: if false;
 
       allow create: if isSignedIn()
         && isValidId(settingId)
-        && settingId == 'default'
-        && isValidRiepilogoScontiCatalog(incoming())
         && incoming().updatedAt == request.time
-        && isBootstrappedAdmin();
+        && (
+          (settingId == 'default' && isBootstrappedAdmin() && isValidRiepilogoScontiCatalog(incoming()))
+          || (settingId == 'palmucci_spa_models' && canManagePalmucciSpaModels() && isValidPalmucciSpaModelsCatalog(incoming()))
+        );
 
       allow update: if isSignedIn()
         && isValidId(settingId)
-        && settingId == 'default'
-        && isValidRiepilogoScontiCatalog(incoming())
         && incoming().updatedAt == request.time
-        && isBootstrappedAdmin()
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'finanziariePalmucciSpa', 'finanziarieNuova4m', 'finanziariePalmucciSrl',
-          'serviceGroups', 'cashPackages', 'updatedBy', 'updatedAt'
-        ]);
+        && (
+          (
+            settingId == 'default'
+            && isBootstrappedAdmin()
+            && isValidRiepilogoScontiCatalog(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'finanziariePalmucciSpa', 'finanziarieNuova4m', 'finanziariePalmucciSrl',
+              'serviceGroups', 'cashPackages', 'updatedBy', 'updatedAt'
+            ])
+          )
+          || (
+            settingId == 'palmucci_spa_models'
+            && canManagePalmucciSpaModels()
+            && isValidPalmucciSpaModelsCatalog(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'models', 'updatedBy', 'updatedByName', 'updatedAt'
+            ])
+          )
+        );
 
       allow delete: if false;
     }
@@ -1660,7 +1712,7 @@ service cloud.firestore {
     function isValidDiscountSummaryPayload(p, societa) {
       return p is map
         && p.societa == societa
-        && p.tipoVettura in ['NUOVA', 'KMZERO']
+        && p.tipoVettura in ['NUOVA', 'KMZERO', 'USATO']
         && p.tipoPagamento in ['CONTANTI', 'FINANZIATO']
         && (!('clienteCognome' in p) || (p.clienteCognome is string && p.clienteCognome.size() <= 80))
         && (!('clienteNome' in p) || (p.clienteNome is string && p.clienteNome.size() <= 80))
@@ -1741,7 +1793,7 @@ service cloud.firestore {
         && (!('clienteNome' in d) || (d.clienteNome is string && d.clienteNome.size() <= 80))
         && d.marca is string && d.marca.size() <= 80
         && d.modello is string && d.modello.size() <= 120
-        && d.tipoVettura in ['NUOVA', 'KMZERO']
+        && d.tipoVettura in ['NUOVA', 'KMZERO', 'USATO']
         && d.tipoPagamento in ['CONTANTI', 'FINANZIATO']
         && d.dataContratto is string && d.dataContratto.size() <= 20
         && d.totaleTeorico is number && d.totaleTeorico >= -5000000 && d.totaleTeorico <= 10000000
@@ -1752,39 +1804,25 @@ service cloud.firestore {
         && d.updatedAt is timestamp;
     }
 
-    function isValidDiscountSummaryWorkflowFields(d) {
-      return (!('requiresUsedCertification' in d) || d.requiresUsedCertification is bool)
-        && (!('usedCertification' in d) || d.usedCertification == null || isValidUsedCertificationMap(d.usedCertification))
-        && (!('reopenRequest' in d) || d.reopenRequest == null || isValidReopenRequestMap(d.reopenRequest))
-        && (d.certificateCode == null || (d.certificateCode is string && d.certificateCode.size() >= 10 && d.certificateCode.size() <= 32 && d.certificateCode.matches('^RS-[0-9]{4}-[A-Z0-9]{6}$')))
-        && (d.digitalSignatureCode == null || (d.digitalSignatureCode is string && d.digitalSignatureCode.size() >= 6 && d.digitalSignatureCode.size() <= 40))
-        && (d.certifiedAt == null || d.certifiedAt is timestamp)
-        && (d.certifiedByUid == null || (d.certifiedByUid is string && d.certifiedByUid.size() <= 128))
-        && (d.certifiedByName == null || (d.certifiedByName is string && d.certifiedByName.size() <= 120))
-        && (d.certifiedByEmail == null || (d.certifiedByEmail is string && d.certifiedByEmail.size() <= 254))
-        && d.certifierNotes is string && d.certifierNotes.size() <= 1000
-        && d.rejectionReason is string && d.rejectionReason.size() <= 1000
-        && (d.rejectedAt == null || d.rejectedAt is timestamp)
-        && (d.rejectedByUid == null || (d.rejectedByUid is string && d.rejectedByUid.size() <= 128))
-        && (d.rejectedByName == null || (d.rejectedByName is string && d.rejectedByName.size() <= 120))
-        && d.revisionCount is int && d.revisionCount >= 0 && d.revisionCount <= 100
-        && (d.lastModifiedByBackOfficeUid == null || (d.lastModifiedByBackOfficeUid is string && d.lastModifiedByBackOfficeUid.size() <= 128))
-        && (d.lastModifiedByBackOfficeName == null || (d.lastModifiedByBackOfficeName is string && d.lastModifiedByBackOfficeName.size() <= 120))
-        && (d.lastModifiedByBackOfficeAt == null || d.lastModifiedByBackOfficeAt is timestamp)
-        && d.backOfficeEditNotes is string && d.backOfficeEditNotes.size() <= 1000
-        && (d.resubmittedAt == null || d.resubmittedAt is timestamp)
-        && (d.resubmittedByUid == null || (d.resubmittedByUid is string && d.resubmittedByUid.size() <= 128))
-        && (d.resubmittedByName == null || (d.resubmittedByName is string && d.resubmittedByName.size() <= 120))
-        && d.isFrozen is bool
-        && d.frozenNote is string && d.frozenNote.size() <= 500
-        && (d.frozenAt == null || d.frozenAt is timestamp)
-        && (d.frozenByUid == null || (d.frozenByUid is string && d.frozenByUid.size() <= 128))
-        && (d.frozenByName == null || (d.frozenByName is string && d.frozenByName.size() <= 120));
-    }
-
-    function isValidDiscountSummaryBase(d, summaryId) {
-      return isValidDiscountSummaryCore(d, summaryId)
-        && isValidDiscountSummaryWorkflowFields(d);
+    function isValidDiscountSummaryEditableData(d) {
+      return (
+          (d.company == 'PALMUCCI SPA' && d.societa == 'Dott. M. Palmucci S.p.A.')
+          || (d.company == 'NUOVA 4M SRL' && d.societa == 'Nuova 4M S.r.l.')
+          || (d.company == 'PALMUCCI SRL' && d.societa == 'Palmucci S.r.l.')
+        )
+        && (!('clienteCognome' in d) || (d.clienteCognome is string && d.clienteCognome.size() <= 80))
+        && (!('clienteNome' in d) || (d.clienteNome is string && d.clienteNome.size() <= 80))
+        && d.marca is string && d.marca.size() <= 80
+        && d.modello is string && d.modello.size() <= 120
+        && d.tipoVettura in ['NUOVA', 'KMZERO', 'USATO']
+        && d.tipoPagamento in ['CONTANTI', 'FINANZIATO']
+        && d.dataContratto is string && d.dataContratto.size() <= 20
+        && d.totaleTeorico is number && d.totaleTeorico >= -5000000 && d.totaleTeorico <= 10000000
+        && d.totaleEffettivo is number && d.totaleEffettivo >= 0 && d.totaleEffettivo <= 10000000
+        && d.delta is number && d.delta >= -10000000 && d.delta <= 10000000
+        && (!('requiresUsedCertification' in d) || d.requiresUsedCertification is bool)
+        && d.payload is map
+        && d.payload.societa == d.societa;
     }
 
     function isValidNewDiscountSummary(d, summaryId) {
@@ -1834,6 +1872,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'palmucciCertifierWhatsappNumber',
           'nuova4mCertifierWhatsappNumber',
+          'palmucciUsatoCertifierWhatsappNumber',
+          'nuova4mUsatoCertifierWhatsappNumber',
           'updatedAt'
         ])
         && data.palmucciCertifierWhatsappNumber is string
@@ -1842,33 +1882,59 @@ service cloud.firestore {
         && data.nuova4mCertifierWhatsappNumber is string
         && data.nuova4mCertifierWhatsappNumber.size() <= 20
         && data.nuova4mCertifierWhatsappNumber.matches('^$|^[0-9]{8,15}$')
+        && (!('palmucciUsatoCertifierWhatsappNumber' in data) || (
+          data.palmucciUsatoCertifierWhatsappNumber is string
+          && data.palmucciUsatoCertifierWhatsappNumber.size() <= 20
+          && data.palmucciUsatoCertifierWhatsappNumber.matches('^$|^[0-9]{8,15}$')
+        ))
+        && (!('nuova4mUsatoCertifierWhatsappNumber' in data) || (
+          data.nuova4mUsatoCertifierWhatsappNumber is string
+          && data.nuova4mUsatoCertifierWhatsappNumber.size() <= 20
+          && data.nuova4mUsatoCertifierWhatsappNumber.matches('^$|^[0-9]{8,15}$')
+        ))
         && data.updatedAt == request.time;
+    }
+
+    function isValidCertCode(code) {
+      return code is string && code.size() >= 10 && code.size() <= 32 && code.matches('^RS-[0-9]{4}-[A-Z0-9]{6}$');
+    }
+
+    function isClearedCertAndReject(d) {
+      return d.certificateCode == null
+        && d.digitalSignatureCode == null
+        && d.certifiedAt == null
+        && d.certifiedByUid == null
+        && d.certifiedByName == null
+        && d.certifiedByEmail == null
+        && d.certifierNotes == ''
+        && d.usedCertification == null
+        && d.rejectionReason == ''
+        && d.rejectedAt == null
+        && d.rejectedByUid == null
+        && d.rejectedByName == null;
     }
 
     function isValidDiscountSummaryUpdateAction(d, e) {
       let diff = d.diff(e).affectedKeys();
       let eNeedsUsed = ('requiresUsedCertification' in e && e.requiresUsedCertification == true);
       let eHasUsed = ('usedCertification' in e && e.usedCertification != null);
-      return d.id == e.id
-        && d.protocollo == e.protocollo
-        && d.sellerUid == e.sellerUid
-        && d.sellerName == e.sellerName
-        && d.createdAt == e.createdAt
-        && d.updatedAt == request.time
+      return d.updatedAt == request.time
         && (
           // Action 1a: Certify (Responsabile Vendite Nuovo — final or first half of dual sign)
           (
             e.status == 'IN_ATTESA'
             && e.isFrozen == false
             && e.certifiedAt == null
-            && d.digitalSignatureCode != null
             && d.certifiedAt == request.time
             && d.certifiedByUid == request.auth.uid
-            && d.certifiedByName != null && d.certifiedByName.size() >= 1
-            && d.certifiedByEmail != null && d.certifiedByEmail.size() >= 3
+            && d.digitalSignatureCode is string && d.digitalSignatureCode.size() >= 6 && d.digitalSignatureCode.size() <= 40
+            && d.certifiedByName is string && d.certifiedByName.size() >= 1 && d.certifiedByName.size() <= 120
+            && d.certifiedByEmail is string && d.certifiedByEmail.size() >= 3 && d.certifiedByEmail.size() <= 254
+            && d.certifierNotes is string && d.certifierNotes.size() <= 1000
             && d.rejectionReason == ''
+            && (!('requiresUsedCertification' in d) || d.requiresUsedCertification is bool)
             && (
-              (d.status == 'CERTIFICATO' && d.certificateCode != null && (!eNeedsUsed || eHasUsed))
+              (d.status == 'CERTIFICATO' && isValidCertCode(d.certificateCode) && (!eNeedsUsed || eHasUsed))
               || (d.status == 'IN_ATTESA' && d.certificateCode == null && !eHasUsed && ('requiresUsedCertification' in d && d.requiresUsedCertification == true))
             )
             && diff.hasOnly([
@@ -1876,20 +1942,21 @@ service cloud.firestore {
               'certifiedAt', 'certifiedByUid', 'certifiedByName', 'certifiedByEmail',
               'certifierNotes', 'rejectionReason', 'updatedAt'
             ])
-            && canCertifyRiepilogoForCompany(e.company)
+            && canCertifyRiepilogoForCompany(e.company, e.tipoVettura)
           )
-          // Action 1b: Certify Used Trade-In (Referente Usato christian.mendola@palmucci.it)
+          // Action 1b: Certify Used Trade-In on Nuovo/Km0 (Referente Usato christian.mendola@palmucci.it)
           || (
             e.status == 'IN_ATTESA'
+            && e.tipoVettura != 'USATO'
             && e.isFrozen == false
             && eNeedsUsed
             && !eHasUsed
-            && d.usedCertification != null
-            && d.usedCertification.certifiedAt == request.time
+            && ('usedCertification' in d) && d.usedCertification != null
+            && isValidUsedCertificationMap(d.usedCertification)
             && d.usedCertification.certifiedByUid == request.auth.uid
             && d.rejectionReason == ''
             && (
-              (d.status == 'CERTIFICATO' && e.certifiedAt != null && d.certificateCode != null)
+              (d.status == 'CERTIFICATO' && e.certifiedAt != null && isValidCertCode(d.certificateCode))
               || (d.status == 'IN_ATTESA' && e.certifiedAt == null && d.certificateCode == null)
             )
             && diff.hasOnly([
@@ -1897,49 +1964,44 @@ service cloud.firestore {
             ])
             && isRiepilogoUsedCertifier()
           )
-          // Action 2: Reject — Company Nuovo certifier OR Used certifier (if valued trade-in)
+          // Action 2: Reject — Company Certifier (Nuovo/Km0 or Usato) OR Used certifier (if Nuovo/Km0 with valued trade-in)
           || (
             d.status == 'RESPINTO'
             && e.status == 'IN_ATTESA'
             && e.isFrozen == false
-            && d.rejectionReason.size() >= 3
+            && d.rejectionReason is string && d.rejectionReason.size() >= 3 && d.rejectionReason.size() <= 1000
+            && d.certifierNotes is string && d.certifierNotes.size() <= 1000
             && d.rejectedAt == request.time
             && d.rejectedByUid == request.auth.uid
-            && d.rejectedByName != null && d.rejectedByName.size() >= 1
+            && d.rejectedByName is string && d.rejectedByName.size() >= 1 && d.rejectedByName.size() <= 120
             && diff.hasOnly([
               'status', 'rejectionReason', 'certifierNotes',
               'rejectedAt', 'rejectedByUid', 'rejectedByName', 'updatedAt'
             ])
-            && canCertifyOrRejectRiepilogo(e.company, eNeedsUsed)
+            && canCertifyOrRejectRiepilogo(e.company, e.tipoVettura, eNeedsUsed)
           )
           // Action 3: Modify & Save (or Modify & Send Directly to Certifiers) — Scoped Back Office ONLY
           || (
             d.status in ['MODIFICATO_BO', 'IN_ATTESA']
             && d.revisionCount == e.revisionCount + 1
+            && d.revisionCount <= 100
             && e.isFrozen == false
-            && d.certificateCode == null
-            && d.digitalSignatureCode == null
-            && d.certifiedAt == null
-            && d.certifiedByUid == null
-            && d.certifiedByName == null
-            && d.certifiedByEmail == null
-            && d.usedCertification == null
+            && isClearedCertAndReject(d)
             && d.reopenRequest == null
-            && d.rejectedAt == null
-            && d.rejectedByUid == null
-            && d.rejectedByName == null
-            && d.rejectionReason == ''
             && d.lastModifiedByBackOfficeUid == request.auth.uid
-            && d.lastModifiedByBackOfficeName != null && d.lastModifiedByBackOfficeName.size() >= 1
+            && d.lastModifiedByBackOfficeName is string && d.lastModifiedByBackOfficeName.size() >= 1 && d.lastModifiedByBackOfficeName.size() <= 120
             && d.lastModifiedByBackOfficeAt == request.time
+            && d.backOfficeEditNotes is string && d.backOfficeEditNotes.size() <= 1000
             && (
-              d.status == 'MODIFICATO_BO'
+              (d.status == 'MODIFICATO_BO' && d.resubmittedAt == e.resubmittedAt)
               || (
-                d.resubmittedAt == request.time
+                d.status == 'IN_ATTESA'
+                && d.resubmittedAt == request.time
                 && d.resubmittedByUid == request.auth.uid
-                && d.resubmittedByName != null && d.resubmittedByName.size() >= 1
+                && d.resubmittedByName is string && d.resubmittedByName.size() >= 1 && d.resubmittedByName.size() <= 120
               )
             )
+            && isValidDiscountSummaryEditableData(d)
             && diff.hasOnly([
               'status', 'company', 'societa', 'clienteCognome', 'clienteNome', 'marca', 'modello',
               'tipoVettura', 'tipoPagamento', 'dataContratto', 'totaleTeorico', 'totaleEffettivo',
@@ -1959,10 +2021,11 @@ service cloud.firestore {
             && d.revisionCount == e.revisionCount
             && e.status in ['IN_VERIFICA_BO', 'MODIFICATO_BO']
             && e.isFrozen == false
+            && (!('requiresUsedCertification' in d) || d.requiresUsedCertification is bool)
             && d.reopenRequest == null
             && d.resubmittedAt == request.time
             && d.resubmittedByUid == request.auth.uid
-            && d.resubmittedByName != null && d.resubmittedByName.size() >= 1
+            && d.resubmittedByName is string && d.resubmittedByName.size() >= 1 && d.resubmittedByName.size() <= 120
             && diff.hasOnly([
               'status', 'requiresUsedCertification', 'reopenRequest',
               'resubmittedAt', 'resubmittedByUid', 'resubmittedByName', 'updatedAt'
@@ -1973,21 +2036,10 @@ service cloud.firestore {
           || (
             d.status == 'RIAPERTO_VENDITORE'
             && e.isFrozen == false
-            && d.reopenRequest != null
-            && d.reopenRequest.reopenedAt == request.time
+            && ('reopenRequest' in d) && d.reopenRequest != null
+            && isValidReopenRequestMap(d.reopenRequest)
             && d.reopenRequest.reopenedByUid == request.auth.uid
-            && d.certificateCode == null
-            && d.digitalSignatureCode == null
-            && d.certifiedAt == null
-            && d.certifiedByUid == null
-            && d.certifiedByName == null
-            && d.certifiedByEmail == null
-            && d.certifierNotes == ''
-            && d.usedCertification == null
-            && d.rejectionReason == ''
-            && d.rejectedAt == null
-            && d.rejectedByUid == null
-            && d.rejectedByName == null
+            && isClearedCertAndReject(d)
             && diff.hasOnly([
               'status', 'reopenRequest', 'certificateCode', 'digitalSignatureCode',
               'certifiedAt', 'certifiedByUid', 'certifiedByName', 'certifiedByEmail',
@@ -2003,6 +2055,8 @@ service cloud.firestore {
             && e.isFrozen == false
             && e.sellerUid == request.auth.uid
             && d.revisionCount == e.revisionCount + 1
+            && d.revisionCount <= 100
+            && isValidDiscountSummaryEditableData(d)
             && diff.hasOnly([
               'status', 'company', 'societa', 'clienteCognome', 'clienteNome', 'marca', 'modello',
               'tipoVettura', 'tipoPagamento', 'dataContratto', 'totaleTeorico', 'totaleEffettivo',
@@ -2013,13 +2067,14 @@ service cloud.firestore {
           // Action 7: Freeze / Unfreeze — STRICTLY Titolare ONLY
           || (
             d.status == e.status
-            && d.certificateCode == e.certificateCode
+            && d.isFrozen is bool
+            && d.frozenNote is string && d.frozenNote.size() <= 500
             && (
               (
                 d.isFrozen == true
                 && d.frozenAt == request.time
                 && d.frozenByUid == request.auth.uid
-                && d.frozenByName != null && d.frozenByName.size() >= 1
+                && d.frozenByName is string && d.frozenByName.size() >= 1 && d.frozenByName.size() <= 120
               )
               || (
                 d.isFrozen == false
@@ -2069,7 +2124,6 @@ service cloud.firestore {
 
       allow update: if isSignedIn()
         && isValidDiscountSummaryId(summaryId)
-        && isValidDiscountSummaryBase(incoming(), summaryId)
         && isValidDiscountSummaryUpdateAction(incoming(), existing());
 
       allow delete: if isSignedIn() && isValidDiscountSummaryId(summaryId) && isBootstrappedAdmin();

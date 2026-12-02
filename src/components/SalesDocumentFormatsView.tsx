@@ -180,18 +180,18 @@ export const SalesDocumentFormatsView: React.FC<SalesDocumentFormatsViewProps> =
               </div>
 
               <h3 className="font-display text-lg font-extrabold text-[#0B1F42] mt-4">
-                Riepilogo Sconti Nuovo Km Zero
+                Riepiloghi Sconti (Nuovo / Km Zero &amp; Usato)
               </h3>
               <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-                Scheda vendita multi-società con invio automatico al Responsabile per la
-                certificazione, sollecito WhatsApp, rettifiche Back Office, blocco Direzione e PDF
-                con firma digitale stampabile solo da Back Office.
+                Schede vendita multi-società con due sezioni dedicate (Nuovo/Km Zero e Usato),
+                verifica e rettifiche Back Office, certificazione digitale con responsabili dedicati,
+                sollecito WhatsApp, blocco Direzione e PDF certificato stampabile solo da Back Office.
               </p>
             </div>
 
             <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
               <span className="font-display font-bold text-xs text-[#0B1F42] group-hover:text-[#B00014] transition-colors">
-                Apri Riepilogo Sconti Certificato
+                Apri Riepiloghi Sconti Certificati
               </span>
               <span className="w-8 h-8 rounded-lg bg-slate-100 group-hover:bg-[#B00014] text-[#0B1F42] group-hover:text-white flex items-center justify-center transition-colors shrink-0">
                 <ArrowRight className="w-4 h-4" />

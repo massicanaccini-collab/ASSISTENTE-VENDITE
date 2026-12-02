@@ -735,7 +735,10 @@ export function downloadRiepilogoScontiPdf(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.1);
     doc.setTextColor(...INK);
-    doc.text('Sconto Concessionaria Standard', lx, ry);
+    const stdDiscountLabel = data.codiceScontoConcessionaria?.trim()
+      ? `Sconto Concessionaria Std (Cod. ${data.codiceScontoConcessionaria.trim()})`
+      : 'Sconto Concessionaria Standard';
+    doc.text(clampText(doc, stdDiscountLabel, lw - 35), lx, ry);
     doc.setFont('courier', 'bold');
     doc.setFontSize(7.2);
     doc.setTextColor(...NAVY);

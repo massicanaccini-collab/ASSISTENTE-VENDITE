@@ -4,6 +4,7 @@ import {
   Award,
   Bell,
   Calculator,
+  Car,
   CheckCircle2,
   Clock,
   Download,
@@ -28,13 +29,22 @@ import {
   RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL,
   RIEPILOGO_PALMUCCI_BACKUP_CERTIFIER_EMAIL,
   RIEPILOGO_PALMUCCI_PRIMARY_CERTIFIER_EMAIL,
+  RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL,
+  RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
+  RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL,
   RIEPILOGO_USED_CERTIFIER_EMAIL,
   TRADE_IN_COMPANIES,
   isRiepilogoNuova4mCertifierEmail,
   isRiepilogoPalmucciCertifierEmail,
+  isRiepilogoUsatoNuova4mCertifierEmail,
+  isRiepilogoUsatoPalmucciCertifierEmail,
   isRiepilogoUsedCertifierEmail,
+  isStrictlyUsatoCertifierEmail,
 } from '../../constants/packages';
-import { DEFAULT_RIEPILOGO_SCONTI_CATALOG } from '../../constants/riepilogoScontiCatalog';
+import {
+  DEFAULT_PALMUCCI_SPA_MODELS_CATALOG,
+  DEFAULT_RIEPILOGO_SCONTI_CATALOG,
+} from '../../constants/riepilogoScontiCatalog';
 import { isBootstrappedAdminEmail } from '../../services/firestoreService';
 import {
   buildRiepilogoCertificationPdfMeta,
@@ -45,6 +55,7 @@ import {
   canUserCreateDiscountSummary,
   canUserEditDiscountSummary,
   canUserFreezeDiscountSummary,
+  canUserManagePalmucciSpaModels,
   canUserManageRiepilogoWhatsApp,
   canUserPrintCertifiedDiscountSummary,
   canUserViewDiscountSummaryDetail,
@@ -59,12 +70,14 @@ import {
   saveRiepilogoWhatsAppConfig,
   saveSellerCorrectedDiscountSummary,
   subscribeDiscountSummaries,
+  subscribePalmucciSpaModelsCatalog,
   subscribeRiepilogoScontiCatalog,
   subscribeRiepilogoWhatsAppConfig,
 } from '../../services/riepilogoScontiService';
 import type {
   DiscountSummaryDoc,
   DiscountSummaryStatus,
+  PalmucciSpaModelsCatalogDoc,
   RiepilogoScontiCatalogDoc,
   RiepilogoScontiData,
   RiepilogoScontiWhatsAppConfigDoc,
@@ -73,15 +86,19 @@ import type {
 } from '../../types';
 import { formatEuro } from '../../utils/currency';
 import { downloadRiepilogoScontiPdf } from '../../utils/riepilogoScontiPdfGenerator';
+import { downloadRiepilogoScontiUsatoPdf } from '../../utils/riepilogoScontiUsatoPdfGenerator';
 import { RiepilogoScontiCatalogManager } from '../RiepilogoScontiCatalogManager';
 import { RiepilogoScontiForm } from '../RiepilogoScontiForm';
+import { PalmucciSpaModelsManager } from './PalmucciSpaModelsManager';
 import { RiepilogoScontiDetailModal } from './RiepilogoScontiDetailModal';
+import { RiepilogoScontiUsatoForm } from './RiepilogoScontiUsatoForm';
 
 interface RiepilogoScontiWorkspaceProps {
   userProfile: UserProfileDoc;
 }
 
 type StatusFilter = 'ALL' | DiscountSummaryStatus | 'FROZEN';
+type RiepilogoSection = 'nuovo_km0' | 'usato';
 
 export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> = ({
   userProfile,
@@ -93,14 +110,24 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
   const [catalog, setCatalog] = useState<RiepilogoScontiCatalogDoc>(
     DEFAULT_RIEPILOGO_SCONTI_CATALOG
   );
+  const [palmucciModels, setPalmucciModels] = useState<PalmucciSpaModelsCatalogDoc>(
+    DEFAULT_PALMUCCI_SPA_MODELS_CATALOG
+  );
   const [whatsAppConfig, setWhatsAppConfig] = useState<RiepilogoScontiWhatsAppConfigDoc>({
     palmucciCertifierWhatsappNumber: '',
     nuova4mCertifierWhatsappNumber: '',
+    palmucciUsatoCertifierWhatsappNumber: '',
+    nuova4mUsatoCertifierWhatsappNumber: '',
   });
+
+  // 2 Sections: Nuovo / Km Zero vs Usato
+  const [activeSection, setActiveSection] = useState<RiepilogoSection>(() =>
+    isStrictlyUsatoCertifierEmail(userProfile.email) ? 'usato' : 'nuovo_km0'
+  );
 
   // Sub-views
   const [activeView, setActiveView] = useState<
-    'list' | 'create' | 'bo_edit' | 'seller_fix' | 'catalog'
+    'list' | 'create' | 'bo_edit' | 'seller_fix' | 'catalog' | 'palmucci_models'
   >('list');
   const [editingSummary, setEditingSummary] = useState<DiscountSummaryDoc | null>(null);
   const [fixingSummary, setFixingSummary] = useState<DiscountSummaryDoc | null>(null);
@@ -112,6 +139,8 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
   const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
   const [waPalmucciInput, setWaPalmucciInput] = useState('');
   const [waNuova4mInput, setWaNuova4mInput] = useState('');
+  const [waPalmucciUsatoInput, setWaPalmucciUsatoInput] = useState('');
+  const [waNuova4mUsatoInput, setWaNuova4mUsatoInput] = useState('');
   const [waSaving, setWaSaving] = useState(false);
   const [waError, setWaError] = useState<string | null>(null);
 
@@ -129,16 +158,24 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
   const isBackOffice = canUserEditDiscountSummary(userProfile);
   const isTitolare = canUserFreezeDiscountSummary(userProfile);
   const canManageWhatsApp = canUserManageRiepilogoWhatsApp(userProfile);
+  const canManagePalmucciModels = canUserManagePalmucciSpaModels(userProfile);
   const isPalmucciCert = isRiepilogoPalmucciCertifierEmail(userProfile.email);
   const isNuova4mCert = isRiepilogoNuova4mCertifierEmail(userProfile.email);
   const isUsedCert = isRiepilogoUsedCertifierEmail(userProfile.email);
+  const isUsatoPalmucciCert = isRiepilogoUsatoPalmucciCertifierEmail(userProfile.email);
+  const isUsatoNuova4mCert = isRiepilogoUsatoNuova4mCertifierEmail(userProfile.email);
 
   useEffect(() => {
     const unsubCatalog = subscribeRiepilogoScontiCatalog((next) => setCatalog(next));
+    const unsubPalmucciModels = subscribePalmucciSpaModelsCatalog((next) =>
+      setPalmucciModels(next)
+    );
     const unsubWa = subscribeRiepilogoWhatsAppConfig((next) => {
       setWhatsAppConfig(next);
       setWaPalmucciInput(next.palmucciCertifierWhatsappNumber);
       setWaNuova4mInput(next.nuova4mCertifierWhatsappNumber);
+      setWaPalmucciUsatoInput(next.palmucciUsatoCertifierWhatsappNumber || '');
+      setWaNuova4mUsatoInput(next.nuova4mUsatoCertifierWhatsappNumber || '');
     });
     const unsubList = subscribeDiscountSummaries(
       userProfile,
@@ -155,6 +192,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
 
     return () => {
       unsubCatalog();
+      unsubPalmucciModels();
       unsubWa();
       unsubList();
     };
@@ -170,6 +208,16 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
     [summaries, userProfile]
   );
 
+  const nuovoSummaries = useMemo(
+    () => summaries.filter((s) => s.tipoVettura !== 'USATO'),
+    [summaries]
+  );
+  const usatoSummaries = useMemo(
+    () => summaries.filter((s) => s.tipoVettura === 'USATO'),
+    [summaries]
+  );
+  const sectionSummaries = activeSection === 'usato' ? usatoSummaries : nuovoSummaries;
+
   const stats = useMemo(() => {
     let boVerify = 0;
     let reopened = 0;
@@ -178,7 +226,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
     let boMod = 0;
     let rejected = 0;
     let frozen = 0;
-    summaries.forEach((s) => {
+    sectionSummaries.forEach((s) => {
       if (s.isFrozen) frozen += 1;
       if (s.status === 'IN_VERIFICA_BO') boVerify += 1;
       else if (s.status === 'RIAPERTO_VENDITORE') reopened += 1;
@@ -187,12 +235,21 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
       else if (s.status === 'MODIFICATO_BO') boMod += 1;
       else if (s.status === 'RESPINTO') rejected += 1;
     });
-    return { total: summaries.length, boVerify, reopened, pending, certified, boMod, rejected, frozen };
-  }, [summaries]);
+    return {
+      total: sectionSummaries.length,
+      boVerify,
+      reopened,
+      pending,
+      certified,
+      boMod,
+      rejected,
+      frozen,
+    };
+  }, [sectionSummaries]);
 
   const filteredSummaries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return summaries.filter((item) => {
+    return sectionSummaries.filter((item) => {
       if (companyFilter !== 'ALL' && item.company !== companyFilter) return false;
       if (statusFilter === 'FROZEN') {
         if (!item.isFrozen) return false;
@@ -210,6 +267,8 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
         item.marca,
         item.modello,
         item.payload?.telaio || '',
+        item.payload?.usatoDetails?.targa || '',
+        item.payload?.usatoDetails?.tipoUsato || '',
         item.certifiedByName || '',
         item.usedCertification?.certifiedByName || '',
       ]
@@ -217,35 +276,50 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [summaries, searchQuery, companyFilter, statusFilter]);
+  }, [sectionSummaries, searchQuery, companyFilter, statusFilter]);
 
   const roleSummaryBanner = useMemo(() => {
     if (userProfile.role === 'back_office_palmucci') {
-      return 'Profilo Back Office Palmucci: ricevi i Riepiloghi Sconti Palmucci S.p.A. / S.r.l. dai venditori, puoi modificarli, riaprirli al venditore con nota di correzione, inviarli alla certificazione (Resp. Nuovo + Ref. Usato se usato di valore) e stampare il PDF certificato.';
+      return 'Profilo Back Office Palmucci: ricevi i Riepiloghi Sconti Nuovo/Km0 e Usato di Palmucci S.p.A. / S.r.l., puoi modificarli, riaprirli al venditore, inviarli alla certificazione e stampare il PDF certificato.';
     }
     if (userProfile.role === 'back_office_nuova4m') {
-      return 'Profilo Back Office Nuova 4M: ricevi i Riepiloghi Sconti Nuova 4M S.r.l. dai venditori, puoi modificarli, riaprirli al venditore con nota di correzione, inviarli alla certificazione (Massimiliano Parenti + Ref. Usato se usato di valore) e stampare il PDF certificato.';
+      return 'Profilo Back Office Nuova 4M: ricevi i Riepiloghi Sconti Nuovo/Km0 e Usato di Nuova 4M S.r.l., puoi modificarli, riaprirli al venditore, inviarli alla certificazione e stampare il PDF certificato.';
     }
     if (isBackOffice) {
-      return 'Profilo Back Office Generale: ricevi le pratiche dai venditori, puoi modificarle, riaprirle al venditore con nota di correzione, inviarle alla certificazione e stampare il PDF certificato.';
+      return 'Profilo Back Office Generale: ricevi le pratiche Nuovo/Km0 e Usato dai venditori, puoi modificarle, riaprirle al venditore con nota di correzione, inviarle alla certificazione e stampare il PDF certificato.';
     }
     if (isTitolare) {
-      return 'Profilo Titolare / Direzione: puoi consultare tutti i Riepiloghi Sconti e bloccare/congelare le pratiche tramite il pulsante rosso dedicato.';
+      return 'Profilo Titolare / Direzione: puoi consultare tutti i Riepiloghi Sconti (Nuovo / Km Zero e Usato) e bloccare/congelare le pratiche tramite il pulsante rosso dedicato.';
+    }
+    if (isUsatoPalmucciCert) {
+      return 'Certificatore Usato Palmucci S.p.A. / S.r.l. (Stefano Palmucci): controlli e certifichi con firma digitale i Riepiloghi Sconti Usato inviati da Back Office Palmucci.';
+    }
+    if (isUsatoNuova4mCert && !isNuova4mCert) {
+      return 'Certificatore Usato Nuova 4M S.r.l. (Maurizio Muffi): controlli e certifichi con firma digitale i Riepiloghi Sconti Usato inviati da Back Office Nuova 4M.';
     }
     if (isUsedCert) {
-      return 'Referente Usato (Christian Mendola): visualizzi e certifichi con firma digitale lato Usato tutti i Riepiloghi Sconti con usato di valore (non rottamazione), in affiancamento al Resp. Vendite Nuovo.';
+      return 'Referente Usato (Christian Mendola): visualizzi e certifichi con firma digitale lato Usato tutti i Riepiloghi Sconti Nuovo/Km0 con usato di valore (non rottamazione).';
     }
     if (isPalmucciCert) {
-      return 'Certificatore Palmucci S.p.A. / Palmucci S.r.l.: controlli le pratiche inviate da Back Office Palmucci in sola lettura per certificarle con firma digitale o rifiutarle (con usato di valore si affianca la firma di Christian Mendola).';
+      return 'Certificatore Nuovo/Km0 Palmucci S.p.A. / S.r.l.: controlli le pratiche inviate da Back Office Palmucci in sola lettura per certificarle con firma digitale o rifiutarle.';
     }
     if (isNuova4mCert) {
-      return 'Certificatore Nuova 4M S.r.l.: controlli le pratiche inviate da Back Office Nuova 4M in sola lettura per certificarle con firma digitale o rifiutarle (con usato di valore si affianca la firma di Christian Mendola).';
+      return 'Certificatore Nuova 4M S.r.l. (Massimiliano Parenti): certifichi le pratiche Nuovo/Km0 e, in alternativa a Maurizio Muffi, le pratiche Usato di Nuova 4M S.r.l.';
     }
     if (userProfile.role === 'admin') {
-      return 'Profilo Amministratore: visione completa pratiche, configurazione catalogo finanziarie/servizi e numeri WhatsApp. Verifica/modifica BO, certificazione e stampa PDF restano riservate ai ruoli dedicati.';
+      return 'Profilo Amministratore: visione completa pratiche Nuovo/Km0 e Usato, configurazione catalogo finanziarie/servizi e numeri WhatsApp.';
     }
-    return 'Profilo Venditore: visualizzi esclusivamente le tue pratiche. Dopo il salvataggio il documento passa a Back Office e resta bloccato, salvo eventuale riapertura per correzione richiesta dal Back Office.';
-  }, [isBackOffice, isTitolare, isUsedCert, isPalmucciCert, isNuova4mCert, userProfile.role]);
+    return 'Profilo Venditore: compila Riepiloghi Sconti Nuovo/Km0 e Usato. Dopo il salvataggio il documento passa a Back Office e resta bloccato, salvo riapertura per correzione.';
+  }, [
+    isBackOffice,
+    isTitolare,
+    isUsatoPalmucciCert,
+    isUsatoNuova4mCert,
+    isUsedCert,
+    isPalmucciCert,
+    isNuova4mCert,
+    userProfile.role,
+  ]);
 
   const handleSaveWhatsApp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -255,6 +329,8 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
       await saveRiepilogoWhatsAppConfig({
         palmucciCertifierWhatsappNumber: waPalmucciInput,
         nuova4mCertifierWhatsappNumber: waNuova4mInput,
+        palmucciUsatoCertifierWhatsappNumber: waPalmucciUsatoInput,
+        nuova4mUsatoCertifierWhatsappNumber: waNuova4mUsatoInput,
       });
       setShowWhatsAppModal(false);
     } catch (err) {
@@ -280,6 +356,17 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
     }
   };
 
+  // Sub-view: Palmucci S.p.A. Models & Auto Dealer Discount Manager (Owner + Back Office Palmucci ONLY)
+  if (activeView === 'palmucci_models' && canManagePalmucciModels) {
+    return (
+      <PalmucciSpaModelsManager
+        userProfile={userProfile}
+        catalog={palmucciModels}
+        onClose={() => setActiveView('list')}
+      />
+    );
+  }
+
   // Sub-view: Catalog Manager (Owner-only)
   if (activeView === 'catalog' && isOwnerAdmin) {
     return (
@@ -291,18 +378,39 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
     );
   }
 
-  // Sub-view: Seller Create New Riepilogo Sconti
+  // Sub-view: Seller Create New Riepilogo Sconti (Nuovo / Km0 OR Usato based on activeSection)
   if (activeView === 'create' && canCreate) {
+    if (activeSection === 'usato') {
+      return (
+        <RiepilogoScontiUsatoForm
+          userProfile={userProfile}
+          catalog={catalog}
+          mode="create"
+          backLabel="Torna ai Riepiloghi Sconti"
+          onBack={() => setActiveView('list')}
+          onCreated={(saved) => {
+            setJustCreatedSummary(saved);
+            setActiveSection('usato');
+            setActiveView('list');
+          }}
+        />
+      );
+    }
     return (
       <RiepilogoScontiForm
         userProfile={userProfile}
         catalog={catalog}
+        palmucciModels={palmucciModels}
         mode="create"
-        backLabel="Torna alle Pratiche"
+        backLabel="Torna ai Riepiloghi Sconti"
         onBack={() => setActiveView('list')}
         onOpenCatalogManager={isOwnerAdmin ? () => setActiveView('catalog') : undefined}
+        onOpenPalmucciModelsManager={
+          canManagePalmucciModels ? () => setActiveView('palmucci_models') : undefined
+        }
         onCreated={(saved) => {
           setJustCreatedSummary(saved);
+          setActiveSection('nuovo_km0');
           setActiveView('list');
         }}
       />
@@ -311,35 +419,52 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
 
   // Sub-view: Back Office Edit Existing Riepilogo Sconti
   if (activeView === 'bo_edit' && isBackOffice && editingSummary) {
+    const handleBoSave = async (
+      updatedData: RiepilogoScontiData,
+      editNotes: string,
+      sendDirectlyToCertifier: boolean
+    ) => {
+      await modifyDiscountSummaryAsBackOffice(
+        editingSummary,
+        updatedData,
+        editNotes,
+        userProfile,
+        sendDirectlyToCertifier
+      );
+      const reopenedId = editingSummary.id;
+      setEditingSummary(null);
+      setActiveView('list');
+      setSelectedSummaryId(reopenedId);
+    };
+    const handleBoCancel = () => {
+      setActiveView('list');
+      setSelectedSummaryId(editingSummary.id);
+      setEditingSummary(null);
+    };
+
+    if (editingSummary.tipoVettura === 'USATO') {
+      return (
+        <RiepilogoScontiUsatoForm
+          userProfile={userProfile}
+          catalog={catalog}
+          mode="back_office_edit"
+          initialSummary={editingSummary}
+          backLabel="Annulla Modifica"
+          onBack={handleBoCancel}
+          onBackOfficeSave={handleBoSave}
+        />
+      );
+    }
     return (
       <RiepilogoScontiForm
         userProfile={userProfile}
         catalog={catalog}
+        palmucciModels={palmucciModels}
         mode="back_office_edit"
         initialSummary={editingSummary}
         backLabel="Annulla Modifica"
-        onBack={() => {
-          setActiveView('list');
-          setSelectedSummaryId(editingSummary.id);
-          setEditingSummary(null);
-        }}
-        onBackOfficeSave={async (
-          updatedData: RiepilogoScontiData,
-          editNotes: string,
-          sendDirectlyToCertifier: boolean
-        ) => {
-          await modifyDiscountSummaryAsBackOffice(
-            editingSummary,
-            updatedData,
-            editNotes,
-            userProfile,
-            sendDirectlyToCertifier
-          );
-          const reopenedId = editingSummary.id;
-          setEditingSummary(null);
-          setActiveView('list');
-          setSelectedSummaryId(reopenedId);
-        }}
+        onBack={handleBoCancel}
+        onBackOfficeSave={handleBoSave}
       />
     );
   }
@@ -350,24 +475,41 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
     fixingSummary &&
     canSellerEditReopenedDiscountSummary(userProfile, fixingSummary)
   ) {
+    const handleSellerFixSave = async (updatedData: RiepilogoScontiData) => {
+      const proto = fixingSummary.protocollo;
+      await saveSellerCorrectedDiscountSummary(fixingSummary, updatedData, userProfile);
+      setFixingSummary(null);
+      setActiveView('list');
+      setJustFixedProtocollo(proto);
+    };
+    const handleSellerFixCancel = () => {
+      setActiveView('list');
+      setFixingSummary(null);
+    };
+
+    if (fixingSummary.tipoVettura === 'USATO') {
+      return (
+        <RiepilogoScontiUsatoForm
+          userProfile={userProfile}
+          catalog={catalog}
+          mode="seller_fix"
+          initialSummary={fixingSummary}
+          backLabel="Torna ai Riepiloghi Sconti"
+          onBack={handleSellerFixCancel}
+          onSellerFixSave={handleSellerFixSave}
+        />
+      );
+    }
     return (
       <RiepilogoScontiForm
         userProfile={userProfile}
         catalog={catalog}
+        palmucciModels={palmucciModels}
         mode="seller_fix"
         initialSummary={fixingSummary}
-        backLabel="Torna alle Pratiche"
-        onBack={() => {
-          setActiveView('list');
-          setFixingSummary(null);
-        }}
-        onSellerFixSave={async (updatedData: RiepilogoScontiData) => {
-          const proto = fixingSummary.protocollo;
-          await saveSellerCorrectedDiscountSummary(fixingSummary, updatedData, userProfile);
-          setFixingSummary(null);
-          setActiveView('list');
-          setJustFixedProtocollo(proto);
-        }}
+        backLabel="Torna ai Riepiloghi Sconti"
+        onBack={handleSellerFixCancel}
+        onSellerFixSave={handleSellerFixSave}
       />
     );
   }
@@ -383,12 +525,22 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
               <span>Certificazione Quadratura · Gruppo Palmucci</span>
             </div>
             <h1 className="font-display text-2xl font-extrabold text-[#0B1F42] tracking-tight">
-              Riepilogo Sconti Nuovo Km Zero
+              Riepiloghi Sconti
             </h1>
             <p className="text-xs text-slate-600 max-w-3xl leading-relaxed">{roleSummaryBanner}</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {canManagePalmucciModels && activeSection === 'nuovo_km0' && (
+              <button
+                type="button"
+                onClick={() => setActiveView('palmucci_models')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-emerald-300 bg-emerald-50/70 hover:bg-emerald-700 text-xs font-bold text-emerald-900 hover:text-white transition-colors cursor-pointer"
+              >
+                <Car className="w-4 h-4" />
+                <span>Modelli &amp; Sconti Palmucci ({palmucciModels.models.length})</span>
+              </button>
+            )}
             {isOwnerAdmin && (
               <button
                 type="button"
@@ -419,9 +571,66 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#B00014] hover:bg-[#8E0010] text-white text-xs font-bold transition-colors cursor-pointer shadow-sm"
               >
                 <Plus className="w-4 h-4" />
-                <span>Nuovo Riepilogo Sconti</span>
+                <span>
+                  {activeSection === 'usato'
+                    ? 'Nuovo Riepilogo Usato'
+                    : 'Nuovo Riepilogo Nuovo / Km Zero'}
+                </span>
               </button>
             )}
+          </div>
+        </div>
+
+        {/* 2-Section Switcher: Nuovo / Km Zero | Usato */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+          <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+            <button
+              type="button"
+              onClick={() => setActiveSection('nuovo_km0')}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                activeSection === 'nuovo_km0'
+                  ? 'bg-[#0B1F42] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-[#0B1F42]'
+              }`}
+            >
+              <Car className="w-4 h-4" />
+              <span>Nuovo / Km Zero</span>
+              <span
+                className={`font-mono text-[11px] px-1.5 py-0.5 rounded-md ${
+                  activeSection === 'nuovo_km0'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-white text-slate-700'
+                }`}
+              >
+                {nuovoSummaries.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection('usato')}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                activeSection === 'usato'
+                  ? 'bg-[#B00014] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-[#0B1F42]'
+              }`}
+            >
+              <Calculator className="w-4 h-4" />
+              <span>Usato</span>
+              <span
+                className={`font-mono text-[11px] px-1.5 py-0.5 rounded-md ${
+                  activeSection === 'usato'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-white text-slate-700'
+                }`}
+              >
+                {usatoSummaries.length}
+              </span>
+            </button>
+          </div>
+          <div className="text-[11px] text-slate-500 font-semibold">
+            {activeSection === 'usato'
+              ? 'Certificazione Usato: Stefano Palmucci (Palmucci S.p.A./S.r.l.) · Maurizio Muffi / Massimiliano Parenti (Nuova 4M)'
+              : 'Certificazione Nuovo/Km0: Simone Petroni / Maurizio Meoni (Palmucci) · Massimiliano Parenti (Nuova 4M)'}
           </div>
         </div>
 
@@ -585,9 +794,13 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                 ({justCreatedSummary.societa}) è ora in carico a{' '}
                 <strong>{getBackOfficeTeamLabel(justCreatedSummary.company)}</strong>, che provvederà
                 al controllo e all’invio alla certificazione
-                {doesSummaryRequireUsedCert(justCreatedSummary)
-                  ? ` (doppia firma: Resp. Vendite Nuovo + Referente Usato ${RIEPILOGO_USED_CERTIFIER_EMAIL})`
-                  : ' (Resp. Vendite Nuovo)'}
+                {justCreatedSummary.tipoVettura === 'USATO'
+                  ? justCreatedSummary.company === 'NUOVA 4M SRL'
+                    ? ` (Certificatore Usato: ${RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL} o ${RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL})`
+                    : ` (Certificatore Usato: ${RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL})`
+                  : doesSummaryRequireUsedCert(justCreatedSummary)
+                    ? ` (doppia firma: Resp. Vendite Nuovo + Referente Usato ${RIEPILOGO_USED_CERTIFIER_EMAIL})`
+                    : ' (Resp. Vendite Nuovo)'}
                 . Il documento salvato{' '}
                 <strong>non può più essere riaperto dal venditore</strong> (salvo eventuale
                 riapertura per correzione dal Back Office).
@@ -674,7 +887,9 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
             </p>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
               {canCreate
-                ? 'Compila un nuovo Riepilogo Sconti Nuovo Km Zero per inviarlo al Back Office di competenza.'
+                ? activeSection === 'usato'
+                  ? 'Compila un nuovo Riepilogo Sconti Usato per inviarlo al Back Office di competenza.'
+                  : 'Compila un nuovo Riepilogo Sconti Nuovo / Km Zero per inviarlo al Back Office di competenza.'
                 : 'Non ci sono ancora pratiche corrispondenti ai filtri selezionati.'}
             </p>
           </div>
@@ -686,13 +901,16 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                   <th className="py-3 px-4">Protocollo / Data</th>
                   <th className="py-3 px-4">Cliente &amp; Società</th>
                   <th className="py-3 px-4">Veicolo &amp; Pagamento</th>
-                  <th className="py-3 px-4 text-right">Quadratura / Delta</th>
+                  <th className="py-3 px-4 text-right">
+                    {activeSection === 'usato' ? 'Vendita / Margine Netto' : 'Quadratura / Delta'}
+                  </th>
                   <th className="py-3 px-4">Stato &amp; Firma</th>
                   <th className="py-3 px-4 text-right">Azioni</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
                 {filteredSummaries.map((item) => {
+                  const isUsatoRow = item.tipoVettura === 'USATO';
                   const canOpenDetail = canUserViewDiscountSummaryDetail(userProfile, item);
                   const canSellerFixRow = canSellerEditReopenedDiscountSummary(userProfile, item);
                   const canPrintRow = canUserPrintCertifiedDiscountSummary(userProfile, item);
@@ -700,7 +918,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                   const nuovoSigned = hasNuovoSignature(item);
                   const usedSigned = hasUsedSignature(item);
                   const canSignNuovoRow =
-                    canUserCertifyDiscountSummary(userProfile, item.company) &&
+                    canUserCertifyDiscountSummary(userProfile, item.company, item.tipoVettura) &&
                     item.status === 'IN_ATTESA' &&
                     !item.isFrozen &&
                     !nuovoSigned;
@@ -709,7 +927,11 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                     item.status === 'IN_ATTESA' &&
                     !item.isFrozen &&
                     !usedSigned;
-                  const waRecipient = getRiepilogoWhatsAppRecipient(item.company, whatsAppConfig);
+                  const waRecipient = getRiepilogoWhatsAppRecipient(
+                    item.company,
+                    whatsAppConfig,
+                    item.tipoVettura
+                  );
                   const waSollecito = buildRiepilogoWhatsAppUrl(item, whatsAppConfig, 'SOLLECITO');
                   const clienteCognome = (
                     item.clienteCognome ??
@@ -718,8 +940,11 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                   ).trim();
                   const clienteNome = (item.clienteNome ?? item.payload?.clienteNome ?? '').trim();
                   const clienteFull = `${clienteCognome} ${clienteNome}`.trim();
-                  const deltaCls =
-                    item.delta > 0.005
+                  const deltaCls = isUsatoRow
+                    ? item.delta >= 0
+                      ? 'text-emerald-700'
+                      : 'text-[#B00014]'
+                    : item.delta > 0.005
                       ? 'text-[#B00014]'
                       : item.delta < -0.005
                         ? 'text-emerald-700'
@@ -771,8 +996,22 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                           {item.marca} {item.modello}
                         </div>
                         <div className="text-[11px] text-slate-500 mt-0.5">
-                          {item.tipoVettura === 'KMZERO' ? 'Km Zero' : 'Nuovo'} ·{' '}
-                          {item.tipoPagamento === 'FINANZIATO' ? 'Finanziato' : 'Contanti'}
+                          {isUsatoRow ? (
+                            <>
+                              Usato
+                              {item.payload?.usatoDetails?.targa
+                                ? ` · ${item.payload.usatoDetails.targa}`
+                                : ''}
+                              {item.payload?.usatoDetails?.tipoUsato
+                                ? ` · ${item.payload.usatoDetails.tipoUsato}`
+                                : ''}
+                            </>
+                          ) : item.tipoVettura === 'KMZERO' ? (
+                            'Km Zero'
+                          ) : (
+                            'Nuovo'
+                          )}{' '}
+                          · {item.tipoPagamento === 'FINANZIATO' ? 'Finanziato' : 'Contanti'}
                         </div>
                         {needsUsed && (
                           <div className="text-[10px] font-bold text-indigo-700 mt-0.5">
@@ -783,12 +1022,15 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
 
                       <td className="py-3.5 px-4 align-top text-right whitespace-nowrap">
                         <div className="font-mono font-bold text-slate-900">
-                          Eff. {formatEuro(item.totaleEffettivo)}
+                          {isUsatoRow ? 'Vend. ' : 'Eff. '}
+                          {formatEuro(item.totaleEffettivo)}
                         </div>
                         <div className={`font-mono text-[11px] font-bold mt-0.5 ${deltaCls}`}>
-                          Δ{' '}
+                          {isUsatoRow ? 'Netto ' : 'Δ '}
                           {item.delta > 0.005
-                            ? `+${formatEuro(item.delta)}`
+                            ? isUsatoRow
+                              ? formatEuro(item.delta)
+                              : `+${formatEuro(item.delta)}`
                             : item.delta < -0.005
                               ? `-${formatEuro(Math.abs(item.delta))}`
                               : formatEuro(0)}
@@ -917,22 +1159,34 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                                   <span>Correggi</span>
                                 </button>
                               )}
-                              {canPrintRow && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const certMeta = buildRiepilogoCertificationPdfMeta(item);
-                                    if (certMeta) {
-                                      downloadRiepilogoScontiPdf(item.payload, catalog, certMeta);
-                                    }
-                                  }}
-                                  title="Stampa PDF Certificato (Solo Back Office)"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold transition-colors cursor-pointer"
-                                >
-                                  <Download className="w-3.5 h-3.5" />
-                                  <span>PDF</span>
-                                </button>
-                              )}
+                                {canPrintRow && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const certMeta = buildRiepilogoCertificationPdfMeta(item);
+                                      if (certMeta) {
+                                        if (isUsatoRow) {
+                                          downloadRiepilogoScontiUsatoPdf(
+                                            item.payload,
+                                            catalog,
+                                            certMeta
+                                          );
+                                        } else {
+                                          downloadRiepilogoScontiPdf(
+                                            item.payload,
+                                            catalog,
+                                            certMeta
+                                          );
+                                        }
+                                      }
+                                    }}
+                                    title="Stampa PDF Certificato (Solo Back Office)"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                                  >
+                                    <Download className="w-3.5 h-3.5" />
+                                    <span>PDF</span>
+                                  </button>
+                                )}
                               <button
                                 type="button"
                                 onClick={() => setSelectedSummaryId(item.id)}
@@ -989,42 +1243,86 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
 
       {/* Governance Summary Card */}
       <section className="bg-slate-50 border border-slate-200 rounded-2xl p-4 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs text-slate-600">
-        <div className="flex items-start gap-2.5">
-          <ShieldCheck className="w-4 h-4 text-[#0B1F42] shrink-0 mt-0.5" />
-          <div>
-            <div className="font-bold text-[#0B1F42]">
-              Palmucci S.p.A. &amp; Palmucci S.r.l.
+        {activeSection === 'usato' ? (
+          <>
+            <div className="flex items-start gap-2.5">
+              <ShieldCheck className="w-4 h-4 text-[#0B1F42] shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold text-[#0B1F42]">
+                  Usato Palmucci S.p.A. &amp; Palmucci S.r.l.
+                </div>
+                <p className="mt-0.5 leading-relaxed">
+                  Iter: Venditore → <strong>Back Office Palmucci</strong> (modifica/riapri/invia) →
+                  Certificazione Usato{' '}
+                  <strong>{RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL}</strong> (Stefano Palmucci).
+                </p>
+              </div>
             </div>
-            <p className="mt-0.5 leading-relaxed">
-              Iter: Venditore → <strong>Back Office Palmucci</strong> (modifica/riapri/invia) →
-              Certificazione <strong>{RIEPILOGO_PALMUCCI_PRIMARY_CERTIFIER_EMAIL}</strong> (o{' '}
-              <strong>{RIEPILOGO_PALMUCCI_BACKUP_CERTIFIER_EMAIL}</strong>). WhatsApp solo a{' '}
-              <strong>Simone Petroni</strong>.
-            </p>
-          </div>
-        </div>
-        <div className="flex items-start gap-2.5">
-          <ShieldCheck className="w-4 h-4 text-[#B00014] shrink-0 mt-0.5" />
-          <div>
-            <div className="font-bold text-[#0B1F42]">Nuova 4M S.r.l.</div>
-            <p className="mt-0.5 leading-relaxed">
-              Iter: Venditore → <strong>Back Office Nuova 4M</strong> (modifica/riapri/invia) →
-              Certificazione &amp; WhatsApp{' '}
-              <strong>{RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL}</strong> (Massimiliano Parenti).
-            </p>
-          </div>
-        </div>
-        <div className="flex items-start gap-2.5">
-          <ShieldCheck className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" />
-          <div>
-            <div className="font-bold text-[#0B1F42]">Usato di Valore (No Rottamazione)</div>
-            <p className="mt-0.5 leading-relaxed">
-              Quando è presente un <strong>usato di valore</strong>, oltre al Resp. Vendite Nuovo è
-              obbligatoria la certificazione del <strong>Referente Usato</strong>:{' '}
-              <strong>{RIEPILOGO_USED_CERTIFIER_EMAIL}</strong> (Christian Mendola).
-            </p>
-          </div>
-        </div>
+            <div className="flex items-start gap-2.5">
+              <ShieldCheck className="w-4 h-4 text-[#B00014] shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold text-[#0B1F42]">Usato Nuova 4M S.r.l.</div>
+                <p className="mt-0.5 leading-relaxed">
+                  Iter: Venditore → <strong>Back Office Nuova 4M</strong> (modifica/riapri/invia) →
+                  Certificazione Usato{' '}
+                  <strong>{RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}</strong> (Maurizio
+                  Muffi) o in alternativa{' '}
+                  <strong>{RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL}</strong> (Massimiliano
+                  Parenti).
+                </p>
+              </div>
+            </div>
+            <div className="flex items-start gap-2.5">
+              <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold text-[#0B1F42]">Stampa &amp; Blocco Direzione</div>
+                <p className="mt-0.5 leading-relaxed">
+                  Stampa PDF certificato con firma digitale riservata al <strong>Back Office</strong>
+                  . I <strong>Titolari</strong> possono consultare e congelare le pratiche.
+                </p>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex items-start gap-2.5">
+              <ShieldCheck className="w-4 h-4 text-[#0B1F42] shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold text-[#0B1F42]">
+                  Palmucci S.p.A. &amp; Palmucci S.r.l.
+                </div>
+                <p className="mt-0.5 leading-relaxed">
+                  Iter: Venditore → <strong>Back Office Palmucci</strong> (modifica/riapri/invia) →
+                  Certificazione <strong>{RIEPILOGO_PALMUCCI_PRIMARY_CERTIFIER_EMAIL}</strong> (o{' '}
+                  <strong>{RIEPILOGO_PALMUCCI_BACKUP_CERTIFIER_EMAIL}</strong>). WhatsApp solo a{' '}
+                  <strong>Simone Petroni</strong>.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-start gap-2.5">
+              <ShieldCheck className="w-4 h-4 text-[#B00014] shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold text-[#0B1F42]">Nuova 4M S.r.l.</div>
+                <p className="mt-0.5 leading-relaxed">
+                  Iter: Venditore → <strong>Back Office Nuova 4M</strong> (modifica/riapri/invia) →
+                  Certificazione &amp; WhatsApp{' '}
+                  <strong>{RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL}</strong> (Massimiliano Parenti).
+                </p>
+              </div>
+            </div>
+            <div className="flex items-start gap-2.5">
+              <ShieldCheck className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold text-[#0B1F42]">Usato di Valore (No Rottamazione)</div>
+                <p className="mt-0.5 leading-relaxed">
+                  Quando è presente un <strong>usato di valore</strong>, oltre al Resp. Vendite Nuovo
+                  è obbligatoria la certificazione del <strong>Referente Usato</strong>:{' '}
+                  <strong>{RIEPILOGO_USED_CERTIFIER_EMAIL}</strong> (Christian Mendola).
+                </p>
+              </div>
+            </div>
+          </>
+        )}
       </section>
 
       {/* Detail Modal (STRICTLY guarded: never opens for sellers) */}
@@ -1078,7 +1376,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
 
               <div>
                 <label className="block text-xs font-bold text-[#0B1F42] mb-1">
-                  Palmucci S.p.A. / S.r.l. — SOLO Simone Petroni
+                  Nuovo / Km0 · Palmucci S.p.A. / S.r.l. — SOLO Simone Petroni
                 </label>
                 <p className="text-[11px] text-slate-500 mb-1.5">
                   {RIEPILOGO_PALMUCCI_PRIMARY_CERTIFIER_EMAIL} (Maurizio Meoni resta certificatore
@@ -1089,13 +1387,13 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                   value={waPalmucciInput}
                   onChange={(e) => setWaPalmucciInput(e.target.value)}
                   placeholder="Es. 393331234567"
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono text-slate-900 outline-none focus:border-[#0B1F42]"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono text-slate-900 outline-none focus:border-[#0B1F42]"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-[#0B1F42] mb-1">
-                  Nuova 4M S.r.l. — Massimiliano Parenti
+                  Nuovo / Km0 (e backup Usato) · Nuova 4M S.r.l. — Massimiliano Parenti
                 </label>
                 <p className="text-[11px] text-slate-500 mb-1.5">
                   {RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL} (invio e sollecito WhatsApp Nuova 4M).
@@ -1105,7 +1403,40 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                   value={waNuova4mInput}
                   onChange={(e) => setWaNuova4mInput(e.target.value)}
                   placeholder="Es. 393337654321"
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono text-slate-900 outline-none focus:border-[#0B1F42]"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono text-slate-900 outline-none focus:border-[#0B1F42]"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-slate-100">
+                <label className="block text-xs font-bold text-[#B00014] mb-1">
+                  Usato · Palmucci S.p.A. / S.r.l. — Stefano Palmucci
+                </label>
+                <p className="text-[11px] text-slate-500 mb-1.5">
+                  {RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL} (sollecito WhatsApp Usato Palmucci).
+                </p>
+                <input
+                  type="text"
+                  value={waPalmucciUsatoInput}
+                  onChange={(e) => setWaPalmucciUsatoInput(e.target.value)}
+                  placeholder="Es. 393331112233"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono text-slate-900 outline-none focus:border-[#0B1F42]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#B00014] mb-1">
+                  Usato · Nuova 4M S.r.l. — Maurizio Muffi
+                </label>
+                <p className="text-[11px] text-slate-500 mb-1.5">
+                  {RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL} (se vuoto usa il numero di
+                  Massimiliano Parenti).
+                </p>
+                <input
+                  type="text"
+                  value={waNuova4mUsatoInput}
+                  onChange={(e) => setWaNuova4mUsatoInput(e.target.value)}
+                  placeholder="Es. 393334445566"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono text-slate-900 outline-none focus:border-[#0B1F42]"
                 />
               </div>
 

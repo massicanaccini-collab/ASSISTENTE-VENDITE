@@ -578,7 +578,7 @@ export type RiepilogoScontiCompany =
   | 'Nuova 4M S.r.l.'
   | 'Palmucci S.r.l.';
 
-export type RiepilogoVetturaType = '' | 'NUOVA' | 'KMZERO';
+export type RiepilogoVetturaType = '' | 'NUOVA' | 'KMZERO' | 'USATO';
 
 export type RiepilogoPagamentoType = '' | 'CONTANTI' | 'FINANZIATO';
 
@@ -617,6 +617,21 @@ export interface RiepilogoScontiCatalogDoc {
   updatedAt?: unknown;
 }
 
+export interface PalmucciSpaModelDiscountItem {
+  id: string;
+  marca: string;
+  modello: string;
+  codiceSconto: string;
+  scontoPerc: number;
+}
+
+export interface PalmucciSpaModelsCatalogDoc {
+  models: PalmucciSpaModelDiscountItem[];
+  updatedBy?: string;
+  updatedByName?: string;
+  updatedAt?: unknown;
+}
+
 export interface RiepilogoScontoExtraItem {
   id: string;
   descrizione: string;
@@ -640,6 +655,59 @@ export interface RiepilogoInsideaItem {
 export interface RiepilogoServizioFinItem {
   id: string;
   servizio: string;
+}
+
+export interface RiepilogoUsatoServiceRow {
+  attivo: boolean;
+  tipo: string;
+  modalita: 'CONTANTI' | 'RATEALE';
+  durataMesi: string;
+  costo: number;
+  vendita: number;
+}
+
+export interface RiepilogoScontiUsatoDetails {
+  targa: string;
+  dataImmatricolazione: string; // YYYY-MM-DD
+  tipoUsato: string; // e.g. STOCK LOCATOR, PERMUTA, ACQUISTO DIRETTO...
+  kmAttuali: number;
+
+  // Sezione 1 — Riepilogo Costi e Marginalità di Vendita
+  prezzoPattuito: number;
+  prezzoPattuitoDesc: string;
+  usatoResoPermuta: number;
+  usatoResoPermutaDesc: string;
+
+  volture: number;
+  voltureDesc: string;
+  ripristinoCarrozzeria: number;
+  ripristinoCarrozzeriaDesc: string;
+  ripristinoOfficina: number;
+  ripristinoOfficinaDesc: string;
+  revisione: number;
+  revisioneDesc: string;
+  kitPreconsegna: number;
+  kitPreconsegnaDesc: string;
+  speseTrasporto: number;
+  speseTrasportoDesc: string;
+  altreSpeseVarie: number;
+  altreSpeseVarieDesc: string;
+  minivoltureRottamazione: number;
+  minivoltureRottamazioneDesc: string;
+  costoAcquistoVettura: number;
+  costoAcquistoVetturaDesc: string;
+
+  // Sezione 2 — Servizi Aggiuntivi
+  estensioneGaranzia: RiepilogoUsatoServiceRow;
+  pacchettiInsidea: RiepilogoUsatoServiceRow;
+  polizzaInsidea: RiepilogoUsatoServiceRow;
+
+  // Sezione 3 — Extra flag Finanziamento
+  valoreVgfCheck: boolean;
+  certificazioneTiVale: boolean;
+
+  // Sezione 4 — Sconto Push Figurativo (non altera il margine netto)
+  scontoPushFigurativo: number;
 }
 
 export interface RiepilogoScontiData {
@@ -672,6 +740,7 @@ export interface RiepilogoScontiData {
 
   // 04. Sconti Concessionaria
   percScontoStandard: number;
+  codiceScontoConcessionaria?: string;
   scontiExtra: RiepilogoScontoExtraItem[];
 
   // 05. Incentivi Casa Madre
@@ -707,6 +776,9 @@ export interface RiepilogoScontiData {
 
   // 08. Chiusura & Quadratura
   totaleEffettivo: number;
+
+  // 09. Dettagli specifici Riepilogo Sconti Usato (valorizzato quando tipoVettura === 'USATO')
+  usatoDetails?: RiepilogoScontiUsatoDetails;
 }
 
 export type DiscountSummaryStatus =
@@ -796,8 +868,10 @@ export interface DiscountSummaryDoc {
 }
 
 export interface RiepilogoScontiWhatsAppConfigDoc {
-  palmucciCertifierWhatsappNumber: string; // SOLO simone.petroni@palmucci.it
-  nuova4mCertifierWhatsappNumber: string; // massimiliano.parenti@palmucci.it
+  palmucciCertifierWhatsappNumber: string; // SOLO simone.petroni@palmucci.it (Nuovo / Km0)
+  nuova4mCertifierWhatsappNumber: string; // massimiliano.parenti@palmucci.it (Nuovo / Km0 & backup Usato)
+  palmucciUsatoCertifierWhatsappNumber?: string; // stefano.palmucci@palmucci.it (Usato Palmucci S.p.A. / S.r.l.)
+  nuova4mUsatoCertifierWhatsappNumber?: string; // maurizio.muffi@nuova4m.it (Usato Nuova 4M)
   updatedAt?: unknown;
 }
 

@@ -929,6 +929,36 @@
         "updatedAt"
       ]
     },
+    "PalmucciSpaModelsCatalog": {
+      "title": "PalmucciSpaModelsCatalog",
+      "description": "Elenco modelli veicoli e codice sconto concessionaria automatico esclusivo per Dott. M. Palmucci S.p.A., gestibile solo dal Titolare Utenza e da Back Office Palmucci.",
+      "type": "object",
+      "properties": {
+        "models": {
+          "type": "array"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "models",
+        "updatedBy",
+        "updatedByName",
+        "updatedAt"
+      ]
+    },
     "TradeIn": {
       "title": "TradeIn",
       "description": "Pratica di valutazione e certificazione permuta veicolo per Gruppo Palmucci.",
@@ -1250,7 +1280,7 @@
         },
         "tipoVettura": {
           "type": "string",
-          "enum": ["NUOVA", "KMZERO"]
+          "enum": ["NUOVA", "KMZERO", "USATO"]
         },
         "tipoPagamento": {
           "type": "string",
@@ -1482,7 +1512,7 @@
     },
     "RiepilogoScontiWhatsAppConfig": {
       "title": "RiepilogoScontiWhatsAppConfig",
-      "description": "Numeri WhatsApp per invio e sollecito Riepilogo Sconti: Simone Petroni (Palmucci) e Massimiliano Parenti (Nuova 4M).",
+      "description": "Numeri WhatsApp per invio e sollecito Riepiloghi Sconti Nuovo/Km0 e Usato.",
       "type": "object",
       "properties": {
         "palmucciCertifierWhatsappNumber": {
@@ -1491,6 +1521,16 @@
           "pattern": "^$|^[0-9]{8,15}$"
         },
         "nuova4mCertifierWhatsappNumber": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^$|^[0-9]{8,15}$"
+        },
+        "palmucciUsatoCertifierWhatsappNumber": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^$|^[0-9]{8,15}$"
+        },
+        "nuova4mUsatoCertifierWhatsappNumber": {
           "type": "string",
           "maxLength": 20,
           "pattern": "^$|^[0-9]{8,15}$"
@@ -1550,7 +1590,7 @@
     },
     "/riepilogo_sconti_settings/{settingId}": {
       "schema": { "$ref": "#/entities/RiepilogoScontiCatalog" },
-      "description": "Catalogo finanziarie e servizi assicurativi (contanti e rateali) del Riepilogo Sconti gestito esclusivamente dal proprietario."
+      "description": "Impostazioni Riepilogo Sconti: 'default' (finanziarie e servizi, solo Titolare) e 'palmucci_spa_models' (modelli e codici sconto automatici Palmucci S.p.A., Titolare e Back Office Palmucci)."
     },
     "/discount_summaries/{summaryId}": {
       "schema": { "$ref": "#/entities/DiscountSummary" },

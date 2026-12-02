@@ -4,6 +4,7 @@ import {
   Bell,
   Calculator,
   CarFront,
+  CheckCheck,
   FileCheck2,
   FileSpreadsheet,
   Layers,
@@ -11,6 +12,10 @@ import {
   Users,
 } from 'lucide-react';
 import { SUITE_ROLE_META, isNuova4mCertifierEmail } from '../constants/packages';
+import type {
+  SuiteNotificationItem,
+  SuiteNotificationModuleCounts,
+} from '../hooks/useSuiteNotifications';
 import type { DiscountSummaryDoc, SuiteModuleView, UserProfileDoc } from '../types';
 import { PalmucciLogo } from './BrandLogos';
 
@@ -19,6 +24,12 @@ interface SuiteHubProps {
   onSelectModule: (module: SuiteModuleView) => void;
   pendingUsersCount?: number;
   reopenedSummaries?: DiscountSummaryDoc[];
+  notifications?: SuiteNotificationItem[];
+  actionCount?: number;
+  unreadNewsCount?: number;
+  moduleCounts?: SuiteNotificationModuleCounts;
+  onMarkNotificationRead?: (signature: string) => void;
+  onMarkAllNewsRead?: () => void;
 }
 
 export const SuiteHub: React.FC<SuiteHubProps> = ({
@@ -26,6 +37,12 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
   onSelectModule,
   pendingUsersCount = 0,
   reopenedSummaries = [],
+  notifications = [],
+  actionCount = 0,
+  unreadNewsCount = 0,
+  moduleCounts = { riepilogo_sconti: 0, vgf: 0, permuta: 0, users: 0 },
+  onMarkNotificationRead,
+  onMarkAllNewsRead,
 }) => {
   const isAdmin = userProfile.role === 'admin';
   const canUseNuovo = isAdmin || userProfile.allowedApps.includes('assistente_nuovo');
@@ -114,6 +131,92 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
         </section>
       )}
 
+      {/* Universal Suite-Wide Notifications & Pending Actions Feed (ALL Roles) */}
+      {(actionCount > 0 || unreadNewsCount > 0) && (
+        <section className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-[0_2px_8px_rgba(11,31,66,0.05)]">
+          <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div
+                className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                  actionCount > 0 ? 'bg-[#B00014] text-white' : 'bg-[#0B1F42] text-white'
+                }`}
+              >
+                <Bell className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="font-display text-sm font-extrabold text-[#0B1F42]">
+                  Notifiche &amp; Operazioni da Gestire
+                </h2>
+                <p className="text-[11px] text-slate-600 tabular-nums">
+                  {actionCount > 0
+                    ? `${actionCount} ${actionCount === 1 ? 'operazione richiesta' : 'operazioni richieste'}`
+                    : 'Nessuna operazione urgente'}
+                  {unreadNewsCount > 0
+                    ? ` · ${unreadNewsCount} ${unreadNewsCount === 1 ? 'novità non letta' : 'novità non lette'}`
+                    : ''}
+                </p>
+              </div>
+            </div>
+
+            {unreadNewsCount > 0 && onMarkAllNewsRead && (
+              <button
+                type="button"
+                onClick={onMarkAllNewsRead}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#0B1F42] text-xs font-bold text-slate-700 hover:text-[#0B1F42] transition-colors cursor-pointer"
+              >
+                <CheckCheck className="w-3.5 h-3.5" />
+                <span>Segna novità lette</span>
+              </button>
+            )}
+          </div>
+
+          <div className="divide-y divide-slate-100">
+            {notifications
+              .filter((n) => n.kind === 'action' || !n.read)
+              .slice(0, 5)
+              .map((item) => {
+                const isAction = item.kind === 'action';
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      if (!isAction && onMarkNotificationRead) {
+                        onMarkNotificationRead(item.signature);
+                      }
+                      onSelectModule(item.module);
+                    }}
+                    className="w-full text-left px-5 py-3 hover:bg-slate-50 transition-colors cursor-pointer flex items-center justify-between gap-4"
+                  >
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`text-[10px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded ${
+                            isAction
+                              ? 'bg-red-100 text-[#B00014]'
+                              : 'bg-sky-100 text-[#0B1F42]'
+                          }`}
+                        >
+                          {isAction ? 'Da Fare' : 'Novità'}
+                        </span>
+                        <span className="text-[11px] font-bold text-slate-500">
+                          {item.moduleLabel}
+                        </span>
+                      </div>
+                      <div className="text-xs font-bold text-[#0B1F42] truncate">{item.title}</div>
+                      <div className="text-[11px] text-slate-600 truncate">{item.subtitle}</div>
+                    </div>
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-[#B00014] shrink-0">
+                      <span>Apri</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </span>
+                  </button>
+                );
+              })}
+          </div>
+        </section>
+      )}
+
       {/* Authorized Software Modules Grid */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
@@ -180,9 +283,17 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
                   <div className="w-12 h-12 rounded-xl bg-[#B00014] text-white flex items-center justify-center shrink-0">
                     <FileCheck2 className="w-6 h-6" />
                   </div>
-                  <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Modulo 02 · Valore Futuro
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {moduleCounts.vgf > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#B00014] text-white text-[11px] font-bold tabular-nums">
+                        <Bell className="w-3 h-3" />
+                        <span>{moduleCounts.vgf}</span>
+                      </span>
+                    )}
+                    <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Modulo 02 · Valore Futuro
+                    </span>
+                  </div>
                 </div>
 
                 <h3 className="font-display text-xl sm:text-2xl font-extrabold text-[#0B1F42] tracking-tight mt-5">
@@ -220,9 +331,17 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
                   <div className="w-12 h-12 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0">
                     <CarFront className="w-6 h-6" />
                   </div>
-                  <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Modulo 03 · Permute
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {moduleCounts.permuta > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-700 text-white text-[11px] font-bold tabular-nums">
+                        <Bell className="w-3 h-3" />
+                        <span>{moduleCounts.permuta}</span>
+                      </span>
+                    )}
+                    <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Modulo 03 · Permute
+                    </span>
+                  </div>
                 </div>
 
                 <h3 className="font-display text-xl sm:text-2xl font-extrabold text-[#0B1F42] tracking-tight mt-5">
@@ -261,34 +380,39 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
                     <FileSpreadsheet className="w-6 h-6" />
                   </div>
                   <div className="flex items-center gap-2">
-                    {reopenedSummaries.length > 0 && (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-orange-600 text-white text-[11px] font-bold">
+                    {reopenedSummaries.length > 0 ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-orange-600 text-white text-[11px] font-bold tabular-nums">
                         <Bell className="w-3 h-3" />
                         <span>{reopenedSummaries.length} da correggere</span>
                       </span>
-                    )}
+                    ) : moduleCounts.riepilogo_sconti > 0 ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#B00014] text-white text-[11px] font-bold tabular-nums">
+                        <Bell className="w-3 h-3" />
+                        <span>{moduleCounts.riepilogo_sconti}</span>
+                      </span>
+                    ) : null}
                     <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                      Modulo 04 · Riepilogo Sconti
+                      Modulo 04 · Riepiloghi Sconti
                     </span>
                   </div>
                 </div>
 
                 <h3 className="font-display text-xl sm:text-2xl font-extrabold text-[#0B1F42] tracking-tight mt-5">
-                  Riepilogo Sconti Nuovo Km Zero
+                  Riepiloghi Sconti
                 </h3>
                 <p className="text-xs font-semibold text-amber-700 mt-1">
-                  Venditore → Back Office Palmucci / Nuova 4M → Certificazione (Nuovo + Ref. Usato)
+                  Nuovo / Km Zero &amp; Usato · Back Office Palmucci / Nuova 4M → Certificazione
                 </p>
                 <p className="text-sm text-slate-600 mt-2.5 leading-relaxed">
-                  Compilazione venditore, verifica/modifica o riapertura con nota dal Back Office,
-                  certificazione digitale Resp. Vendite Nuovo (e Referente Usato se usato di valore)
-                  e stampa PDF certificato.
+                  Due sezioni dedicate (Nuovo/Km Zero e Usato): compilazione venditore, verifica,
+                  modifica o riapertura con nota dal Back Office, certificazione digitale con
+                  responsabili dedicati e stampa PDF certificato.
                 </p>
               </div>
 
               <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between">
                 <span className="font-display font-bold text-sm text-[#0B1F42] group-hover:text-[#B00014] transition-colors">
-                  Apri Riepilogo Sconti
+                  Apri Riepiloghi Sconti
                 </span>
                 <span className="w-9 h-9 rounded-lg bg-slate-100 group-hover:bg-[#B00014] text-[#0B1F42] group-hover:text-white flex items-center justify-center transition-colors">
                   <ArrowRight className="w-4 h-4" />

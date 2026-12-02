@@ -14,26 +14,38 @@ import {
 import {
   RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL,
   RIEPILOGO_PALMUCCI_PRIMARY_CERTIFIER_EMAIL,
+  RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
+  RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL,
   canBackOfficeRoleHandleCompany,
   canEmailCertifyRiepilogoForCompany,
   isAnyBackOfficeRole,
   isRiepilogoNuova4mCertifierEmail,
   isRiepilogoPalmucciCertifierEmail,
   isRiepilogoPalmucciPrimaryCertifierEmail,
+  isRiepilogoUsatoNuova4mCertifierEmail,
+  isRiepilogoUsatoPalmucciCertifierEmail,
   isRiepilogoUsedCertifierEmail,
 } from '../constants/packages';
 import {
+  DEFAULT_PALMUCCI_SPA_MODELS_CATALOG,
   DEFAULT_RIEPILOGO_SCONTI_CATALOG,
+  sanitizePalmucciSpaModelsList,
   sanitizeRiepilogoScontiCatalog,
 } from '../constants/riepilogoScontiCatalog';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import { isBootstrappedAdminEmail } from './firestoreService';
 import type {
   DiscountSummaryDoc,
   DiscountSummaryStatus,
+  PalmucciSpaModelDiscountItem,
+  PalmucciSpaModelsCatalogDoc,
   RiepilogoScontiCatalogDoc,
   RiepilogoScontiCompany,
   RiepilogoScontiData,
+  RiepilogoScontiUsatoDetails,
   RiepilogoScontiWhatsAppConfigDoc,
+  RiepilogoUsatoServiceRow,
+  RiepilogoVetturaType,
   TradeInCompany,
   UserProfileDoc,
 } from '../types';
@@ -46,6 +58,7 @@ import {
 
 const CATALOG_COLLECTION = 'riepilogo_sconti_settings';
 const CATALOG_DOC_ID = 'default';
+const PALMUCCI_MODELS_DOC_ID = 'palmucci_spa_models';
 const SUMMARIES_COLLECTION = 'discount_summaries';
 const WHATSAPP_CONFIG_DOC_ID = 'riepilogo_sconti_whatsapp';
 
@@ -74,13 +87,142 @@ export function getBackOfficeTeamLabel(company: TradeInCompany): string {
   return company === 'NUOVA 4M SRL' ? 'Back Office Nuova 4M' : 'Back Office Palmucci';
 }
 
+export function createDefaultUsatoServiceRow(
+  defaultModalita: 'CONTANTI' | 'RATEALE' = 'RATEALE'
+): RiepilogoUsatoServiceRow {
+  return {
+    attivo: false,
+    tipo: '',
+    modalita: defaultModalita,
+    durataMesi: '',
+    costo: 0,
+    vendita: 0,
+  };
+}
+
+export function createDefaultUsatoDetails(): RiepilogoScontiUsatoDetails {
+  return {
+    targa: '',
+    dataImmatricolazione: '',
+    tipoUsato: 'STOCK LOCATOR',
+    kmAttuali: 0,
+    prezzoPattuito: 0,
+    prezzoPattuitoDesc: '',
+    usatoResoPermuta: 0,
+    usatoResoPermutaDesc: '',
+    volture: 0,
+    voltureDesc: '',
+    ripristinoCarrozzeria: 0,
+    ripristinoCarrozzeriaDesc: '',
+    ripristinoOfficina: 0,
+    ripristinoOfficinaDesc: '',
+    revisione: 0,
+    revisioneDesc: '',
+    kitPreconsegna: 0,
+    kitPreconsegnaDesc: '',
+    speseTrasporto: 0,
+    speseTrasportoDesc: '',
+    altreSpeseVarie: 0,
+    altreSpeseVarieDesc: '',
+    minivoltureRottamazione: 0,
+    minivoltureRottamazioneDesc: '',
+    costoAcquistoVettura: 0,
+    costoAcquistoVetturaDesc: '',
+    estensioneGaranzia: createDefaultUsatoServiceRow('RATEALE'),
+    pacchettiInsidea: createDefaultUsatoServiceRow('RATEALE'),
+    polizzaInsidea: createDefaultUsatoServiceRow('RATEALE'),
+    valoreVgfCheck: false,
+    certificazioneTiVale: false,
+    scontoPushFigurativo: 0,
+  };
+}
+
+export interface RiepilogoUsatoTotals {
+  totalePrezzoVendita: number;
+  totaleCostiVettura: number;
+  margineLordoVettura: number;
+  margineEstensione: number;
+  marginePacchetti: number;
+  marginePolizza: number;
+  margineServiziAggiuntivi: number;
+  margineServiziContantisti: number;
+  utileFinanziamento: number;
+  scontoPushFigurativo: number;
+  margineTotaleNetto: number;
+}
+
+export function computePacchettoInsideaMargin(row?: RiepilogoUsatoServiceRow): number {
+  if (!row || !row.attivo) return 0;
+  const vendita = Math.max(0, typeof row.vendita === 'number' && Number.isFinite(row.vendita) ? row.vendita : 0);
+  const costo = Math.max(0, typeof row.costo === 'number' && Number.isFinite(row.costo) ? row.costo : 0);
+  if (vendita === 0 && costo === 0) return 0;
+  return Math.round((vendita - costo + costo * 0.45) * 100) / 100;
+}
+
+export function computeRiepilogoUsatoTotals(data: RiepilogoScontiData): RiepilogoUsatoTotals {
+  const u = data.usatoDetails ?? createDefaultUsatoDetails();
+  const safe = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+  const totalePrezzoVendita = Math.max(0, safe(u.prezzoPattuito)) + Math.max(0, safe(u.usatoResoPermuta));
+  const totaleCostiVettura =
+    Math.max(0, safe(u.volture)) +
+    Math.max(0, safe(u.ripristinoCarrozzeria)) +
+    Math.max(0, safe(u.ripristinoOfficina)) +
+    Math.max(0, safe(u.revisione)) +
+    Math.max(0, safe(u.kitPreconsegna)) +
+    Math.max(0, safe(u.speseTrasporto)) +
+    Math.max(0, safe(u.altreSpeseVarie)) +
+    Math.max(0, safe(u.minivoltureRottamazione)) +
+    Math.max(0, safe(u.costoAcquistoVettura));
+
+  const margineLordoVettura = totalePrezzoVendita - totaleCostiVettura;
+
+  const calcStandardMargin = (row?: RiepilogoUsatoServiceRow) =>
+    row && row.attivo ? Math.max(0, safe(row.vendita)) - Math.max(0, safe(row.costo)) : 0;
+
+  const margineEstensione = calcStandardMargin(u.estensioneGaranzia);
+  const marginePacchetti = computePacchettoInsideaMargin(u.pacchettiInsidea);
+  const marginePolizza = 0;
+  const margineServiziAggiuntivi = margineEstensione + marginePacchetti;
+
+  const margineServiziContantisti =
+    u.estensioneGaranzia?.attivo && u.estensioneGaranzia.modalita === 'CONTANTI'
+      ? margineEstensione
+      : 0;
+
+  const utileFinanziamento =
+    data.tipoPagamento === 'FINANZIATO' ? Math.max(0, safe(data.finUtile)) : 0;
+  const scontoPushFigurativo = Math.max(0, safe(u.scontoPushFigurativo));
+  const margineTotaleNetto =
+    margineLordoVettura + margineServiziAggiuntivi + utileFinanziamento;
+
+  return {
+    totalePrezzoVendita,
+    totaleCostiVettura,
+    margineLordoVettura,
+    margineEstensione,
+    marginePacchetti,
+    marginePolizza,
+    margineServiziAggiuntivi,
+    margineServiziContantisti,
+    utileFinanziamento,
+    scontoPushFigurativo,
+    margineTotaleNetto,
+  };
+}
+
 // ============================================================================
 // Role & Permission Helpers (1-to-1 mirror of Firestore Security Rules)
 // ============================================================================
 
 export function doesSummaryRequireUsedCert(
-  summary: Pick<DiscountSummaryDoc, 'requiresUsedCertification' | 'payload'>
+  summary: Pick<DiscountSummaryDoc, 'requiresUsedCertification' | 'payload'> & {
+    tipoVettura?: RiepilogoVetturaType;
+  }
 ): boolean {
+  if (summary.tipoVettura === 'USATO' || summary.payload?.tipoVettura === 'USATO') {
+    return false;
+  }
   if (typeof summary.requiresUsedCertification === 'boolean') {
     return summary.requiresUsedCertification;
   }
@@ -103,14 +245,17 @@ export function hasUsedSignature(
 
 export function canUserCertifyDiscountSummary(
   userProfile: Pick<UserProfileDoc, 'email'>,
-  company: TradeInCompany
+  company: TradeInCompany,
+  tipoVettura?: RiepilogoVetturaType
 ): boolean {
-  return canEmailCertifyRiepilogoForCompany(userProfile.email, company);
+  return canEmailCertifyRiepilogoForCompany(userProfile.email, company, tipoVettura);
 }
 
 export function canUserCertifyUsedDiscountSummary(
   userProfile: Pick<UserProfileDoc, 'email'>,
-  summary: Pick<DiscountSummaryDoc, 'requiresUsedCertification' | 'payload'>
+  summary: Pick<DiscountSummaryDoc, 'requiresUsedCertification' | 'payload'> & {
+    tipoVettura?: RiepilogoVetturaType;
+  }
 ): boolean {
   return (
     isRiepilogoUsedCertifierEmail(userProfile.email) && doesSummaryRequireUsedCert(summary)
@@ -176,7 +321,25 @@ export function canUserManageRiepilogoWhatsApp(
   return (
     userProfile.role === 'admin' ||
     isRiepilogoPalmucciPrimaryCertifierEmail(userProfile.email) ||
-    isRiepilogoNuova4mCertifierEmail(userProfile.email)
+    isRiepilogoNuova4mCertifierEmail(userProfile.email) ||
+    isRiepilogoUsatoPalmucciCertifierEmail(userProfile.email) ||
+    isRiepilogoUsatoNuova4mCertifierEmail(userProfile.email)
+  );
+}
+
+/**
+ * STRICT PERMISSION (mirrors Firestore rules):
+ * ONLY Owner (massi.canaccini@gmail.com) and Back Office Palmucci operators
+ * (back_office_palmucci or general back_office) can upload/edit the Palmucci S.p.A.
+ * model & automatic dealer discount catalog.
+ */
+export function canUserManagePalmucciSpaModels(
+  userProfile: Pick<UserProfileDoc, 'role' | 'email'>
+): boolean {
+  return (
+    isBootstrappedAdminEmail(userProfile.email) ||
+    userProfile.role === 'back_office_palmucci' ||
+    userProfile.role === 'back_office'
   );
 }
 
@@ -186,12 +349,15 @@ export function canUserManageRiepilogoWhatsApp(
  * explicitly reopens it for correction (status === 'RIAPERTO_VENDITORE'), in which case the
  * seller opens the correction form directly.
  * Detail view is accessible to Back Office (scoped to Palmucci or Nuova 4M), Titolari, Admin,
- * the designated Company Certifier (Simone Petroni / Maurizio Meoni / Massimiliano Parenti),
- * and the Referente Usato (christian.mendola@palmucci.it) when valued trade-in is present.
+ * the designated Company Certifier (Nuovo/Km0: Petroni / Meoni / Parenti; Usato: Stefano Palmucci /
+ * Maurizio Muffi / Massimiliano Parenti), and the Referente Usato (christian.mendola@palmucci.it)
+ * when valued trade-in is present on Nuovo/Km0.
  */
 export function canUserViewDiscountSummaryDetail(
   userProfile: Pick<UserProfileDoc, 'role' | 'email'>,
-  summary: Pick<DiscountSummaryDoc, 'company' | 'requiresUsedCertification' | 'payload'>
+  summary: Pick<DiscountSummaryDoc, 'company' | 'requiresUsedCertification' | 'payload'> & {
+    tipoVettura?: RiepilogoVetturaType;
+  }
 ): boolean {
   if (
     userProfile.role === 'admin' ||
@@ -200,8 +366,9 @@ export function canUserViewDiscountSummaryDetail(
   ) {
     return true;
   }
+  const effectiveTipo = summary.tipoVettura ?? summary.payload?.tipoVettura;
   return (
-    canUserCertifyDiscountSummary(userProfile, summary.company) ||
+    canUserCertifyDiscountSummary(userProfile, summary.company, effectiveTipo) ||
     canUserCertifyUsedDiscountSummary(userProfile, summary)
   );
 }
@@ -312,17 +479,86 @@ export function formatRiepilogoTimestamp(value: unknown): string {
   });
 }
 
+function sanitizeUsatoServiceRow(
+  raw?: Partial<RiepilogoUsatoServiceRow>,
+  fallbackModalita: 'CONTANTI' | 'RATEALE' = 'RATEALE'
+): RiepilogoUsatoServiceRow {
+  const attivo = Boolean(raw?.attivo);
+  const modalita: 'CONTANTI' | 'RATEALE' =
+    raw?.modalita === 'CONTANTI' || raw?.modalita === 'RATEALE'
+      ? raw.modalita
+      : fallbackModalita;
+  return {
+    attivo,
+    tipo: attivo ? String(raw?.tipo || '').trim().slice(0, 120) : '',
+    modalita,
+    durataMesi: attivo ? String(raw?.durataMesi || '').trim().slice(0, 20) : '',
+    costo: attivo && Number.isFinite(raw?.costo) ? Math.max(0, Math.min(1000000, Number(raw?.costo))) : 0,
+    vendita:
+      attivo && Number.isFinite(raw?.vendita)
+        ? Math.max(0, Math.min(1000000, Number(raw?.vendita)))
+        : 0,
+  };
+}
+
+function sanitizeUsatoDetails(raw?: Partial<RiepilogoScontiUsatoDetails>): RiepilogoScontiUsatoDetails {
+  const d = raw ?? {};
+  const cleanNum = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(10000000, v)) : 0;
+  const cleanStr = (v: unknown, max = 140) => String(v || '').trim().slice(0, max);
+
+  return {
+    targa: cleanStr(d.targa, 20).toUpperCase(),
+    dataImmatricolazione: cleanStr(d.dataImmatricolazione, 20),
+    tipoUsato: cleanStr(d.tipoUsato || 'STOCK LOCATOR', 60),
+    kmAttuali:
+      typeof d.kmAttuali === 'number' && Number.isFinite(d.kmAttuali)
+        ? Math.max(0, Math.min(2000000, Math.round(d.kmAttuali)))
+        : 0,
+    prezzoPattuito: cleanNum(d.prezzoPattuito),
+    prezzoPattuitoDesc: cleanStr(d.prezzoPattuitoDesc),
+    usatoResoPermuta: cleanNum(d.usatoResoPermuta),
+    usatoResoPermutaDesc: cleanStr(d.usatoResoPermutaDesc),
+    volture: cleanNum(d.volture),
+    voltureDesc: cleanStr(d.voltureDesc),
+    ripristinoCarrozzeria: cleanNum(d.ripristinoCarrozzeria),
+    ripristinoCarrozzeriaDesc: cleanStr(d.ripristinoCarrozzeriaDesc),
+    ripristinoOfficina: cleanNum(d.ripristinoOfficina),
+    ripristinoOfficinaDesc: cleanStr(d.ripristinoOfficinaDesc),
+    revisione: cleanNum(d.revisione),
+    revisioneDesc: cleanStr(d.revisioneDesc),
+    kitPreconsegna: cleanNum(d.kitPreconsegna),
+    kitPreconsegnaDesc: cleanStr(d.kitPreconsegnaDesc),
+    speseTrasporto: cleanNum(d.speseTrasporto),
+    speseTrasportoDesc: cleanStr(d.speseTrasportoDesc),
+    altreSpeseVarie: cleanNum(d.altreSpeseVarie),
+    altreSpeseVarieDesc: cleanStr(d.altreSpeseVarieDesc),
+    minivoltureRottamazione: cleanNum(d.minivoltureRottamazione),
+    minivoltureRottamazioneDesc: cleanStr(d.minivoltureRottamazioneDesc),
+    costoAcquistoVettura: cleanNum(d.costoAcquistoVettura),
+    costoAcquistoVetturaDesc: cleanStr(d.costoAcquistoVetturaDesc),
+    estensioneGaranzia: sanitizeUsatoServiceRow(d.estensioneGaranzia, 'RATEALE'),
+    pacchettiInsidea: sanitizeUsatoServiceRow(d.pacchettiInsidea, 'CONTANTI'),
+    polizzaInsidea: createDefaultUsatoServiceRow('RATEALE'),
+    valoreVgfCheck: false,
+    certificazioneTiVale: false,
+    scontoPushFigurativo: cleanNum(d.scontoPushFigurativo),
+  };
+}
+
 function sanitizePayloadForStorage(
   raw: RiepilogoScontiData,
   preservedSellerName: string
 ): RiepilogoScontiData {
+  const isUsato = raw.tipoVettura === 'USATO';
   const isNuova = raw.tipoVettura === 'NUOVA';
+  const isKmZero = raw.tipoVettura === 'KMZERO';
   const isContanti = raw.tipoPagamento === 'CONTANTI';
+  const cleanUsatoDetails = isUsato ? sanitizeUsatoDetails(raw.usatoDetails) : undefined;
 
-  return {
-    ...raw,
+  const base: RiepilogoScontiData = {
     societa: raw.societa,
-    tipoVettura: isNuova ? 'NUOVA' : 'KMZERO',
+    tipoVettura: isUsato ? 'USATO' : isNuova ? 'NUOVA' : 'KMZERO',
     tipoPagamento: isContanti ? 'CONTANTI' : 'FINANZIATO',
     clienteCognome: (raw.clienteCognome || '').trim().slice(0, 80),
     clienteNome: (raw.clienteNome || '').trim().slice(0, 80),
@@ -335,49 +571,72 @@ function sanitizePayloadForStorage(
     telaio: (raw.telaio || '').trim().slice(0, 60),
     venditore: preservedSellerName.trim().slice(0, 120),
     prezzoLinkFiat: isNuova && Number.isFinite(raw.prezzoLinkFiat) ? Math.max(0, raw.prezzoLinkFiat) : 0,
-    listinoKmZero: !isNuova && Number.isFinite(raw.listinoKmZero) ? Math.max(0, raw.listinoKmZero) : 0,
-    scontoKmZero: !isNuova && Number.isFinite(raw.scontoKmZero) ? Math.max(0, raw.scontoKmZero) : 0,
-    rottamazione: Boolean(raw.rottamazione),
-    fonteQuotazione: raw.rottamazione ? '' : raw.fonteQuotazione,
-    usatoVgf: raw.rottamazione ? false : Boolean(raw.usatoVgf),
-    permutaLordo: raw.rottamazione ? 0 : Number.isFinite(raw.permutaLordo) ? Math.max(0, raw.permutaLordo) : 0,
-    detrIva40: raw.rottamazione ? false : Boolean(raw.detrIva40),
+    listinoKmZero: isKmZero && Number.isFinite(raw.listinoKmZero) ? Math.max(0, raw.listinoKmZero) : 0,
+    scontoKmZero: isKmZero && Number.isFinite(raw.scontoKmZero) ? Math.max(0, raw.scontoKmZero) : 0,
+    rottamazione: isUsato ? false : Boolean(raw.rottamazione),
+    fonteQuotazione: isUsato || raw.rottamazione ? '' : raw.fonteQuotazione,
+    usatoVgf: isUsato || raw.rottamazione ? false : Boolean(raw.usatoVgf),
+    permutaLordo:
+      isUsato || raw.rottamazione
+        ? 0
+        : Number.isFinite(raw.permutaLordo)
+          ? Math.max(0, raw.permutaLordo)
+          : 0,
+    detrIva40: isUsato || raw.rottamazione ? false : Boolean(raw.detrIva40),
     permutaNetto:
-      raw.rottamazione || !raw.detrIva40
+      isUsato || raw.rottamazione || !raw.detrIva40
         ? 0
         : Number.isFinite(raw.permutaNetto)
           ? Math.max(0, raw.permutaNetto)
           : 0,
-    percScontoStandard: Number.isFinite(raw.percScontoStandard)
-      ? Math.max(0, Math.min(100, raw.percScontoStandard))
-      : 0,
-    scontiExtra: (raw.scontiExtra || []).slice(0, 20).map((item, idx) => ({
-      id: String(item.id || `ex_${idx + 1}`).slice(0, 48),
-      descrizione: String(item.descrizione || '').trim().slice(0, 120),
-      importo: Number.isFinite(item.importo) ? Math.max(0, item.importo) : 0,
-    })),
-    incentivi: (raw.incentivi || []).slice(0, 20).map((item, idx) => ({
-      id: String(item.id || `inc_${idx + 1}`).slice(0, 48),
-      descrizione: String(item.descrizione || '').trim().slice(0, 120),
-      codice: String(item.codice || '').trim().slice(0, 40),
-      importo: Number.isFinite(item.importo) ? Math.max(0, item.importo) : 0,
-    })),
-    moparDescrizione: isContanti ? (raw.moparDescrizione || '').trim().slice(0, 140) : '',
-    moparDurataMesi: isContanti ? (raw.moparDurataMesi || '').trim().slice(0, 20) : '',
-    moparImporto: isContanti && Number.isFinite(raw.moparImporto) ? Math.max(0, raw.moparImporto) : 0,
-    officinaDescrizione: isContanti ? (raw.officinaDescrizione || '').trim().slice(0, 140) : '',
-    officinaDurataMesi: isContanti ? (raw.officinaDurataMesi || '').trim().slice(0, 20) : '',
+    percScontoStandard:
+      !isUsato && Number.isFinite(raw.percScontoStandard)
+        ? Math.max(0, Math.min(100, raw.percScontoStandard))
+        : 0,
+    codiceScontoConcessionaria:
+      !isUsato && raw.societa === 'Dott. M. Palmucci S.p.A.'
+        ? String(raw.codiceScontoConcessionaria || '')
+            .trim()
+            .toUpperCase()
+            .slice(0, 60)
+        : '',
+    scontiExtra: isUsato
+      ? []
+      : (raw.scontiExtra || []).slice(0, 20).map((item, idx) => ({
+          id: String(item.id || `ex_${idx + 1}`).slice(0, 48),
+          descrizione: String(item.descrizione || '').trim().slice(0, 120),
+          importo: Number.isFinite(item.importo) ? Math.max(0, item.importo) : 0,
+        })),
+    incentivi: isUsato
+      ? []
+      : (raw.incentivi || []).slice(0, 20).map((item, idx) => ({
+          id: String(item.id || `inc_${idx + 1}`).slice(0, 48),
+          descrizione: String(item.descrizione || '').trim().slice(0, 120),
+          codice: String(item.codice || '').trim().slice(0, 40),
+          importo: Number.isFinite(item.importo) ? Math.max(0, item.importo) : 0,
+        })),
+    moparDescrizione: !isUsato && isContanti ? (raw.moparDescrizione || '').trim().slice(0, 140) : '',
+    moparDurataMesi: !isUsato && isContanti ? (raw.moparDurataMesi || '').trim().slice(0, 20) : '',
+    moparImporto:
+      !isUsato && isContanti && Number.isFinite(raw.moparImporto) ? Math.max(0, raw.moparImporto) : 0,
+    officinaDescrizione:
+      !isUsato && isContanti ? (raw.officinaDescrizione || '').trim().slice(0, 140) : '',
+    officinaDurataMesi:
+      !isUsato && isContanti ? (raw.officinaDurataMesi || '').trim().slice(0, 20) : '',
     officinaImporto:
-      isContanti && Number.isFinite(raw.officinaImporto) ? Math.max(0, raw.officinaImporto) : 0,
-    polizzeInsidea: isContanti
-      ? (raw.polizzeInsidea || []).slice(0, 10).map((p, idx) => ({
-          id: String(p.id || `pol_${idx + 1}`).slice(0, 48),
-          pacchetto: String(p.pacchetto || '').trim().slice(0, 100),
-          durataMesi: String(p.durataMesi || '').trim().slice(0, 20),
-          importo: Number.isFinite(p.importo) ? Math.max(0, p.importo) : 0,
-        }))
-      : [],
-    flexyPrimoCanoneOmaggio: isContanti ? Boolean(raw.flexyPrimoCanoneOmaggio) : false,
+      !isUsato && isContanti && Number.isFinite(raw.officinaImporto)
+        ? Math.max(0, raw.officinaImporto)
+        : 0,
+    polizzeInsidea:
+      !isUsato && isContanti
+        ? (raw.polizzeInsidea || []).slice(0, 10).map((p, idx) => ({
+            id: String(p.id || `pol_${idx + 1}`).slice(0, 48),
+            pacchetto: String(p.pacchetto || '').trim().slice(0, 100),
+            durataMesi: String(p.durataMesi || '').trim().slice(0, 20),
+            importo: Number.isFinite(p.importo) ? Math.max(0, p.importo) : 0,
+          }))
+        : [],
+    flexyPrimoCanoneOmaggio: !isUsato && isContanti ? Boolean(raw.flexyPrimoCanoneOmaggio) : false,
     tipoFinanziamento: isContanti ? '' : raw.tipoFinanziamento,
     fidMarca: !isContanti && raw.tipoFinanziamento === 'FIDELIZZANTE' ? (raw.fidMarca || '').trim().slice(0, 80) : '',
     fidModello: !isContanti && raw.tipoFinanziamento === 'FIDELIZZANTE' ? (raw.fidModello || '').trim().slice(0, 100) : '',
@@ -385,7 +644,9 @@ function sanitizePayloadForStorage(
     fidDurata: !isContanti && raw.tipoFinanziamento === 'FIDELIZZANTE' ? (raw.fidDurata || '').trim().slice(0, 30) : '',
     fidKm: !isContanti && raw.tipoFinanziamento === 'FIDELIZZANTE' ? (raw.fidKm || '').trim().slice(0, 30) : '',
     fidVgf:
-      !isContanti && raw.tipoFinanziamento === 'FIDELIZZANTE' && Number.isFinite(raw.fidVgf)
+      !isContanti &&
+      (raw.tipoFinanziamento === 'FIDELIZZANTE' || isUsato) &&
+      Number.isFinite(raw.fidVgf)
         ? Math.max(0, raw.fidVgf)
         : 0,
     societaFinanziaria: isContanti ? '' : (raw.societaFinanziaria || '').trim().slice(0, 100),
@@ -406,10 +667,18 @@ function sanitizePayloadForStorage(
         ? Math.max(0, raw.finMonteInteressi)
         : 0,
     finUtile: !isContanti && Number.isFinite(raw.finUtile) ? Math.max(0, raw.finUtile) : 0,
-    totaleEffettivo: Number.isFinite(raw.totaleEffettivo)
-      ? Math.max(0, Math.min(10000000, raw.totaleEffettivo))
-      : 0,
+    totaleEffettivo: isUsato && cleanUsatoDetails
+      ? clampMoney(cleanUsatoDetails.prezzoPattuito + cleanUsatoDetails.usatoResoPermuta, 0, 10000000)
+      : Number.isFinite(raw.totaleEffettivo)
+        ? Math.max(0, Math.min(10000000, raw.totaleEffettivo))
+        : 0,
   };
+
+  if (isUsato && cleanUsatoDetails) {
+    base.usatoDetails = cleanUsatoDetails;
+  }
+
+  return base;
 }
 
 function clampMoney(value: number, min: number, max: number): number {
@@ -469,6 +738,67 @@ export async function saveRiepilogoScontiCatalog(
 }
 
 // ============================================================================
+// Palmucci S.p.A. Models & Automatic Dealer Discount Catalog
+// (Editable ONLY by Owner & Back Office Palmucci; readable by all active users)
+// ============================================================================
+
+export function subscribePalmucciSpaModelsCatalog(
+  onUpdate: (catalog: PalmucciSpaModelsCatalogDoc) => void
+): Unsubscribe {
+  const ref = doc(db, CATALOG_COLLECTION, PALMUCCI_MODELS_DOC_ID);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate(DEFAULT_PALMUCCI_SPA_MODELS_CATALOG);
+        return;
+      }
+      const raw = snap.data() as Partial<PalmucciSpaModelsCatalogDoc>;
+      onUpdate({
+        models: sanitizePalmucciSpaModelsList(raw.models),
+        updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : undefined,
+        updatedByName: typeof raw.updatedByName === 'string' ? raw.updatedByName : undefined,
+        updatedAt: raw.updatedAt,
+      });
+    },
+    () => {
+      onUpdate(DEFAULT_PALMUCCI_SPA_MODELS_CATALOG);
+    }
+  );
+}
+
+export async function savePalmucciSpaModelsCatalog(
+  models: PalmucciSpaModelDiscountItem[],
+  userProfile: UserProfileDoc
+): Promise<PalmucciSpaModelDiscountItem[]> {
+  if (!canUserManagePalmucciSpaModels(userProfile)) {
+    throw new Error(
+      'Solo il Titolare Utenza e gli operatori Back Office Palmucci possono modificare il listino modelli Palmucci S.p.A.'
+    );
+  }
+  const actorUid = auth.currentUser?.uid || userProfile.uid;
+  const actorName = (
+    userProfile.displayName?.trim() ||
+    userProfile.email?.trim() ||
+    'Back Office Palmucci'
+  ).slice(0, 120);
+  const sanitized = sanitizePalmucciSpaModelsList(models);
+  const path = `${CATALOG_COLLECTION}/${PALMUCCI_MODELS_DOC_ID}`;
+
+  try {
+    await setDoc(doc(db, CATALOG_COLLECTION, PALMUCCI_MODELS_DOC_ID), {
+      models: sanitized,
+      updatedBy: actorUid,
+      updatedByName: actorName,
+      updatedAt: serverTimestamp(),
+    });
+    return sanitized;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+// ============================================================================
 // Discount Summaries CRUD & Workflow Operations
 // ============================================================================
 
@@ -493,9 +823,11 @@ export async function createDiscountSummary(
     'Venditore'
   ).slice(0, 120);
   const payload = sanitizePayloadForStorage(formData, sellerName);
-  const totals = computeRiepilogoScontiTotals(payload);
+  const isUsato = payload.tipoVettura === 'USATO';
   const company = societaToCompany(payload.societa);
-  const requiresUsedCertification = hasRiepilogoValuedTradeIn(payload);
+  const usatoTotals = isUsato ? computeRiepilogoUsatoTotals(payload) : null;
+  const nuovoTotals = isUsato ? null : computeRiepilogoScontiTotals(payload);
+  const requiresUsedCertification = isUsato ? false : hasRiepilogoValuedTradeIn(payload);
 
   const record: Omit<DiscountSummaryDoc, 'createdAt' | 'updatedAt'> = {
     id,
@@ -509,12 +841,24 @@ export async function createDiscountSummary(
     clienteNome: payload.clienteNome,
     marca: payload.marca,
     modello: payload.modello,
-    tipoVettura: payload.tipoVettura as 'NUOVA' | 'KMZERO',
+    tipoVettura: payload.tipoVettura as 'NUOVA' | 'KMZERO' | 'USATO',
     tipoPagamento: payload.tipoPagamento as 'CONTANTI' | 'FINANZIATO',
     dataContratto: payload.dataContratto,
-    totaleTeorico: clampMoney(totals.totaleTeorico, -5000000, 10000000),
-    totaleEffettivo: clampMoney(payload.totaleEffettivo, 0, 10000000),
-    delta: clampMoney(totals.delta, -10000000, 10000000),
+    totaleTeorico: clampMoney(
+      isUsato ? usatoTotals!.margineLordoVettura : nuovoTotals!.totaleTeorico,
+      -5000000,
+      10000000
+    ),
+    totaleEffettivo: clampMoney(
+      isUsato ? usatoTotals!.totalePrezzoVendita : payload.totaleEffettivo,
+      0,
+      10000000
+    ),
+    delta: clampMoney(
+      isUsato ? usatoTotals!.margineTotaleNetto : nuovoTotals!.delta,
+      -10000000,
+      10000000
+    ),
     payload,
     requiresUsedCertification,
     usedCertification: null,
@@ -576,8 +920,12 @@ export function subscribeDiscountSummaries(
 
   const isBoPalmucci = userProfile.role === 'back_office_palmucci';
   const isBoNuova4m = userProfile.role === 'back_office_nuova4m';
-  const isPalmucciCert = isRiepilogoPalmucciCertifierEmail(userProfile.email);
-  const isNuova4mCert = isRiepilogoNuova4mCertifierEmail(userProfile.email);
+  const isPalmucciCert =
+    isRiepilogoPalmucciCertifierEmail(userProfile.email) ||
+    isRiepilogoUsatoPalmucciCertifierEmail(userProfile.email);
+  const isNuova4mCert =
+    isRiepilogoNuova4mCertifierEmail(userProfile.email) ||
+    isRiepilogoUsatoNuova4mCertifierEmail(userProfile.email);
   const isUsedCert = isRiepilogoUsedCertifierEmail(userProfile.email);
 
   const watchPalmucci = isBoPalmucci || isPalmucciCert;
@@ -680,7 +1028,7 @@ export async function certifyDiscountSummary(
   digitalSignatureCode: string;
   completed: boolean;
 }> {
-  if (!canUserCertifyDiscountSummary(userProfile, summary.company)) {
+  if (!canUserCertifyDiscountSummary(userProfile, summary.company, summary.tipoVettura)) {
     throw new Error('Non sei autorizzato a certificare questo Riepilogo Sconti.');
   }
   if (summary.isFrozen) {
@@ -690,7 +1038,11 @@ export async function certifyDiscountSummary(
     throw new Error('La pratica non è in stato IN ATTESA di certificazione.');
   }
   if (hasNuovoSignature(summary)) {
-    throw new Error('La certificazione lato Resp. Vendite Nuovo risulta già apposta.');
+    throw new Error(
+      summary.tipoVettura === 'USATO'
+        ? 'La certificazione Usato risulta già apposta.'
+        : 'La certificazione lato Resp. Vendite Nuovo risulta già apposta.'
+    );
   }
 
   const needsUsed = doesSummaryRequireUsedCert(summary);
@@ -801,7 +1153,7 @@ export async function rejectDiscountSummary(
   rejectionReason: string
 ): Promise<void> {
   const allowed =
-    canUserCertifyDiscountSummary(userProfile, summary.company) ||
+    canUserCertifyDiscountSummary(userProfile, summary.company, summary.tipoVettura) ||
     canUserCertifyUsedDiscountSummary(userProfile, summary);
   if (!allowed) {
     throw new Error('Non sei autorizzato a rifiutare questo Riepilogo Sconti.');
@@ -858,9 +1210,11 @@ export async function modifyDiscountSummaryAsBackOffice(
   }
 
   const payload = sanitizePayloadForStorage(updatedFormData, summary.sellerName);
-  const totals = computeRiepilogoScontiTotals(payload);
+  const isUsato = payload.tipoVettura === 'USATO';
+  const usatoTotals = isUsato ? computeRiepilogoUsatoTotals(payload) : null;
+  const nuovoTotals = isUsato ? null : computeRiepilogoScontiTotals(payload);
   const company = societaToCompany(payload.societa);
-  const requiresUsedCertification = hasRiepilogoValuedTradeIn(payload);
+  const requiresUsedCertification = isUsato ? false : hasRiepilogoValuedTradeIn(payload);
   if (!canBackOfficeRoleHandleCompany(userProfile.role, company)) {
     throw new Error(
       'Non puoi spostare il documento su una società fuori dal tuo perimetro Back Office.'
@@ -884,12 +1238,24 @@ export async function modifyDiscountSummaryAsBackOffice(
     clienteNome: payload.clienteNome,
     marca: payload.marca,
     modello: payload.modello,
-    tipoVettura: payload.tipoVettura as 'NUOVA' | 'KMZERO',
+    tipoVettura: payload.tipoVettura as 'NUOVA' | 'KMZERO' | 'USATO',
     tipoPagamento: payload.tipoPagamento as 'CONTANTI' | 'FINANZIATO',
     dataContratto: payload.dataContratto,
-    totaleTeorico: clampMoney(totals.totaleTeorico, -5000000, 10000000),
-    totaleEffettivo: clampMoney(payload.totaleEffettivo, 0, 10000000),
-    delta: clampMoney(totals.delta, -10000000, 10000000),
+    totaleTeorico: clampMoney(
+      isUsato ? usatoTotals!.margineLordoVettura : nuovoTotals!.totaleTeorico,
+      -5000000,
+      10000000
+    ),
+    totaleEffettivo: clampMoney(
+      isUsato ? usatoTotals!.totalePrezzoVendita : payload.totaleEffettivo,
+      0,
+      10000000
+    ),
+    delta: clampMoney(
+      isUsato ? usatoTotals!.margineTotaleNetto : nuovoTotals!.delta,
+      -10000000,
+      10000000
+    ),
     payload,
     requiresUsedCertification,
     usedCertification: null,
@@ -1045,9 +1411,11 @@ export async function saveSellerCorrectedDiscountSummary(
   }
 
   const payload = sanitizePayloadForStorage(updatedFormData, summary.sellerName);
-  const totals = computeRiepilogoScontiTotals(payload);
+  const isUsato = payload.tipoVettura === 'USATO';
+  const usatoTotals = isUsato ? computeRiepilogoUsatoTotals(payload) : null;
+  const nuovoTotals = isUsato ? null : computeRiepilogoScontiTotals(payload);
   const company = societaToCompany(payload.societa);
-  const requiresUsedCertification = hasRiepilogoValuedTradeIn(payload);
+  const requiresUsedCertification = isUsato ? false : hasRiepilogoValuedTradeIn(payload);
   const path = `${SUMMARIES_COLLECTION}/${summary.id}`;
 
   try {
@@ -1059,12 +1427,24 @@ export async function saveSellerCorrectedDiscountSummary(
       clienteNome: payload.clienteNome,
       marca: payload.marca,
       modello: payload.modello,
-      tipoVettura: payload.tipoVettura as 'NUOVA' | 'KMZERO',
+      tipoVettura: payload.tipoVettura as 'NUOVA' | 'KMZERO' | 'USATO',
       tipoPagamento: payload.tipoPagamento as 'CONTANTI' | 'FINANZIATO',
       dataContratto: payload.dataContratto,
-      totaleTeorico: clampMoney(totals.totaleTeorico, -5000000, 10000000),
-      totaleEffettivo: clampMoney(payload.totaleEffettivo, 0, 10000000),
-      delta: clampMoney(totals.delta, -10000000, 10000000),
+      totaleTeorico: clampMoney(
+        isUsato ? usatoTotals!.margineLordoVettura : nuovoTotals!.totaleTeorico,
+        -5000000,
+        10000000
+      ),
+      totaleEffettivo: clampMoney(
+        isUsato ? usatoTotals!.totalePrezzoVendita : payload.totaleEffettivo,
+        0,
+        10000000
+      ),
+      delta: clampMoney(
+        isUsato ? usatoTotals!.margineTotaleNetto : nuovoTotals!.delta,
+        -10000000,
+        10000000
+      ),
       payload,
       requiresUsedCertification,
       revisionCount: (summary.revisionCount || 0) + 1,
@@ -1140,6 +1520,8 @@ export function subscribeRiepilogoWhatsAppConfig(
         onUpdate({
           palmucciCertifierWhatsappNumber: '',
           nuova4mCertifierWhatsappNumber: '',
+          palmucciUsatoCertifierWhatsappNumber: '',
+          nuova4mUsatoCertifierWhatsappNumber: '',
         });
         return;
       }
@@ -1153,6 +1535,14 @@ export function subscribeRiepilogoWhatsAppConfig(
           typeof raw.nuova4mCertifierWhatsappNumber === 'string'
             ? raw.nuova4mCertifierWhatsappNumber
             : '',
+        palmucciUsatoCertifierWhatsappNumber:
+          typeof raw.palmucciUsatoCertifierWhatsappNumber === 'string'
+            ? raw.palmucciUsatoCertifierWhatsappNumber
+            : '',
+        nuova4mUsatoCertifierWhatsappNumber:
+          typeof raw.nuova4mUsatoCertifierWhatsappNumber === 'string'
+            ? raw.nuova4mUsatoCertifierWhatsappNumber
+            : '',
         updatedAt: raw.updatedAt,
       });
     },
@@ -1160,6 +1550,8 @@ export function subscribeRiepilogoWhatsAppConfig(
       onUpdate({
         palmucciCertifierWhatsappNumber: '',
         nuova4mCertifierWhatsappNumber: '',
+        palmucciUsatoCertifierWhatsappNumber: '',
+        nuova4mUsatoCertifierWhatsappNumber: '',
       });
     }
   );
@@ -1168,9 +1560,17 @@ export function subscribeRiepilogoWhatsAppConfig(
 export async function saveRiepilogoWhatsAppConfig(input: {
   palmucciCertifierWhatsappNumber: string;
   nuova4mCertifierWhatsappNumber: string;
+  palmucciUsatoCertifierWhatsappNumber?: string;
+  nuova4mUsatoCertifierWhatsappNumber?: string;
 }): Promise<RiepilogoScontiWhatsAppConfigDoc> {
   const palmucciNum = normalizeWhatsAppDigits(input.palmucciCertifierWhatsappNumber || '');
   const nuova4mNum = normalizeWhatsAppDigits(input.nuova4mCertifierWhatsappNumber || '');
+  const palmucciUsatoNum = normalizeWhatsAppDigits(
+    input.palmucciUsatoCertifierWhatsappNumber || ''
+  );
+  const nuova4mUsatoNum = normalizeWhatsAppDigits(
+    input.nuova4mUsatoCertifierWhatsappNumber || ''
+  );
 
   if (palmucciNum && (palmucciNum.length < 8 || palmucciNum.length > 15)) {
     throw new Error(
@@ -1182,17 +1582,31 @@ export async function saveRiepilogoWhatsAppConfig(input: {
       'Numero WhatsApp Massimiliano Parenti non valido (8-15 cifre, es. 393331234567).'
     );
   }
+  if (palmucciUsatoNum && (palmucciUsatoNum.length < 8 || palmucciUsatoNum.length > 15)) {
+    throw new Error(
+      'Numero WhatsApp Stefano Palmucci non valido (8-15 cifre, es. 393331234567).'
+    );
+  }
+  if (nuova4mUsatoNum && (nuova4mUsatoNum.length < 8 || nuova4mUsatoNum.length > 15)) {
+    throw new Error(
+      'Numero WhatsApp Maurizio Muffi non valido (8-15 cifre, es. 393331234567).'
+    );
+  }
 
   const path = `appSettings/${WHATSAPP_CONFIG_DOC_ID}`;
   try {
     await setDoc(doc(db, 'appSettings', WHATSAPP_CONFIG_DOC_ID), {
       palmucciCertifierWhatsappNumber: palmucciNum,
       nuova4mCertifierWhatsappNumber: nuova4mNum,
+      palmucciUsatoCertifierWhatsappNumber: palmucciUsatoNum,
+      nuova4mUsatoCertifierWhatsappNumber: nuova4mUsatoNum,
       updatedAt: serverTimestamp(),
     });
     return {
       palmucciCertifierWhatsappNumber: palmucciNum,
       nuova4mCertifierWhatsappNumber: nuova4mNum,
+      palmucciUsatoCertifierWhatsappNumber: palmucciUsatoNum,
+      nuova4mUsatoCertifierWhatsappNumber: nuova4mUsatoNum,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -1208,13 +1622,42 @@ export interface RiepilogoWhatsAppRecipient {
 
 /**
  * STRICT WHATSAPP ROUTING:
- * - Palmucci S.p.A. / Palmucci S.r.l.: ONLY simone.petroni@palmucci.it (NEVER Maurizio Meoni)
- * - Nuova 4M S.r.l.: massimiliano.parenti@palmucci.it
+ * - Nuovo / Km Zero Palmucci S.p.A. / Palmucci S.r.l.: ONLY simone.petroni@palmucci.it (NEVER Maurizio Meoni)
+ * - Nuovo / Km Zero Nuova 4M S.r.l.: massimiliano.parenti@palmucci.it
+ * - Usato Palmucci S.p.A. / Palmucci S.r.l.: stefano.palmucci@palmucci.it
+ * - Usato Nuova 4M S.r.l.: maurizio.muffi@nuova4m.it (fallback: massimiliano.parenti@palmucci.it)
  */
 export function getRiepilogoWhatsAppRecipient(
   company: TradeInCompany,
-  config: RiepilogoScontiWhatsAppConfigDoc
+  config: RiepilogoScontiWhatsAppConfigDoc,
+  tipoVettura?: RiepilogoVetturaType
 ): RiepilogoWhatsAppRecipient {
+  if (tipoVettura === 'USATO') {
+    if (company === 'NUOVA 4M SRL') {
+      const muffiPhone = (config.nuova4mUsatoCertifierWhatsappNumber || '').trim();
+      if (muffiPhone) {
+        return {
+          name: 'Maurizio Muffi',
+          email: RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
+          companyLabel: 'Nuova 4M S.r.l.',
+          phone: muffiPhone,
+        };
+      }
+      return {
+        name: 'Maurizio Muffi / Massimiliano Parenti',
+        email: RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
+        companyLabel: 'Nuova 4M S.r.l.',
+        phone: config.nuova4mCertifierWhatsappNumber || '',
+      };
+    }
+    return {
+      name: 'Stefano Palmucci',
+      email: RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL,
+      companyLabel: company === 'PALMUCCI SRL' ? 'Palmucci S.r.l.' : 'Dott. M. Palmucci S.p.A.',
+      phone: config.palmucciUsatoCertifierWhatsappNumber || '',
+    };
+  }
+
   if (company === 'NUOVA 4M SRL') {
     return {
       name: 'Massimiliano Parenti',
@@ -1236,43 +1679,67 @@ export function buildRiepilogoWhatsAppUrl(
   config: RiepilogoScontiWhatsAppConfigDoc,
   kind: 'INVIO' | 'SOLLECITO' | 'REINVIO_BO'
 ): string | null {
-  const recipient = getRiepilogoWhatsAppRecipient(summary.company, config);
+  const recipient = getRiepilogoWhatsAppRecipient(summary.company, config, summary.tipoVettura);
   const digits = normalizeWhatsAppDigits(recipient.phone);
   if (!digits) return null;
 
-  const heading =
-    kind === 'SOLLECITO'
+  const isUsato = summary.tipoVettura === 'USATO';
+  const heading = isUsato
+    ? kind === 'SOLLECITO'
+      ? '*SOLLECITO CERTIFICAZIONE RIEPILOGO USATO*'
+      : kind === 'REINVIO_BO'
+        ? '*REINVIO BACK OFFICE - NUOVA CERTIFICAZIONE RIEPILOGO USATO*'
+        : '*NUOVO RIEPILOGO SCONTI USATO DA CERTIFICARE*'
+    : kind === 'SOLLECITO'
       ? '*SOLLECITO CERTIFICAZIONE RIEPILOGO SCONTI*'
       : kind === 'REINVIO_BO'
         ? '*REINVIO BACK OFFICE - NUOVA CERTIFICAZIONE RIEPILOGO SCONTI*'
         : '*NUOVO RIEPILOGO SCONTI DA CERTIFICARE*';
 
   const vehicle = `${summary.marca || '-'} ${summary.modello || ''}`.trim();
+  const targa = summary.payload?.usatoDetails?.targa?.trim();
   const clienteCognome = (summary.clienteCognome ?? summary.payload?.clienteCognome ?? '').trim();
   const clienteNome = (summary.clienteNome ?? summary.payload?.clienteNome ?? '').trim();
   const clienteFull = `${clienteCognome} ${clienteNome}`.trim();
   const deltaSign = summary.delta > 0.005 ? '+' : summary.delta < -0.005 ? '-' : '';
   const deltaStr = `${deltaSign}${formatEuro(Math.abs(summary.delta))}`;
 
-  const lines = [
-    heading,
-    `Protocollo: ${summary.protocollo}`,
-    `Società: ${summary.societa}`,
-    ...(clienteFull ? [`Cliente: ${clienteFull}`] : []),
-    `Venditore: ${summary.sellerName}`,
-    `Veicolo: ${vehicle} (${summary.tipoVettura === 'KMZERO' ? 'Km Zero' : 'Nuovo'} · ${summary.tipoPagamento === 'FINANZIATO' ? 'Finanziato' : 'Contanti'})`,
-    `Totale Teorico: ${formatEuro(summary.totaleTeorico)}`,
-    `Totale Effettivo: ${formatEuro(summary.totaleEffettivo)}`,
-    `Delta: ${deltaStr}`,
-    ...(doesSummaryRequireUsedCert(summary)
-      ? ['Doppia certificazione richiesta: Resp. Vendite Nuovo + Referente Usato (Christian Mendola)']
-      : []),
-    ...(kind === 'REINVIO_BO' && summary.backOfficeEditNotes
-      ? [`Nota modifica Back Office: ${summary.backOfficeEditNotes}`]
-      : []),
-    '',
-    'Accedi alla Suite Operativa Gruppo Palmucci per confermare/certificare o rifiutare il documento.',
-  ];
+  const lines = isUsato
+    ? [
+        heading,
+        `Protocollo: ${summary.protocollo}`,
+        `Società: ${summary.societa}`,
+        ...(clienteFull ? [`Cliente: ${clienteFull}`] : []),
+        `Venditore: ${summary.sellerName}`,
+        `Vettura Usata: ${vehicle}${targa ? ` · Targa ${targa}` : ''} (${summary.tipoPagamento === 'FINANZIATO' ? 'Finanziato' : 'Contanti'})`,
+        `Totale Prezzo di Vendita: ${formatEuro(summary.totaleEffettivo)}`,
+        `Margine Lordo Vettura: ${formatEuro(summary.totaleTeorico)}`,
+        `Margine Totale Netto: ${deltaStr}`,
+        ...(kind === 'REINVIO_BO' && summary.backOfficeEditNotes
+          ? [`Nota modifica Back Office: ${summary.backOfficeEditNotes}`]
+          : []),
+        '',
+        'Accedi alla Suite Operativa Gruppo Palmucci per confermare/certificare o rifiutare il documento.',
+      ]
+    : [
+        heading,
+        `Protocollo: ${summary.protocollo}`,
+        `Società: ${summary.societa}`,
+        ...(clienteFull ? [`Cliente: ${clienteFull}`] : []),
+        `Venditore: ${summary.sellerName}`,
+        `Veicolo: ${vehicle} (${summary.tipoVettura === 'KMZERO' ? 'Km Zero' : 'Nuovo'} · ${summary.tipoPagamento === 'FINANZIATO' ? 'Finanziato' : 'Contanti'})`,
+        `Totale Teorico: ${formatEuro(summary.totaleTeorico)}`,
+        `Totale Effettivo: ${formatEuro(summary.totaleEffettivo)}`,
+        `Delta: ${deltaStr}`,
+        ...(doesSummaryRequireUsedCert(summary)
+          ? ['Doppia certificazione richiesta: Resp. Vendite Nuovo + Referente Usato (Christian Mendola)']
+          : []),
+        ...(kind === 'REINVIO_BO' && summary.backOfficeEditNotes
+          ? [`Nota modifica Back Office: ${summary.backOfficeEditNotes}`]
+          : []),
+        '',
+        'Accedi alla Suite Operativa Gruppo Palmucci per confermare/certificare o rifiutare il documento.',
+      ];
 
   return `https://wa.me/${digits}?text=${encodeURIComponent(lines.join('\n'))}`;
 }

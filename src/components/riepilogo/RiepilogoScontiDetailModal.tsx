@@ -24,6 +24,9 @@ import {
   RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL,
   RIEPILOGO_PALMUCCI_BACKUP_CERTIFIER_EMAIL,
   RIEPILOGO_PALMUCCI_PRIMARY_CERTIFIER_EMAIL,
+  RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL,
+  RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
+  RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL,
   RIEPILOGO_USED_CERTIFIER_EMAIL,
 } from '../../constants/packages';
 import { isBootstrappedAdminEmail } from '../../services/firestoreService';
@@ -38,6 +41,9 @@ import {
   canUserReopenDiscountSummaryForSeller,
   certifyDiscountSummary,
   certifyDiscountSummaryUsed,
+  computePacchettoInsideaMargin,
+  computeRiepilogoUsatoTotals,
+  createDefaultUsatoDetails,
   doesSummaryRequireUsedCert,
   formatRiepilogoTimestamp,
   getBackOfficeTeamLabel,
@@ -62,6 +68,7 @@ import {
   FINANZIAMENTO_TYPE_LABELS,
   hasRiepilogoUsatoOrRottamazione,
 } from '../../utils/riepilogoScontiPdfGenerator';
+import { downloadRiepilogoScontiUsatoPdf } from '../../utils/riepilogoScontiUsatoPdfGenerator';
 
 interface RiepilogoScontiDetailModalProps {
   summary: DiscountSummaryDoc;
@@ -96,14 +103,26 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
   const [justResubmitted, setJustResubmitted] = useState(false);
 
   const data = summary.payload;
+  const isUsatoSummary = summary.tipoVettura === 'USATO';
+  const usatoDetails = useMemo(
+    () => data.usatoDetails ?? createDefaultUsatoDetails(),
+    [data.usatoDetails]
+  );
+  const usatoTotals = useMemo(
+    () => (isUsatoSummary ? computeRiepilogoUsatoTotals(data) : null),
+    [isUsatoSummary, data]
+  );
   const totals = useMemo(() => computeRiepilogoScontiTotals(data), [data]);
-  const showRespUsato = useMemo(() => hasRiepilogoUsatoOrRottamazione(data), [data]);
+  const showRespUsato = useMemo(
+    () => (isUsatoSummary ? false : hasRiepilogoUsatoOrRottamazione(data)),
+    [isUsatoSummary, data]
+  );
 
   const requiresUsedCert = doesSummaryRequireUsedCert(summary);
   const nuovoSigned = hasNuovoSignature(summary);
   const usedSigned = hasUsedSignature(summary);
 
-  const canCertify = canUserCertifyDiscountSummary(userProfile, summary.company);
+  const canCertify = canUserCertifyDiscountSummary(userProfile, summary.company, summary.tipoVettura);
   const canCertifyUsed = canUserCertifyUsedDiscountSummary(userProfile, summary);
   const canEditBO = canUserEditDiscountSummary(userProfile, summary.company);
   const canReopenForSeller = canUserReopenDiscountSummaryForSeller(userProfile, summary);
@@ -111,6 +130,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
   const canFreeze = canUserFreezeDiscountSummary(userProfile);
   const isOwnerAdmin = isBootstrappedAdminEmail(userProfile.email);
   const boTeamLabel = getBackOfficeTeamLabel(summary.company);
+  const certifierRoleLabel = isUsatoSummary ? 'Certificatore Usato' : 'Resp. Vendite Nuovo';
 
   const cashPkgLabelMap = useMemo(
     () => new Map(catalog.cashPackages.map((p) => [p.id, p.label])),
@@ -121,7 +141,11 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
     [catalog.serviceGroups]
   );
 
-  const waRecipient = getRiepilogoWhatsAppRecipient(summary.company, whatsAppConfig);
+  const waRecipient = getRiepilogoWhatsAppRecipient(
+    summary.company,
+    whatsAppConfig,
+    summary.tipoVettura
+  );
   const waSollecitoUrl = buildRiepilogoWhatsAppUrl(
     summary,
     whatsAppConfig,
@@ -198,7 +222,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
       setJustResubmitted(true);
       const targetsText = requiresUsedCert
         ? `Resp. Vendite Nuovo (${waRecipient.name}) e Referente Usato (${RIEPILOGO_USED_CERTIFIER_EMAIL})`
-        : `Resp. Vendite Nuovo (${waRecipient.name})`;
+        : `${certifierRoleLabel} (${waRecipient.name})`;
       setActionSuccess(
         wasInitialBoVerify
           ? `Documento inviato a ${targetsText} per certificazione. La stampa PDF sarà abilitata solo al completamento della certificazione digitale.`
@@ -260,7 +284,11 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
   const handleDownloadCertifiedPdf = () => {
     const certMeta = buildRiepilogoCertificationPdfMeta(summary);
     if (!canPrintPdf || !certMeta) return;
-    downloadRiepilogoScontiPdf(data, catalog, certMeta);
+    if (isUsatoSummary) {
+      downloadRiepilogoScontiUsatoPdf(data, catalog, certMeta);
+    } else {
+      downloadRiepilogoScontiPdf(data, catalog, certMeta);
+    }
     setActionSuccess(
       certMeta.usedCertification
         ? `PDF certificato ${certMeta.certificateCode} (con doppia firma digitale: ${certMeta.certifiedByName} + ${certMeta.usedCertification.certifiedByName}) scaricato.`
@@ -286,13 +314,15 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
             ? 'Modificato Back Office · Da Inviare'
             : summary.status === 'RESPINTO'
               ? 'Respinto dal Responsabile'
-              : requiresUsedCert
-                ? nuovoSigned && !usedSigned
-                  ? 'Firma Nuovo OK · Attesa Ref. Usato'
-                  : usedSigned && !nuovoSigned
-                    ? 'Firma Usato OK · Attesa Resp. Nuovo'
-                    : 'In Attesa Doppia Firma (Nuovo + Usato)'
-                : 'In Attesa Firma Resp. Vendite Nuovo';
+              : isUsatoSummary
+                ? `In Attesa Firma ${certifierRoleLabel}`
+                : requiresUsedCert
+                  ? nuovoSigned && !usedSigned
+                    ? 'Firma Nuovo OK · Attesa Ref. Usato'
+                    : usedSigned && !nuovoSigned
+                      ? 'Firma Usato OK · Attesa Resp. Nuovo'
+                      : 'In Attesa Doppia Firma (Nuovo + Usato)'
+                  : 'In Attesa Firma Resp. Vendite Nuovo';
 
   const statusTone =
     summary.status === 'CERTIFICATO'
@@ -335,8 +365,13 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
             <h2 className="font-display text-lg sm:text-xl font-extrabold tracking-tight mt-1 truncate">
               {summary.marca} {summary.modello}{' '}
               <span className="text-sm font-semibold text-slate-300">
-                ({summary.tipoVettura === 'KMZERO' ? 'Km Zero' : 'Vettura Nuova'} ·{' '}
-                {summary.tipoPagamento === 'FINANZIATO' ? 'Finanziato' : 'Contanti'})
+                (
+                {isUsatoSummary
+                  ? `Usato${usatoDetails.targa ? ` · ${usatoDetails.targa}` : ''}`
+                  : summary.tipoVettura === 'KMZERO'
+                    ? 'Km Zero'
+                    : 'Vettura Nuova'}{' '}
+                · {summary.tipoPagamento === 'FINANZIATO' ? 'Finanziato' : 'Contanti'})
               </span>
             </h2>
             <p className="text-xs text-slate-300 mt-0.5">
@@ -414,7 +449,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                       : 'Documento Certificato con Firma Digitale'}
                   </div>
                   <p>
-                    <strong>Resp. Vendite Nuovo:</strong>{' '}
+                    <strong>{certifierRoleLabel}:</strong>{' '}
                     <strong className="text-[#0B1F42]">{summary.certifiedByName}</strong> (
                     {summary.certifiedByEmail}) il{' '}
                     <strong>{formatRiepilogoTimestamp(summary.certifiedAt)}</strong>
@@ -430,7 +465,8 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     </p>
                   )}
                   <p className="font-mono text-[11px] font-bold text-emerald-800">
-                    CERTIFICATO: {summary.certificateCode} · FIRMA NUOVO:{' '}
+                    CERTIFICATO: {summary.certificateCode} ·{' '}
+                    {isUsatoSummary ? 'FIRMA USATO' : 'FIRMA NUOVO'}:{' '}
                     {summary.digitalSignatureCode}
                     {summary.usedCertification
                       ? ` · FIRMA USATO: ${summary.usedCertification.digitalSignatureCode}`
@@ -438,7 +474,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                   </p>
                   {summary.certifierNotes && (
                     <p className="text-emerald-900 pt-0.5">
-                      <strong>Note Resp. Nuovo:</strong> {summary.certifierNotes}
+                      <strong>Note {certifierRoleLabel}:</strong> {summary.certifierNotes}
                     </p>
                   )}
                   {summary.usedCertification?.notes && (
@@ -591,7 +627,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     <strong>
                       {requiresUsedCert
                         ? `Resp. Vendite Nuovo (${waRecipient.name}) + Referente Usato (${RIEPILOGO_USED_CERTIFIER_EMAIL})`
-                        : `Resp. Vendite Nuovo (${waRecipient.name})`}
+                        : `${certifierRoleLabel} (${waRecipient.name})`}
                     </strong>{' '}
                     per la certificazione con firma digitale.
                   </p>
@@ -626,7 +662,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     ) : (
                       <Send className="w-4 h-4" />
                     )}
-                    <span>Invia a Resp. Vendite Nuovo</span>
+                    <span>Invia a {certifierRoleLabel}</span>
                   </button>
                 </div>
               )}
@@ -646,8 +682,8 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     Modificato da{' '}
                     <strong>{summary.lastModifiedByBackOfficeName || boTeamLabel}</strong> il{' '}
                     <strong>{formatRiepilogoTimestamp(summary.lastModifiedByBackOfficeAt)}</strong>.
-                    La stampa PDF è disabilitata finché il Responsabile Vendite Nuovo non certifica
-                    la versione aggiornata.
+                    La stampa PDF è disabilitata finché il {certifierRoleLabel} non certifica la
+                    versione aggiornata.
                   </p>
                   {summary.backOfficeEditNotes && (
                     <p className="font-semibold">Nota modifica: {summary.backOfficeEditNotes}</p>
@@ -690,349 +726,688 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
             </div>
           )}
 
-          {/* Quadratura Summary Strip */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Totale Teorico (Calcolato)
+          {isUsatoSummary && usatoTotals ? (
+            <>
+              {/* USATO KPI Strip */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="bg-white border border-slate-200 rounded-xl p-4">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Totale Prezzo di Vendita
+                  </div>
+                  <div className="font-mono tabular-nums text-2xl font-extrabold text-[#0B1F42] mt-1">
+                    {formatEuro(usatoTotals.totalePrezzoVendita)}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Pattuito ({formatEuro(usatoDetails.prezzoPattuito)}) + Permuta (
+                    {formatEuro(usatoDetails.usatoResoPermuta)})
+                  </div>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-xl p-4">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Margine Lordo Vettura
+                  </div>
+                  <div
+                    className={`font-mono tabular-nums text-2xl font-extrabold mt-1 ${
+                      usatoTotals.margineLordoVettura >= 0 ? 'text-emerald-700' : 'text-[#B00014]'
+                    }`}
+                  >
+                    {usatoTotals.margineLordoVettura < 0 ? '-' : ''}
+                    {formatEuro(Math.abs(usatoTotals.margineLordoVettura))}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Costi totali vettura: {formatEuro(usatoTotals.totaleCostiVettura)}
+                  </div>
+                </div>
+                <div className="bg-[#0B1F42] text-white rounded-xl p-4">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
+                    Margine Totale Netto
+                  </div>
+                  <div
+                    className={`font-mono tabular-nums text-2xl font-extrabold mt-1 ${
+                      usatoTotals.margineTotaleNetto >= 0 ? 'text-emerald-300' : 'text-red-300'
+                    }`}
+                  >
+                    {usatoTotals.margineTotaleNetto < 0 ? '-' : ''}
+                    {formatEuro(Math.abs(usatoTotals.margineTotaleNetto))}
+                  </div>
+                  <div className="text-[11px] text-slate-300 mt-0.5">
+                    Vettura + Servizi ({formatEuro(usatoTotals.margineServiziAggiuntivi)}) + Fin. (
+                    {formatEuro(usatoTotals.utileFinanziamento)})
+                  </div>
+                </div>
               </div>
-              <div className="font-mono tabular-nums text-2xl font-extrabold text-[#0B1F42] mt-1">
-                {formatEuro(totals.totaleTeorico)}
-              </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
-                Usato + {summary.tipoVettura === 'KMZERO' ? 'Sconto Km0 + ' : ''}Sconti + Incentivi
-              </div>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Totale Effettivo Contratto
-              </div>
-              <div className="font-mono tabular-nums text-2xl font-extrabold text-slate-900 mt-1">
-                {formatEuro(data.totaleEffettivo)}
-              </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">Importo applicato su contratto</div>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                DELTA (Effettivo − Teorico)
-              </div>
-              <div className={`font-mono tabular-nums text-2xl font-extrabold mt-1 ${deltaColor}`}>
-                {totals.delta > 0.005
-                  ? `+${formatEuro(totals.delta)}`
-                  : totals.delta < -0.005
-                    ? `-${formatEuro(Math.abs(totals.delta))}`
-                    : formatEuro(0)}
-              </div>
-              <div className={`text-[11px] font-bold mt-0.5 ${deltaColor}`}>
-                {totals.delta > 0.005
-                  ? 'Sforamento / Extra Sconto'
-                  : totals.delta < -0.005
-                    ? 'Margine Favorevole'
-                    : 'Quadratura Esatta'}
-              </div>
-            </div>
-          </div>
 
-          {/* Vehicle & Trade-in Details */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#0B1F42] border-b border-slate-100 pb-2">
-                <Building2 className="w-4 h-4 text-[#B00014]" />
-                <span>Identificazione Cliente e Veicolo</span>
-              </div>
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
-                <div>
-                  <dt className="text-slate-500 font-semibold">Cognome Cliente</dt>
-                  <dd className="font-bold text-[#0B1F42] uppercase">
-                    {(summary.clienteCognome ?? data.clienteCognome) || '—'}
-                  </dd>
+              {/* USATO Cliente & Vettura */}
+              <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#0B1F42] border-b border-slate-100 pb-2">
+                  <Building2 className="w-4 h-4 text-[#B00014]" />
+                  <span>Identificazione Cliente e Vettura Usata</span>
                 </div>
-                <div>
-                  <dt className="text-slate-500 font-semibold">Nome Cliente</dt>
-                  <dd className="font-bold text-[#0B1F42] uppercase">
-                    {(summary.clienteNome ?? data.clienteNome) || '—'}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500 font-semibold">Società</dt>
-                  <dd className="font-bold text-[#0B1F42]">{data.societa}</dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500 font-semibold">Venditore</dt>
-                  <dd className="font-bold text-slate-900">{summary.sellerName}</dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500 font-semibold">Marca / Modello</dt>
-                  <dd className="font-bold text-slate-900">
-                    {data.marca || '—'} {data.modello || ''}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500 font-semibold">Allestimento</dt>
-                  <dd className="font-semibold text-slate-800">{data.allestimento || '—'}</dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500 font-semibold">Telaio (VIN)</dt>
-                  <dd className="font-mono font-bold text-slate-800">{data.telaio || '—'}</dd>
-                </div>
-                {data.tipoVettura === 'NUOVA' ? (
+                <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2.5 text-xs">
                   <div>
-                    <dt className="text-slate-500 font-semibold">
-                      {data.societa === 'Nuova 4M S.r.l.' ? 'Prezzo Listino / Link' : 'Prezzo Link Fiat'}
-                    </dt>
-                    <dd className="font-mono font-bold text-[#0B1F42]">
-                      {formatEuro(data.prezzoLinkFiat)}
-                    </dd>
-                  </div>
-                ) : (
-                  <div>
-                    <dt className="text-slate-500 font-semibold">Listino / Sconto Km0</dt>
-                    <dd className="font-mono font-bold text-[#0B1F42]">
-                      {formatEuro(data.listinoKmZero)} − {formatEuro(data.scontoKmZero)}
-                    </dd>
-                  </div>
-                )}
-              </dl>
-            </div>
-
-            <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
-                  Permuta / Rottamazione
-                </span>
-                <span className="text-[11px] font-semibold text-slate-500">
-                  {showRespUsato ? 'Con visto Resp. Usato su PDF' : 'Senza visto Resp. Usato'}
-                </span>
-              </div>
-              {data.rottamazione ? (
-                <div className="text-xs space-y-1.5">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-red-50 text-[#B00014] font-bold">
-                    ROTTAMAZIONE ATTIVA (Valore Usato € 0,00)
-                  </div>
-                  <p className="text-slate-600">
-                    Quota Usato in Quadratura: <strong className="font-mono">€ 0,00</strong>
-                  </p>
-                </div>
-              ) : (
-                <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
-                  <div>
-                    <dt className="text-slate-500 font-semibold">Fonte Quotazione</dt>
-                    <dd className="font-bold text-slate-900">{data.fonteQuotazione || 'Nessuna'}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-slate-500 font-semibold">Usato VGF</dt>
-                    <dd className="font-bold text-slate-900">{data.usatoVgf ? 'Sì' : 'No'}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-slate-500 font-semibold">Valore Lordo</dt>
-                    <dd className="font-mono font-bold text-slate-900">
-                      {formatEuro(data.permutaLordo)}
+                    <dt className="text-slate-500 font-semibold">Cliente</dt>
+                    <dd className="font-bold text-[#0B1F42] uppercase">
+                      {`${summary.clienteCognome ?? data.clienteCognome ?? ''} ${summary.clienteNome ?? data.clienteNome ?? ''}`.trim() ||
+                        '—'}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500 font-semibold">Detr. IVA 40% Netto</dt>
-                    <dd className="font-mono font-bold text-slate-900">
-                      {data.detrIva40 ? formatEuro(data.permutaNetto) : 'Non applicata'}
+                    <dt className="text-slate-500 font-semibold">Marca / Modello</dt>
+                    <dd className="font-bold text-slate-900">
+                      {data.marca || '—'} {data.modello || ''}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500 font-semibold">Targa</dt>
+                    <dd className="font-mono font-bold text-[#0B1F42] uppercase">
+                      {usatoDetails.targa || '—'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500 font-semibold">Immatricolazione</dt>
+                    <dd className="font-mono font-semibold text-slate-800">
+                      {usatoDetails.dataImmatricolazione || '—'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500 font-semibold">Tipo Usato</dt>
+                    <dd className="font-bold text-slate-900 uppercase">
+                      {usatoDetails.tipoUsato || '—'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500 font-semibold">Chilometri</dt>
+                    <dd className="font-mono font-semibold text-slate-800">
+                      {usatoDetails.kmAttuali > 0
+                        ? `${usatoDetails.kmAttuali.toLocaleString('it-IT')} km`
+                        : '—'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500 font-semibold">Telaio (VIN)</dt>
+                    <dd className="font-mono font-semibold text-slate-800">{data.telaio || '—'}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500 font-semibold">Sconto Push (Figurativo)</dt>
+                    <dd className="font-mono font-semibold text-slate-700">
+                      {formatEuro(usatoTotals.scontoPushFigurativo)}
                     </dd>
                   </div>
                 </dl>
-              )}
-            </div>
-          </div>
-
-          {/* Sconti Concessionaria & Incentivi Casa Madre */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
-                  Sconti Concessionaria
-                </span>
-                <span className="font-mono text-xs font-extrabold text-[#0B1F42]">
-                  {formatEuro(totals.totaleScontiConcessionaria)}
-                </span>
               </div>
-              <div className="space-y-1.5 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-700 font-semibold">
-                    Sconto Standard ({(data.percScontoStandard || 0).toFixed(1).replace('.', ',')}%)
+
+              {/* USATO Costi & Marginalità Table */}
+              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
+                  <span className="font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                    Riepilogo Costi e Marginalità di Vendita
                   </span>
-                  <span className="font-mono font-bold text-slate-900">
-                    {formatEuro(totals.valoreScontoStandard)}
+                  <span className="font-mono font-bold text-slate-600">
+                    Costi Totali: {formatEuro(usatoTotals.totaleCostiVettura)}
                   </span>
                 </div>
-                {data.scontiExtra
-                  .filter((s) => s.descrizione.trim() || s.importo > 0)
-                  .map((item) => (
-                    <div key={item.id} className="flex items-center justify-between text-slate-600">
-                      <span>{item.descrizione || 'Sconto Extra'}</span>
-                      <span className="font-mono font-bold text-slate-900">
-                        {formatEuro(item.importo)}
-                      </span>
+                <div className="divide-y divide-slate-100 text-xs">
+                  {[
+                    ['Prezzo Pattuito (al netto permuta)', usatoDetails.prezzoPattuito, usatoDetails.prezzoPattuitoDesc, false],
+                    ['Usato Reso in Permuta', usatoDetails.usatoResoPermuta, usatoDetails.usatoResoPermutaDesc, false],
+                    ['TOTALE PREZZO DI VENDITA', usatoTotals.totalePrezzoVendita, '', true],
+                    ...(
+                      [
+                        ['Volture', usatoDetails.volture, usatoDetails.voltureDesc, false],
+                        ['Ripristino Carrozzeria', usatoDetails.ripristinoCarrozzeria, usatoDetails.ripristinoCarrozzeriaDesc, false],
+                        ['Ripristino Officina', usatoDetails.ripristinoOfficina, usatoDetails.ripristinoOfficinaDesc, false],
+                        ['Revisione', usatoDetails.revisione, usatoDetails.revisioneDesc, false],
+                        ['Kit Preconsegna', usatoDetails.kitPreconsegna, usatoDetails.kitPreconsegnaDesc, false],
+                        ['Spese Trasporto', usatoDetails.speseTrasporto, usatoDetails.speseTrasportoDesc, false],
+                        ['Altre Spese Varie', usatoDetails.altreSpeseVarie, usatoDetails.altreSpeseVarieDesc, false],
+                        ['Minivolture / Rottamazione', usatoDetails.minivoltureRottamazione, usatoDetails.minivoltureRottamazioneDesc, false],
+                        ['Costo Acquisto Vettura Venduta', usatoDetails.costoAcquistoVettura, usatoDetails.costoAcquistoVetturaDesc, false],
+                      ] as Array<[string, number, string, boolean]>
+                    ).filter(([, val, desc]) => (Number(val) || 0) > 0 || String(desc || '').trim() !== ''),
+                  ].map(([lbl, val, desc, isSub]) => (
+                    <div
+                      key={String(lbl)}
+                      className={`px-4 py-2 grid grid-cols-12 gap-2 items-center ${
+                        isSub ? 'bg-blue-50/70 font-bold text-[#0B1F42]' : ''
+                      }`}
+                    >
+                      <div className="col-span-5 text-slate-800">{String(lbl)}</div>
+                      <div className="col-span-3 text-right font-mono font-bold text-slate-900">
+                        {formatEuro(Number(val) || 0)}
+                      </div>
+                      <div className="col-span-4 text-[11px] text-slate-500 truncate">
+                        {String(desc || '')}
+                      </div>
                     </div>
                   ))}
+                  <div className="px-4 py-2.5 bg-emerald-50/80 grid grid-cols-12 gap-2 items-center font-extrabold">
+                    <div className="col-span-5 text-[#0B1F42]">MARGINE LORDO VETTURA</div>
+                    <div
+                      className={`col-span-3 text-right font-mono ${
+                        usatoTotals.margineLordoVettura >= 0 ? 'text-emerald-700' : 'text-[#B00014]'
+                      }`}
+                    >
+                      {usatoTotals.margineLordoVettura < 0 ? '-' : ''}
+                      {formatEuro(Math.abs(usatoTotals.margineLordoVettura))}
+                    </div>
+                    <div className="col-span-4 text-[11px] font-medium text-slate-600">
+                      Vendita − Costi Totali
+                    </div>
+                  </div>
+                </div>
               </div>
-            </div>
 
-            <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
-                  Incentivi Casa Madre
-                </span>
-                <span className="font-mono text-xs font-extrabold text-[#0B1F42]">
-                  {formatEuro(totals.totaleIncentivi)}
-                </span>
-              </div>
-              <div className="space-y-1.5 text-xs">
-                {data.incentivi.filter((i) => i.descrizione.trim() || i.codice.trim() || i.importo > 0)
-                  .length === 0 ? (
-                  <p className="text-slate-400 italic">Nessun incentivo inserito.</p>
-                ) : (
-                  data.incentivi
-                    .filter((i) => i.descrizione.trim() || i.codice.trim() || i.importo > 0)
-                    .map((item) => (
-                      <div key={item.id} className="flex items-center justify-between text-slate-700">
-                        <span>
-                          {item.descrizione || 'Incentivo'}{' '}
-                          {item.codice && (
-                            <span className="font-mono text-[11px] text-slate-500">
-                              ({item.codice})
+              {/* USATO Servizi Aggiuntivi */}
+              <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2 text-xs">
+                  <span className="font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                    Servizi Aggiuntivi
+                  </span>
+                  <span className="font-mono font-extrabold text-emerald-700">
+                    Margine: {formatEuro(usatoTotals.margineServiziAggiuntivi)}
+                  </span>
+                </div>
+                <div className="divide-y divide-slate-100 text-xs">
+                  {(
+                    [
+                      {
+                        key: 'estensioneGaranzia',
+                        label: 'Estensione Garanzia',
+                        row: usatoDetails.estensioneGaranzia,
+                        showModalita: true,
+                        isInsideaPack: false,
+                      },
+                      {
+                        key: 'pacchettiInsidea',
+                        label: 'Pacchetto Insidea',
+                        row: usatoDetails.pacchettiInsidea,
+                        showModalita: false,
+                        isInsideaPack: true,
+                      },
+                    ] as const
+                  ).map(({ key, label, row, showModalita, isInsideaPack }) => {
+                    const rowMargin = isInsideaPack
+                      ? computePacchettoInsideaMargin(row)
+                      : row.attivo
+                        ? row.vendita - row.costo
+                        : 0;
+                    const isFlexy =
+                      isInsideaPack && row.tipo.toUpperCase().includes('FLEXY');
+                    return (
+                      <div key={key} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="font-bold text-slate-900">{label}</span>
+                          {row.attivo ? (
+                            <span className="ml-2 text-slate-600">
+                              {row.tipo || 'Attivo'}
+                              {showModalita ? ` · ${row.modalita}` : ''}
+                              {row.durataMesi ? ` · ${row.durataMesi}m` : ''}
+                              {isFlexy ? ' · (Canone mensile)' : ''}
                             </span>
+                          ) : (
+                            <span className="ml-2 text-slate-400 italic">Non previsto</span>
                           )}
-                        </span>
-                        <span className="font-mono font-bold text-slate-900">
-                          {formatEuro(item.importo)}
-                        </span>
+                        </div>
+                        {row.attivo && (
+                          <div className="font-mono text-[11px] text-slate-700">
+                            {isFlexy ? 'Canone Costo ' : 'Costo '}
+                            {formatEuro(row.costo)} · {isFlexy ? 'Canone Vend. ' : 'Vend. '}
+                            {formatEuro(row.vendita)} ·{' '}
+                            <strong
+                              className={rowMargin >= 0 ? 'text-emerald-700' : 'text-[#B00014]'}
+                            >
+                              Marg. {rowMargin < 0 ? '-' : ''}
+                              {formatEuro(Math.abs(rowMargin))}
+                            </strong>
+                            {isInsideaPack && (
+                              <span className="ml-1 font-sans text-[10px] text-slate-500">
+                                (+45% costo)
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
-                    ))
-                )}
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          </div>
 
-          {/* Servizi Contanti OR Finanziamento */}
-          <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-            <div className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42] border-b border-slate-100 pb-2">
-              {data.tipoPagamento === 'CONTANTI'
-                ? 'Servizi Opzionali & Polizze Contanti'
-                : 'Sviluppo Finanziamenti e Noleggi'}
-            </div>
-
-            {data.tipoPagamento === 'CONTANTI' ? (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                <div className="bg-slate-50 rounded-lg p-3">
-                  <div className="text-[11px] font-bold text-slate-500">Servizi Mopar</div>
-                  <div className="font-semibold text-slate-900 mt-0.5">
-                    {data.moparDescrizione || '—'} {data.moparDurataMesi ? `(${data.moparDurataMesi}m)` : ''}
+              {/* USATO Finanziamento (when FINANZIATO) */}
+              {data.tipoPagamento === 'FINANZIATO' && (
+                <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-xs">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <span className="font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                      Riepilogo Finanziamento
+                    </span>
+                    <span className="text-[11px] font-semibold text-slate-500">
+                      Pagamento Rateale
+                    </span>
                   </div>
-                  <div className="font-mono font-bold text-[#0B1F42] mt-1">
-                    {formatEuro(data.moparImporto)}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <span className="text-slate-500 font-semibold block">Tipo Finanziamento</span>
+                      <span className="font-bold text-[#0B1F42]">
+                        {data.tipoFinanziamento
+                          ? FINANZIAMENTO_TYPE_LABELS[data.tipoFinanziamento]
+                          : '—'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 font-semibold block">Società Finanziaria</span>
+                      <span className="font-bold text-[#0B1F42]">
+                        {data.societaFinanziaria || '—'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 font-semibold block">Gruppo Servizi</span>
+                      <span className="font-bold text-slate-800">
+                        {data.gruppoServizi
+                          ? groupLabelMap.get(data.gruppoServizi) || data.gruppoServizi
+                          : '—'}
+                      </span>
+                    </div>
+                  </div>
+                  {data.serviziCompresi.length > 0 && (
+                    <div className="bg-slate-50 rounded-lg p-2.5 text-xs">
+                      <span className="font-bold text-slate-600">Servizi compresi: </span>
+                      <span className="font-semibold text-[#0B1F42]">
+                        {data.serviziCompresi.map((s) => s.servizio).filter(Boolean).join(' · ')}
+                      </span>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
+                    <div className="bg-slate-50 rounded-lg p-2.5">
+                      <div className="text-[10px] font-bold text-slate-500">VAL. FINANZIATO</div>
+                      <div className="font-mono font-bold text-slate-900 mt-0.5">
+                        {formatEuro(data.finImporto)}
+                      </div>
+                    </div>
+                    <div className="bg-slate-50 rounded-lg p-2.5">
+                      <div className="text-[10px] font-bold text-slate-500">NR. RATE</div>
+                      <div className="font-mono font-bold text-slate-900 mt-0.5">
+                        {data.finRate || '—'}
+                      </div>
+                    </div>
+                    <div className="bg-slate-50 rounded-lg p-2.5">
+                      <div className="text-[10px] font-bold text-slate-500">RATA</div>
+                      <div className="font-mono font-bold text-[#0B1F42] mt-0.5">
+                        {formatEuro(data.finImportoRata)}
+                      </div>
+                    </div>
+                    <div className="bg-slate-50 rounded-lg p-2.5">
+                      <div className="text-[10px] font-bold text-slate-500">TASSO</div>
+                      <div className="font-mono font-bold text-slate-900 mt-0.5">
+                        {data.finTasso > 0 ? `${data.finTasso.toFixed(2).replace('.', ',')}%` : '—'}
+                      </div>
+                    </div>
+                    <div className="bg-slate-50 rounded-lg p-2.5">
+                      <div className="text-[10px] font-bold text-slate-500">MONTE INT.</div>
+                      <div className="font-mono font-bold text-slate-900 mt-0.5">
+                        {formatEuro(data.finMonteInteressi)}
+                      </div>
+                    </div>
+                    <div className="bg-emerald-50 rounded-lg p-2.5">
+                      <div className="text-[10px] font-bold text-emerald-700">UTILE FIN.</div>
+                      <div className="font-mono font-bold text-emerald-800 mt-0.5">
+                        {formatEuro(data.finUtile)}
+                      </div>
+                    </div>
                   </div>
                 </div>
-                <div className="bg-slate-50 rounded-lg p-3">
-                  <div className="text-[11px] font-bold text-slate-500">Ns. Officina</div>
-                  <div className="font-semibold text-slate-900 mt-0.5">
-                    {data.officinaDescrizione || '—'}{' '}
-                    {data.officinaDurataMesi ? `(${data.officinaDurataMesi}m)` : ''}
+              )}
+            </>
+          ) : (
+            <>
+              {/* Quadratura Summary Strip */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="bg-white border border-slate-200 rounded-xl p-4">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Totale Teorico (Calcolato)
                   </div>
-                  <div className="font-mono font-bold text-[#0B1F42] mt-1">
-                    {formatEuro(data.officinaImporto)}
+                  <div className="font-mono tabular-nums text-2xl font-extrabold text-[#0B1F42] mt-1">
+                    {formatEuro(totals.totaleTeorico)}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Usato + {summary.tipoVettura === 'KMZERO' ? 'Sconto Km0 + ' : ''}Sconti + Incentivi
                   </div>
                 </div>
-                <div className="bg-slate-50 rounded-lg p-3">
-                  <div className="text-[11px] font-bold text-slate-500">Polizze / Flexy</div>
-                  <div className="space-y-1 mt-0.5">
-                    {data.polizzeInsidea
-                      .filter((p) => p.pacchetto || p.importo > 0)
-                      .map((p) => (
-                        <div key={p.id} className="flex justify-between gap-2">
-                          <span className="truncate font-semibold text-slate-800">
-                            {cashPkgLabelMap.get(p.pacchetto) || p.pacchetto || 'Polizza'}{' '}
-                            {p.durataMesi ? `(${p.durataMesi}m)` : ''}
+                <div className="bg-white border border-slate-200 rounded-xl p-4">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Totale Effettivo Contratto
+                  </div>
+                  <div className="font-mono tabular-nums text-2xl font-extrabold text-slate-900 mt-1">
+                    {formatEuro(data.totaleEffettivo)}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Importo applicato su contratto</div>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-xl p-4">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    DELTA (Effettivo − Teorico)
+                  </div>
+                  <div className={`font-mono tabular-nums text-2xl font-extrabold mt-1 ${deltaColor}`}>
+                    {totals.delta > 0.005
+                      ? `+${formatEuro(totals.delta)}`
+                      : totals.delta < -0.005
+                        ? `-${formatEuro(Math.abs(totals.delta))}`
+                        : formatEuro(0)}
+                  </div>
+                  <div className={`text-[11px] font-bold mt-0.5 ${deltaColor}`}>
+                    {totals.delta > 0.005
+                      ? 'Sforamento / Extra Sconto'
+                      : totals.delta < -0.005
+                        ? 'Margine Favorevole'
+                        : 'Quadratura Esatta'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Vehicle & Trade-in Details */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                  <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#0B1F42] border-b border-slate-100 pb-2">
+                    <Building2 className="w-4 h-4 text-[#B00014]" />
+                    <span>Identificazione Cliente e Veicolo</span>
+                  </div>
+                  <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
+                    <div>
+                      <dt className="text-slate-500 font-semibold">Cognome Cliente</dt>
+                      <dd className="font-bold text-[#0B1F42] uppercase">
+                        {(summary.clienteCognome ?? data.clienteCognome) || '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500 font-semibold">Nome Cliente</dt>
+                      <dd className="font-bold text-[#0B1F42] uppercase">
+                        {(summary.clienteNome ?? data.clienteNome) || '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500 font-semibold">Società</dt>
+                      <dd className="font-bold text-[#0B1F42]">{data.societa}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500 font-semibold">Venditore</dt>
+                      <dd className="font-bold text-slate-900">{summary.sellerName}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500 font-semibold">Marca / Modello</dt>
+                      <dd className="font-bold text-slate-900">
+                        {data.marca || '—'} {data.modello || ''}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500 font-semibold">Allestimento</dt>
+                      <dd className="font-semibold text-slate-800">{data.allestimento || '—'}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500 font-semibold">Telaio (VIN)</dt>
+                      <dd className="font-mono font-bold text-slate-800">{data.telaio || '—'}</dd>
+                    </div>
+                    {data.tipoVettura === 'NUOVA' ? (
+                      <div>
+                        <dt className="text-slate-500 font-semibold">
+                          {data.societa === 'Nuova 4M S.r.l.' ? 'Prezzo Listino / Link' : 'Prezzo Link Fiat'}
+                        </dt>
+                        <dd className="font-mono font-bold text-[#0B1F42]">
+                          {formatEuro(data.prezzoLinkFiat)}
+                        </dd>
+                      </div>
+                    ) : (
+                      <div>
+                        <dt className="text-slate-500 font-semibold">Listino / Sconto Km0</dt>
+                        <dd className="font-mono font-bold text-[#0B1F42]">
+                          {formatEuro(data.listinoKmZero)} − {formatEuro(data.scontoKmZero)}
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <span className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                      Permuta / Rottamazione
+                    </span>
+                    <span className="text-[11px] font-semibold text-slate-500">
+                      {showRespUsato ? 'Con visto Resp. Usato su PDF' : 'Senza visto Resp. Usato'}
+                    </span>
+                  </div>
+                  {data.rottamazione ? (
+                    <div className="text-xs space-y-1.5">
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-red-50 text-[#B00014] font-bold">
+                        ROTTAMAZIONE ATTIVA (Valore Usato € 0,00)
+                      </div>
+                      <p className="text-slate-600">
+                        Quota Usato in Quadratura: <strong className="font-mono">€ 0,00</strong>
+                      </p>
+                    </div>
+                  ) : (
+                    <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
+                      <div>
+                        <dt className="text-slate-500 font-semibold">Fonte Quotazione</dt>
+                        <dd className="font-bold text-slate-900">{data.fonteQuotazione || 'Nessuna'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-slate-500 font-semibold">Usato VGF</dt>
+                        <dd className="font-bold text-slate-900">{data.usatoVgf ? 'Sì' : 'No'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-slate-500 font-semibold">Valore Lordo</dt>
+                        <dd className="font-mono font-bold text-slate-900">
+                          {formatEuro(data.permutaLordo)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-slate-500 font-semibold">Detr. IVA 40% Netto</dt>
+                        <dd className="font-mono font-bold text-slate-900">
+                          {data.detrIva40 ? formatEuro(data.permutaNetto) : 'Non applicata'}
+                        </dd>
+                      </div>
+                    </dl>
+                  )}
+                </div>
+              </div>
+
+              {/* Sconti Concessionaria & Incentivi Casa Madre */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <span className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                      Sconti Concessionaria
+                    </span>
+                    <span className="font-mono text-xs font-extrabold text-[#0B1F42]">
+                      {formatEuro(totals.totaleScontiConcessionaria)}
+                    </span>
+                  </div>
+                  <div className="space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-700 font-semibold">
+                        Sconto Standard ({(data.percScontoStandard || 0).toFixed(1).replace('.', ',')}%)
+                        {data.codiceScontoConcessionaria && (
+                          <span className="ml-1.5 font-mono text-[11px] font-bold text-[#0B1F42]">
+                            · Cod. {data.codiceScontoConcessionaria}
                           </span>
-                          <span className="font-mono font-bold">{formatEuro(p.importo)}</span>
+                        )}
+                      </span>
+                      <span className="font-mono font-bold text-slate-900">
+                        {formatEuro(totals.valoreScontoStandard)}
+                      </span>
+                    </div>
+                    {data.scontiExtra
+                      .filter((s) => s.descrizione.trim() || s.importo > 0)
+                      .map((item) => (
+                        <div key={item.id} className="flex items-center justify-between text-slate-600">
+                          <span>{item.descrizione || 'Sconto Extra'}</span>
+                          <span className="font-mono font-bold text-slate-900">
+                            {formatEuro(item.importo)}
+                          </span>
                         </div>
                       ))}
-                    <div className="text-[11px] font-bold text-emerald-700 pt-1">
-                      1° Canone Flexy Omaggio: {data.flexyPrimoCanoneOmaggio ? 'SI' : 'NO'}
-                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <span className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                      Incentivi Casa Madre
+                    </span>
+                    <span className="font-mono text-xs font-extrabold text-[#0B1F42]">
+                      {formatEuro(totals.totaleIncentivi)}
+                    </span>
+                  </div>
+                  <div className="space-y-1.5 text-xs">
+                    {data.incentivi.filter((i) => i.descrizione.trim() || i.codice.trim() || i.importo > 0)
+                      .length === 0 ? (
+                      <p className="text-slate-400 italic">Nessun incentivo inserito.</p>
+                    ) : (
+                      data.incentivi
+                        .filter((i) => i.descrizione.trim() || i.codice.trim() || i.importo > 0)
+                        .map((item) => (
+                          <div key={item.id} className="flex items-center justify-between text-slate-700">
+                            <span>
+                              {item.descrizione || 'Incentivo'}{' '}
+                              {item.codice && (
+                                <span className="font-mono text-[11px] text-slate-500">
+                                  ({item.codice})
+                                </span>
+                              )}
+                            </span>
+                            <span className="font-mono font-bold text-slate-900">
+                              {formatEuro(item.importo)}
+                            </span>
+                          </div>
+                        ))
+                    )}
                   </div>
                 </div>
               </div>
-            ) : (
-              <div className="space-y-3 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <span className="text-slate-500 font-semibold block">Tipo Finanziamento</span>
-                    <span className="font-bold text-[#0B1F42]">
-                      {data.tipoFinanziamento
-                        ? FINANZIAMENTO_TYPE_LABELS[data.tipoFinanziamento]
-                        : '—'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 font-semibold block">Società Finanziaria</span>
-                    <span className="font-bold text-[#0B1F42]">
-                      {data.societaFinanziaria || '—'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 font-semibold block">Gruppo Servizi</span>
-                    <span className="font-bold text-slate-800">
-                      {data.gruppoServizi
-                        ? groupLabelMap.get(data.gruppoServizi) || data.gruppoServizi
-                        : '—'}
-                    </span>
-                  </div>
+
+              {/* Servizi Contanti OR Finanziamento */}
+              <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42] border-b border-slate-100 pb-2">
+                  {data.tipoPagamento === 'CONTANTI'
+                    ? 'Servizi Opzionali & Polizze Contanti'
+                    : 'Sviluppo Finanziamenti e Noleggi'}
                 </div>
-                {data.serviziCompresi.length > 0 && (
-                  <div className="bg-slate-50 rounded-lg p-2.5 text-xs">
-                    <span className="font-bold text-slate-600">Servizi compresi: </span>
-                    <span className="font-semibold text-[#0B1F42]">
-                      {data.serviziCompresi.map((s) => s.servizio).filter(Boolean).join(' · ')}
-                    </span>
+
+                {data.tipoPagamento === 'CONTANTI' ? (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                    <div className="bg-slate-50 rounded-lg p-3">
+                      <div className="text-[11px] font-bold text-slate-500">Servizi Mopar</div>
+                      <div className="font-semibold text-slate-900 mt-0.5">
+                        {data.moparDescrizione || '—'} {data.moparDurataMesi ? `(${data.moparDurataMesi}m)` : ''}
+                      </div>
+                      <div className="font-mono font-bold text-[#0B1F42] mt-1">
+                        {formatEuro(data.moparImporto)}
+                      </div>
+                    </div>
+                    <div className="bg-slate-50 rounded-lg p-3">
+                      <div className="text-[11px] font-bold text-slate-500">Ns. Officina</div>
+                      <div className="font-semibold text-slate-900 mt-0.5">
+                        {data.officinaDescrizione || '—'}{' '}
+                        {data.officinaDurataMesi ? `(${data.officinaDurataMesi}m)` : ''}
+                      </div>
+                      <div className="font-mono font-bold text-[#0B1F42] mt-1">
+                        {formatEuro(data.officinaImporto)}
+                      </div>
+                    </div>
+                    <div className="bg-slate-50 rounded-lg p-3">
+                      <div className="text-[11px] font-bold text-slate-500">Polizze / Flexy</div>
+                      <div className="space-y-1 mt-0.5">
+                        {data.polizzeInsidea
+                          .filter((p) => p.pacchetto || p.importo > 0)
+                          .map((p) => (
+                            <div key={p.id} className="flex justify-between gap-2">
+                              <span className="truncate font-semibold text-slate-800">
+                                {cashPkgLabelMap.get(p.pacchetto) || p.pacchetto || 'Polizza'}{' '}
+                                {p.durataMesi ? `(${p.durataMesi}m)` : ''}
+                              </span>
+                              <span className="font-mono font-bold">{formatEuro(p.importo)}</span>
+                            </div>
+                          ))}
+                        <div className="text-[11px] font-bold text-emerald-700 pt-1">
+                          1° Canone Flexy Omaggio: {data.flexyPrimoCanoneOmaggio ? 'SI' : 'NO'}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <span className="text-slate-500 font-semibold block">Tipo Finanziamento</span>
+                        <span className="font-bold text-[#0B1F42]">
+                          {data.tipoFinanziamento
+                            ? FINANZIAMENTO_TYPE_LABELS[data.tipoFinanziamento]
+                            : '—'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 font-semibold block">Società Finanziaria</span>
+                        <span className="font-bold text-[#0B1F42]">
+                          {data.societaFinanziaria || '—'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 font-semibold block">Gruppo Servizi</span>
+                        <span className="font-bold text-slate-800">
+                          {data.gruppoServizi
+                            ? groupLabelMap.get(data.gruppoServizi) || data.gruppoServizi
+                            : '—'}
+                        </span>
+                      </div>
+                    </div>
+                    {data.serviziCompresi.length > 0 && (
+                      <div className="bg-slate-50 rounded-lg p-2.5 text-xs">
+                        <span className="font-bold text-slate-600">Servizi compresi: </span>
+                        <span className="font-semibold text-[#0B1F42]">
+                          {data.serviziCompresi.map((s) => s.servizio).filter(Boolean).join(' · ')}
+                        </span>
+                      </div>
+                    )}
+                    <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
+                      <div className="bg-slate-50 rounded-lg p-2.5">
+                        <div className="text-[10px] font-bold text-slate-500">IMP. FINANZIATO</div>
+                        <div className="font-mono font-bold text-slate-900 mt-0.5">
+                          {formatEuro(data.finImporto)}
+                        </div>
+                      </div>
+                      <div className="bg-slate-50 rounded-lg p-2.5">
+                        <div className="text-[10px] font-bold text-slate-500">NR. RATE</div>
+                        <div className="font-mono font-bold text-slate-900 mt-0.5">
+                          {data.finRate || '—'}
+                        </div>
+                      </div>
+                      <div className="bg-slate-50 rounded-lg p-2.5">
+                        <div className="text-[10px] font-bold text-slate-500">RATA</div>
+                        <div className="font-mono font-bold text-[#0B1F42] mt-0.5">
+                          {formatEuro(data.finImportoRata)}
+                        </div>
+                      </div>
+                      <div className="bg-slate-50 rounded-lg p-2.5">
+                        <div className="text-[10px] font-bold text-slate-500">TASSO</div>
+                        <div className="font-mono font-bold text-slate-900 mt-0.5">
+                          {data.finTasso > 0 ? `${data.finTasso.toFixed(2).replace('.', ',')}%` : '—'}
+                        </div>
+                      </div>
+                      <div className="bg-slate-50 rounded-lg p-2.5">
+                        <div className="text-[10px] font-bold text-slate-500">MONTE INT.</div>
+                        <div className="font-mono font-bold text-slate-900 mt-0.5">
+                          {formatEuro(data.finMonteInteressi)}
+                        </div>
+                      </div>
+                      <div className="bg-slate-50 rounded-lg p-2.5">
+                        <div className="text-[10px] font-bold text-slate-500">UTILE FIN.</div>
+                        <div className="font-mono font-bold text-[#0B1F42] mt-0.5">
+                          {formatEuro(data.finUtile)}
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 )}
-                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
-                  <div className="bg-slate-50 rounded-lg p-2.5">
-                    <div className="text-[10px] font-bold text-slate-500">IMP. FINANZIATO</div>
-                    <div className="font-mono font-bold text-slate-900 mt-0.5">
-                      {formatEuro(data.finImporto)}
-                    </div>
-                  </div>
-                  <div className="bg-slate-50 rounded-lg p-2.5">
-                    <div className="text-[10px] font-bold text-slate-500">NR. RATE</div>
-                    <div className="font-mono font-bold text-slate-900 mt-0.5">
-                      {data.finRate || '—'}
-                    </div>
-                  </div>
-                  <div className="bg-slate-50 rounded-lg p-2.5">
-                    <div className="text-[10px] font-bold text-slate-500">RATA</div>
-                    <div className="font-mono font-bold text-[#0B1F42] mt-0.5">
-                      {formatEuro(data.finImportoRata)}
-                    </div>
-                  </div>
-                  <div className="bg-slate-50 rounded-lg p-2.5">
-                    <div className="text-[10px] font-bold text-slate-500">TASSO</div>
-                    <div className="font-mono font-bold text-slate-900 mt-0.5">
-                      {data.finTasso > 0 ? `${data.finTasso.toFixed(2).replace('.', ',')}%` : '—'}
-                    </div>
-                  </div>
-                  <div className="bg-slate-50 rounded-lg p-2.5">
-                    <div className="text-[10px] font-bold text-slate-500">MONTE INT.</div>
-                    <div className="font-mono font-bold text-slate-900 mt-0.5">
-                      {formatEuro(data.finMonteInteressi)}
-                    </div>
-                  </div>
-                  <div className="bg-slate-50 rounded-lg p-2.5">
-                    <div className="text-[10px] font-bold text-slate-500">UTILE FIN.</div>
-                    <div className="font-mono font-bold text-[#0B1F42] mt-0.5">
-                      {formatEuro(data.finUtile)}
-                    </div>
-                  </div>
-                </div>
               </div>
-            )}
-          </div>
+            </>
+          )}
 
           {/* ================================================================= */}
           {/* ROLE ACTION PANELS */}
@@ -1045,11 +1420,12 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 <div>
                   <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-700">
                     <ShieldCheck className="w-4 h-4" />
-                    <span>Area Certificazione Responsabile Vendite Nuovo (Sola Lettura Dati)</span>
+                    <span>Area Certificazione {certifierRoleLabel} (Sola Lettura Dati)</span>
                   </div>
                   <p className="text-xs text-slate-600 mt-1">
-                    Verifica i valori della quadratura. Puoi <strong>Confermare / Certificare</strong>{' '}
-                    (verrà apposta la tua firma digitale con nominativo{' '}
+                    Verifica i valori {isUsatoSummary ? 'della marginalità Usato' : 'della quadratura'}. Puoi{' '}
+                    <strong>Confermare / Certificare</strong> (verrà apposta la tua firma digitale
+                    con nominativo{' '}
                     <strong className="text-[#0B1F42]">{userProfile.displayName}</strong> sul PDF)
                     oppure <strong>Rifiutare</strong> il Riepilogo Sconti.
                     {requiresUsedCert && !usedSigned && (
@@ -1068,7 +1444,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 <div className="space-y-3">
                   <div>
                     <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
-                      Note Certificazione Resp. Nuovo (opzionali)
+                      Note Certificazione {certifierRoleLabel} (opzionali)
                     </label>
                     <input
                       type="text"
@@ -1372,7 +1748,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     <span>
                       {requiresUsedCert
                         ? 'Invia a Certificazione (Nuovo + Usato)'
-                        : 'Invia a Resp. Vendite Nuovo'}
+                        : `Invia a ${certifierRoleLabel}`}
                     </span>
                   </button>
                 )}
@@ -1567,7 +1943,26 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
           {/* Routing Governance Footer Note */}
           <div className="bg-slate-100/80 border border-slate-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-600">
             <div>
-              {summary.company === 'NUOVA 4M SRL' ? (
+              {isUsatoSummary ? (
+                summary.company === 'NUOVA 4M SRL' ? (
+                  <span>
+                    Certificatori Usato autorizzati Nuova 4M S.r.l.:{' '}
+                    <strong className="text-[#0B1F42]">
+                      {RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}
+                    </strong>{' '}
+                    (alternativa:{' '}
+                    <strong>{RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL}</strong>)
+                  </span>
+                ) : (
+                  <span>
+                    Certificatore Usato autorizzato {summary.societa}:{' '}
+                    <strong className="text-[#0B1F42]">
+                      {RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL}
+                    </strong>{' '}
+                    (Stefano Palmucci)
+                  </span>
+                )
+              ) : summary.company === 'NUOVA 4M SRL' ? (
                 <span>
                   Certificatore autorizzato Nuova 4M S.r.l.:{' '}
                   <strong className="text-[#0B1F42]">{RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL}</strong>

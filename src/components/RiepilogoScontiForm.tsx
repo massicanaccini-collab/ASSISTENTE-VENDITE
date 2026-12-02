@@ -24,6 +24,8 @@ import { getCompanyFinanziarie } from '../constants/riepilogoScontiCatalog';
 import { createDiscountSummary } from '../services/riepilogoScontiService';
 import type {
   DiscountSummaryDoc,
+  PalmucciSpaModelDiscountItem,
+  PalmucciSpaModelsCatalogDoc,
   RiepilogoFinanziamentoType,
   RiepilogoFonteQuotazione,
   RiepilogoPagamentoType,
@@ -53,8 +55,10 @@ import {
 interface RiepilogoScontiFormProps {
   userProfile: UserProfileDoc;
   catalog: RiepilogoScontiCatalogDoc;
+  palmucciModels?: PalmucciSpaModelsCatalogDoc;
   onBack: () => void;
   onOpenCatalogManager?: () => void;
+  onOpenPalmucciModelsManager?: () => void;
   mode?: 'create' | 'back_office_edit' | 'seller_fix';
   initialSummary?: DiscountSummaryDoc | null;
   backLabel?: string;
@@ -210,6 +214,7 @@ function createInitialData(
     permutaLordo: 0,
     detrIva40: false,
     permutaNetto: 0,
+    codiceScontoConcessionaria: '',
     percScontoStandard: 0,
     scontiExtra: [],
     incentivi: [],
@@ -244,8 +249,10 @@ function createInitialData(
 export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
   userProfile,
   catalog,
+  palmucciModels,
   onBack,
   onOpenCatalogManager,
+  onOpenPalmucciModelsManager,
   mode = 'create',
   initialSummary = null,
   backLabel = 'Torna alle Pratiche',
@@ -264,6 +271,7 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
     isEditingExisting && initialSummary
       ? {
           ...initialSummary.payload,
+          codiceScontoConcessionaria: initialSummary.payload.codiceScontoConcessionaria ?? '',
           clienteCognome:
             initialSummary.payload.clienteCognome ?? initialSummary.clienteCognome ?? '',
           clienteNome: initialSummary.payload.clienteNome ?? initialSummary.clienteNome ?? '',
@@ -310,6 +318,35 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
   const companyBrands =
     data.societa === 'Nuova 4M S.r.l.' ? NUOVA_4M_BRANDS : PALMUCCI_BRANDS;
 
+  const isPalmucciSpa = data.societa === 'Dott. M. Palmucci S.p.A.';
+  const allPalmucciModels = useMemo(
+    () => (isPalmucciSpa ? palmucciModels?.models ?? [] : []),
+    [isPalmucciSpa, palmucciModels]
+  );
+
+  const palmucciModelOptions = useMemo<PalmucciSpaModelDiscountItem[]>(() => {
+    if (!isPalmucciSpa || allPalmucciModels.length === 0) return [];
+    const selectedBrand = data.marca.trim().toUpperCase();
+    if (!selectedBrand) return allPalmucciModels;
+    const brandMatches = allPalmucciModels.filter(
+      (m) => m.marca === selectedBrand || m.marca === ''
+    );
+    return brandMatches.length > 0 ? brandMatches : allPalmucciModels;
+  }, [isPalmucciSpa, allPalmucciModels, data.marca]);
+
+  const matchedPalmucciModel = useMemo(() => {
+    if (!isPalmucciSpa || !data.modello.trim()) return null;
+    const targetMod = data.modello.trim().toUpperCase();
+    const targetBrand = data.marca.trim().toUpperCase();
+    return (
+      allPalmucciModels.find(
+        (m) => m.modello === targetMod && (!targetBrand || !m.marca || m.marca === targetBrand)
+      ) ??
+      allPalmucciModels.find((m) => m.modello === targetMod) ??
+      null
+    );
+  }, [isPalmucciSpa, allPalmucciModels, data.modello, data.marca]);
+
   const finanziariaOptions = useMemo(
     () => getCompanyFinanziarie(catalog, data.societa),
     [catalog, data.societa]
@@ -350,10 +387,52 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
       ...prev,
       societa: nextCompany,
       marca: prev.marca && !allowedBrands.has(prev.marca) ? '' : prev.marca,
+      codiceScontoConcessionaria:
+        nextCompany === 'Dott. M. Palmucci S.p.A.' ? prev.codiceScontoConcessionaria ?? '' : '',
       societaFinanziaria:
         prev.societaFinanziaria && !allowedFin.has(prev.societaFinanziaria)
           ? ''
           : prev.societaFinanziaria,
+    }));
+  };
+
+  const handleSelectMarca = (nextBrand: string) => {
+    setData((prev) => {
+      if (prev.societa !== 'Dott. M. Palmucci S.p.A.' || !prev.modello.trim()) {
+        return { ...prev, marca: nextBrand };
+      }
+      const currentEntry = allPalmucciModels.find((m) => m.modello === prev.modello.trim().toUpperCase());
+      if (currentEntry && currentEntry.marca && nextBrand && currentEntry.marca !== nextBrand) {
+        return {
+          ...prev,
+          marca: nextBrand,
+          modello: '',
+          codiceScontoConcessionaria: '',
+          percScontoStandard: 0,
+        };
+      }
+      return { ...prev, marca: nextBrand };
+    });
+  };
+
+  const handleSelectPalmucciModel = (selectedId: string) => {
+    if (!selectedId) {
+      setData((prev) => ({
+        ...prev,
+        modello: '',
+        codiceScontoConcessionaria: '',
+        percScontoStandard: 0,
+      }));
+      return;
+    }
+    const found = allPalmucciModels.find((m) => m.id === selectedId);
+    if (!found) return;
+    setData((prev) => ({
+      ...prev,
+      marca: found.marca || prev.marca,
+      modello: found.modello,
+      codiceScontoConcessionaria: found.codiceSconto,
+      percScontoStandard: found.scontoPerc,
     }));
   };
 
@@ -655,6 +734,16 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onOpenPalmucciModelsManager && !isEditingExisting && isPalmucciSpa && (
+            <button
+              type="button"
+              onClick={onOpenPalmucciModelsManager}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-700 text-emerald-900 hover:text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Car className="w-3.5 h-3.5" />
+              <span>Modelli Palmucci S.p.A. ({allPalmucciModels.length})</span>
+            </button>
+          )}
           {onOpenCatalogManager && !isEditingExisting && (
             <button
               type="button"
@@ -1039,7 +1128,7 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                     <label className={labelCls}>Marca Veicolo</label>
                     <select
                       value={data.marca}
-                      onChange={(e) => updateField('marca', e.target.value)}
+                      onChange={(e) => handleSelectMarca(e.target.value)}
                       className={`${selectCls} uppercase`}
                     >
                       <option value="">-- Seleziona marca --</option>
@@ -1052,14 +1141,69 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                   </div>
 
                   <div>
-                    <label className={labelCls}>Modello</label>
-                    <input
-                      type="text"
-                      value={data.modello}
-                      onChange={(e) => updateField('modello', e.target.value.toUpperCase())}
-                      placeholder="Es. Grande Panda, XC40..."
-                      className={`${inputCls} uppercase font-semibold`}
-                    />
+                    <label className={labelCls}>
+                      Modello
+                      {isPalmucciSpa && palmucciModelOptions.length > 0 && (
+                        <span className="ml-1.5 text-[10px] font-bold text-emerald-700">
+                          (Listino Palmucci)
+                        </span>
+                      )}
+                    </label>
+                    {isPalmucciSpa && palmucciModelOptions.length > 0 ? (
+                      <div className="space-y-1">
+                        <select
+                          value={
+                            matchedPalmucciModel
+                              ? matchedPalmucciModel.id
+                              : data.modello.trim()
+                                ? '__LEGACY__'
+                                : ''
+                          }
+                          onChange={(e) => {
+                            if (e.target.value === '__LEGACY__') return;
+                            handleSelectPalmucciModel(e.target.value);
+                          }}
+                          className={`${selectCls} uppercase font-semibold`}
+                        >
+                          <option value="">-- Seleziona modello Palmucci --</option>
+                          {!matchedPalmucciModel && data.modello.trim() && (
+                            <option value="__LEGACY__">{data.modello} (valore precedente)</option>
+                          )}
+                          {palmucciModelOptions.map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {!data.marca && item.marca
+                                ? `${item.marca} · ${item.modello}`
+                                : item.modello}
+                              {item.codiceSconto ? ` [${item.codiceSconto}]` : ''}
+                            </option>
+                          ))}
+                        </select>
+                        {data.codiceScontoConcessionaria && (
+                          <div className="text-[10px] font-mono font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-2 py-0.5 truncate">
+                            Cod. Sconto Auto: {data.codiceScontoConcessionaria}
+                            {data.percScontoStandard > 0
+                              ? ` (${data.percScontoStandard.toFixed(1).replace('.', ',')}%)`
+                              : ''}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-1">
+                        <input
+                          type="text"
+                          value={data.modello}
+                          onChange={(e) => updateField('modello', e.target.value.toUpperCase())}
+                          placeholder="Es. Grande Panda, XC40..."
+                          className={`${inputCls} uppercase font-semibold`}
+                        />
+                        {isPalmucciSpa && (
+                          <p className="text-[10px] text-slate-500">
+                            Nessun modello caricato in listino: Back Office Palmucci può caricare
+                            l’elenco.
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div>
@@ -1347,8 +1491,18 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
 
                   {/* Standard Percentage Row */}
                   <div className="grid grid-cols-12 gap-3 items-center p-3 rounded-xl bg-slate-50 border border-slate-200">
-                    <div className="col-span-12 sm:col-span-5 text-xs font-bold text-slate-800">
-                      Sconto Concessionaria Standard (%)
+                    <div className="col-span-12 sm:col-span-5 space-y-1">
+                      <div className="text-xs font-bold text-slate-800">
+                        Sconto Concessionaria Standard (%)
+                      </div>
+                      {isPalmucciSpa && data.codiceScontoConcessionaria && (
+                        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#0B1F42]/10 border border-[#0B1F42]/20 text-[11px] font-mono font-bold text-[#0B1F42]">
+                          <span>Cod. Sconto: {data.codiceScontoConcessionaria}</span>
+                          <span className="font-sans text-[10px] font-semibold text-slate-600">
+                            (Auto da modello)
+                          </span>
+                        </div>
+                      )}
                     </div>
                     <div className="col-span-6 sm:col-span-3">
                       <div className="relative">

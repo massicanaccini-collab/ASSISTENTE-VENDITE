@@ -33,11 +33,13 @@ import { PortalFooter } from './components/PortalFooter';
 import { FinancingIstruttoriaForm } from './components/FinancingIstruttoriaForm';
 import { SalesDocumentFormatsView } from './components/SalesDocumentFormatsView';
 import { SuiteHub } from './components/SuiteHub';
+import { SuiteLiveToast, SuiteNotificationCenter } from './components/SuiteNotificationCenter';
 import { UsedFinancingWorkspace } from './components/UsedFinancingWorkspace';
 import { UserManagementPanel } from './components/UserManagementPanel';
 import { TradeInWorkspace } from './components/permuta/TradeInWorkspace';
 import { RiepilogoScontiWorkspace } from './components/riepilogo/RiepilogoScontiWorkspace';
 import { VgfWorkspace } from './components/vgf/VgfWorkspace';
+import { useSuiteNotifications } from './hooks/useSuiteNotifications';
 import {
   DEALERSHIP_COMPANIES,
   DEALERSHIP_ID,
@@ -69,13 +71,11 @@ import {
   upsertBrand,
 } from './services/firestoreService';
 import { getBuiltinFiatBundle, getBuiltinUsedBundle } from './services/localStore';
-import { subscribeSellerReopenedDiscountSummaries } from './services/riepilogoScontiService';
 import type {
   BrandDoc,
   DealershipCompanyId,
   DealershipSettingsDoc,
   DepartmentMode,
-  DiscountSummaryDoc,
   FinancingTableDoc,
   FormulaCode,
   RoleInviteDoc,
@@ -101,9 +101,6 @@ function SuiteMadreShell() {
   // Admin-only centralized users & invites state
   const [managedUsers, setManagedUsers] = useState<UserProfileDoc[]>([]);
   const [roleInvites, setRoleInvites] = useState<RoleInviteDoc[]>([]);
-  const [reopenedRiepilogoSummaries, setReopenedRiepilogoSummaries] = useState<
-    DiscountSummaryDoc[]
-  >([]);
 
   // Assistente Vendite state
   const [activeCompany, setActiveCompany] = useState<DealershipCompanyId>('palmucci');
@@ -287,19 +284,6 @@ function SuiteMadreShell() {
       unsubInvites();
     };
   }, [isSuiteAdmin]);
-
-  // 2b. Live seller notification for Riepilogo Sconti reopened by Back Office
-  useEffect(() => {
-    if (!userProfile?.active || !userProfile.uid) {
-      setReopenedRiepilogoSummaries([]);
-      return;
-    }
-    const unsubReopened = subscribeSellerReopenedDiscountSummaries(
-      userProfile.uid,
-      setReopenedRiepilogoSummaries
-    );
-    return () => unsubReopened();
-  }, [userProfile?.active, userProfile?.uid]);
 
   // 3. Real-time Firestore brands & settings subscription (active for authenticated verified Suite users)
   useEffect(() => {
@@ -568,6 +552,15 @@ function SuiteMadreShell() {
     () => managedUsers.filter((u) => !u.active).length,
     [managedUsers]
   );
+
+  // Suite-wide real-time notifications across ALL roles & modules
+  const suiteNotifications = useSuiteNotifications({
+    userProfile,
+    canUseVgf,
+    canUsePermuta,
+    isSuiteAdmin,
+    pendingUsersCount,
+  });
 
   // ========================================================================
   // Suite Madre Entry Gates (Mandatory Login -> Active Authorization)
@@ -995,26 +988,36 @@ function SuiteMadreShell() {
               <button
                 type="button"
                 onClick={() => openModule('vgf')}
-                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 ${
+                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 inline-flex items-center gap-1.5 ${
                   activeModule === 'vgf'
                     ? 'text-[#0B1F42] border-[#B00014]'
                     : 'border-transparent hover:text-[#0B1F42]'
                 }`}
               >
-                Certificazione VGF
+                <span>Certificazione VGF</span>
+                {suiteNotifications.moduleCounts.vgf > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[18px] px-1 py-0.5 rounded bg-[#B00014] text-white text-[10px] font-mono font-bold leading-none tabular-nums">
+                    {suiteNotifications.moduleCounts.vgf}
+                  </span>
+                )}
               </button>
             )}
             {canUsePermuta && (
               <button
                 type="button"
                 onClick={() => openModule('permuta')}
-                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 ${
+                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 inline-flex items-center gap-1.5 ${
                   activeModule === 'permuta'
                     ? 'text-[#0B1F42] border-[#B00014]'
                     : 'border-transparent hover:text-[#0B1F42]'
                 }`}
               >
-                Certificazione Permuta
+                <span>Certificazione Permuta</span>
+                {suiteNotifications.moduleCounts.permuta > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[18px] px-1 py-0.5 rounded bg-emerald-700 text-white text-[10px] font-mono font-bold leading-none tabular-nums">
+                    {suiteNotifications.moduleCounts.permuta}
+                  </span>
+                )}
               </button>
             )}
             {canUseRiepilogoSconti && (
@@ -1027,13 +1030,17 @@ function SuiteMadreShell() {
                     : 'border-transparent hover:text-[#0B1F42]'
                 }`}
               >
-                <span>Riepilogo Sconti</span>
-                {reopenedRiepilogoSummaries.length > 0 && (
+                <span>Riepiloghi Sconti</span>
+                {suiteNotifications.moduleCounts.riepilogo_sconti > 0 && (
                   <span
-                    title="Riepiloghi Sconti riaperti dal Back Office per correzione"
-                    className="inline-flex items-center justify-center px-1.5 py-0.5 rounded bg-orange-600 text-white text-[10px] font-bold leading-none tabular-nums"
+                    title="Operazioni o novità su Riepiloghi Sconti"
+                    className={`inline-flex items-center justify-center min-w-[18px] px-1 py-0.5 rounded text-white text-[10px] font-mono font-bold leading-none tabular-nums ${
+                      suiteNotifications.reopenedSummaries.length > 0
+                        ? 'bg-orange-600'
+                        : 'bg-[#B00014]'
+                    }`}
                   >
-                    {reopenedRiepilogoSummaries.length}
+                    {suiteNotifications.moduleCounts.riepilogo_sconti}
                   </span>
                 )}
               </button>
@@ -1064,16 +1071,25 @@ function SuiteMadreShell() {
               >
                 <span>Utenze &amp; Ruoli</span>
                 {pendingUsersCount > 0 && (
-                  <span className="text-[11px] font-bold text-[#B00014] tabular-nums">
-                    ({pendingUsersCount})
+                  <span className="inline-flex items-center justify-center min-w-[18px] px-1 py-0.5 rounded bg-[#B00014] text-white text-[10px] font-mono font-bold leading-none tabular-nums">
+                    {pendingUsersCount}
                   </span>
                 )}
               </button>
             )}
           </nav>
 
-          {/* Zone 3: Operator Identity + Logout */}
-          <div className="flex items-center gap-3 shrink-0">
+          {/* Zone 3: Suite Notifications + Operator Identity + Logout */}
+          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+            <SuiteNotificationCenter
+              notifications={suiteNotifications.notifications}
+              actionCount={suiteNotifications.actionCount}
+              unreadNewsCount={suiteNotifications.unreadNewsCount}
+              totalBadgeCount={suiteNotifications.totalBadgeCount}
+              onSelectModule={openModule}
+              onMarkItemRead={suiteNotifications.markItemRead}
+              onMarkAllNewsRead={suiteNotifications.markAllNewsRead}
+            />
             <div className="hidden sm:block text-right leading-tight">
               <div className="text-xs font-bold text-[#0B1F42] truncate max-w-[180px]">
                 {userProfile.displayName}
@@ -1120,22 +1136,32 @@ function SuiteMadreShell() {
             <button
               type="button"
               onClick={() => openModule('vgf')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
                 activeModule === 'vgf' ? 'bg-[#0B1F42] text-white' : 'text-slate-600'
               }`}
             >
-              Certificazione VGF
+              <span>Certificazione VGF</span>
+              {suiteNotifications.moduleCounts.vgf > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-[#B00014] text-white text-[10px] font-mono font-bold leading-none tabular-nums">
+                  {suiteNotifications.moduleCounts.vgf}
+                </span>
+              )}
             </button>
           )}
           {canUsePermuta && (
             <button
               type="button"
               onClick={() => openModule('permuta')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
                 activeModule === 'permuta' ? 'bg-[#0B1F42] text-white' : 'text-slate-600'
               }`}
             >
-              Certificazione Permuta
+              <span>Certificazione Permuta</span>
+              {suiteNotifications.moduleCounts.permuta > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-700 text-white text-[10px] font-mono font-bold leading-none tabular-nums">
+                  {suiteNotifications.moduleCounts.permuta}
+                </span>
+              )}
             </button>
           )}
           {canUseRiepilogoSconti && (
@@ -1146,10 +1172,16 @@ function SuiteMadreShell() {
                 activeModule === 'riepilogo_sconti' ? 'bg-[#0B1F42] text-white' : 'text-slate-600'
               }`}
             >
-              <span>Riepilogo Sconti</span>
-              {reopenedRiepilogoSummaries.length > 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-orange-600 text-white text-[10px] font-bold leading-none tabular-nums">
-                  {reopenedRiepilogoSummaries.length}
+              <span>Riepiloghi Sconti</span>
+              {suiteNotifications.moduleCounts.riepilogo_sconti > 0 && (
+                <span
+                  className={`px-1.5 py-0.5 rounded text-white text-[10px] font-mono font-bold leading-none tabular-nums ${
+                    suiteNotifications.reopenedSummaries.length > 0
+                      ? 'bg-orange-600'
+                      : 'bg-[#B00014]'
+                  }`}
+                >
+                  {suiteNotifications.moduleCounts.riepilogo_sconti}
                 </span>
               )}
             </button>
@@ -1292,7 +1324,13 @@ function SuiteMadreShell() {
             userProfile={userProfile}
             onSelectModule={openModule}
             pendingUsersCount={pendingUsersCount}
-            reopenedSummaries={reopenedRiepilogoSummaries}
+            reopenedSummaries={suiteNotifications.reopenedSummaries}
+            notifications={suiteNotifications.notifications}
+            actionCount={suiteNotifications.actionCount}
+            unreadNewsCount={suiteNotifications.unreadNewsCount}
+            moduleCounts={suiteNotifications.moduleCounts}
+            onMarkNotificationRead={suiteNotifications.markItemRead}
+            onMarkAllNewsRead={suiteNotifications.markAllNewsRead}
           />
         </main>
       ) : activeModule === 'documents' &&
@@ -1544,9 +1582,28 @@ function SuiteMadreShell() {
             userProfile={userProfile}
             onSelectModule={openModule}
             pendingUsersCount={pendingUsersCount}
+            reopenedSummaries={suiteNotifications.reopenedSummaries}
+            notifications={suiteNotifications.notifications}
+            actionCount={suiteNotifications.actionCount}
+            unreadNewsCount={suiteNotifications.unreadNewsCount}
+            moduleCounts={suiteNotifications.moduleCounts}
+            onMarkNotificationRead={suiteNotifications.markItemRead}
+            onMarkAllNewsRead={suiteNotifications.markAllNewsRead}
           />
         </main>
       )}
+
+      <SuiteLiveToast
+        toast={suiteNotifications.liveToast}
+        onOpenModule={(item) => {
+          if (item.kind === 'news' && !item.read) {
+            suiteNotifications.markItemRead(item.signature);
+          }
+          suiteNotifications.dismissToast();
+          openModule(item.module);
+        }}
+        onDismiss={suiteNotifications.dismissToast}
+      />
 
       <PortalFooter />
     </div>
