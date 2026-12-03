@@ -751,9 +751,11 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
               {formatRiepilogoTimestamp(initialSummary.reopenRequest.reopenedAt)}
             </span>
           </div>
-          <p className="text-sm font-semibold text-amber-950">
-            Nota Back Office: {initialSummary.reopenRequest.note}
-          </p>
+          {initialSummary.reopenRequest.note && (
+            <p className="text-sm font-semibold text-amber-950">
+              Nota Back Office: {initialSummary.reopenRequest.note}
+            </p>
+          )}
         </div>
       )}
 

@@ -1350,7 +1350,6 @@
           "properties": {
             "note": {
               "type": "string",
-              "minLength": 3,
               "maxLength": 1000
             },
             "reopenedAt": {
@@ -1541,6 +1540,369 @@
         }
       },
       "required": ["palmucciCertifierWhatsappNumber", "nuova4mCertifierWhatsappNumber", "updatedAt"]
+    },
+    "BackOfficeMessage": {
+      "title": "BackOfficeMessage",
+      "description": "Comunicazioni e segnalazioni operative inviate da Back Office o Admin ai venditori (documentazione mancante, correzioni contratti Nuovo/Km0/Usato o comunicazioni generiche).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^bom_[0-9]{14}_[a-z0-9]{6}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["APERTO", "LETTO", "RISPOSTO", "RISOLTO"]
+        },
+        "company": {
+          "type": "string",
+          "enum": ["PALMUCCI SPA", "NUOVA 4M SRL", "PALMUCCI SRL"]
+        },
+        "societa": {
+          "type": "string",
+          "enum": ["Dott. M. Palmucci S.p.A.", "Nuova 4M S.r.l.", "Palmucci S.r.l."]
+        },
+        "reparto": {
+          "type": "string",
+          "enum": ["NUOVO_KM0", "USATO", "GENERALE"]
+        },
+        "categoria": {
+          "type": "string",
+          "enum": [
+            "DOCUMENTAZIONE_MANCANTE",
+            "CORREZIONE_CONTRATTO",
+            "RIEPILOGO_SCONTI",
+            "FINANZIAMENTO",
+            "PERMUTA_VOLTURA",
+            "GENERICO"
+          ]
+        },
+        "priorita": {
+          "type": "string",
+          "enum": ["NORMALE", "URGENTE"]
+        },
+        "senderUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "senderRoleLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "recipientUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "recipientName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "clienteRiferimento": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "veicoloRiferimento": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "praticaRiferimento": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "oggetto": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "messaggio": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "readAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "sellerReply": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "sellerRepliedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "resolvedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "resolvedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "resolvedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "backOfficeFollowUp": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "backOfficeFollowUpAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "createdAt",
+        "updatedAt",
+        "status",
+        "company",
+        "societa",
+        "reparto",
+        "categoria",
+        "priorita",
+        "senderUid",
+        "senderName",
+        "senderRoleLabel",
+        "recipientUid",
+        "recipientName",
+        "clienteRiferimento",
+        "veicoloRiferimento",
+        "praticaRiferimento",
+        "oggetto",
+        "messaggio",
+        "readAt",
+        "sellerReply",
+        "sellerRepliedAt",
+        "resolvedAt",
+        "resolvedByUid",
+        "resolvedByName",
+        "backOfficeFollowUp",
+        "backOfficeFollowUpAt"
+      ]
+    },
+    "FinancingApplication": {
+      "title": "FinancingApplication",
+      "description": "Pratica salvata di Istruttoria Finanziamento con caricamento documenti in 3 categorie (Anagrafici, Reddito, Altri) e invio per valutazione ai referenti finanziari aziendali.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^fin_[0-9]{14}_[a-z0-9]{6}$"
+        },
+        "protocollo": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^FIN-[0-9]{4}-[A-Z0-9]{6}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["BOZZA", "IN_VALUTAZIONE", "IN_LAVORAZIONE", "APPROVATA", "INTEGRAZIONE_RICHIESTA", "RESPINTA"]
+        },
+        "company": {
+          "type": "string",
+          "enum": ["PALMUCCI SPA", "NUOVA 4M SRL", "PALMUCCI SRL"]
+        },
+        "societa": {
+          "type": "string",
+          "enum": ["Dott. M. Palmucci S.p.A.", "Nuova 4M S.r.l.", "Palmucci S.r.l."]
+        },
+        "sellerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "sellerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "clienteLabel": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "tipologiaCliente": {
+          "type": "string",
+          "enum": ["Privato", "Ditta Individuale", "Società"]
+        },
+        "veicoloLabel": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "societaFinanziaria": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "importoDaFinanziare": {
+          "type": "number"
+        },
+        "numeroRate": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "importoRata": {
+          "type": "number"
+        },
+        "payload": {
+          "type": "object"
+        },
+        "docCounts": {
+          "type": "object",
+          "properties": {
+            "DOCUMENTI_ANAGRAFICI": { "type": "integer" },
+            "DOCUMENTI_DI_REDDITO": { "type": "integer" },
+            "SECCI": { "type": "integer" },
+            "ALTRI_DOCUMENTI": { "type": "integer" }
+          },
+          "required": ["DOCUMENTI_ANAGRAFICI", "DOCUMENTI_DI_REDDITO", "SECCI", "ALTRI_DOCUMENTI"]
+        },
+        "totalDocsCount": {
+          "type": "integer"
+        },
+        "assignedEvaluatorEmails": {
+          "type": "array"
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "evaluatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "evaluatedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "evaluatedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "evaluatedByEmail": {
+          "type": "string",
+          "maxLength": 254
+        },
+        "evaluatorNotes": {
+          "type": "string",
+          "maxLength": 1500
+        }
+      },
+      "required": [
+        "id",
+        "protocollo",
+        "createdAt",
+        "updatedAt",
+        "status",
+        "company",
+        "societa",
+        "sellerUid",
+        "sellerName",
+        "clienteLabel",
+        "tipologiaCliente",
+        "veicoloLabel",
+        "societaFinanziaria",
+        "importoDaFinanziare",
+        "numeroRate",
+        "importoRata",
+        "payload",
+        "docCounts",
+        "totalDocsCount",
+        "assignedEvaluatorEmails",
+        "submittedAt",
+        "evaluatedAt",
+        "evaluatedByUid",
+        "evaluatedByName",
+        "evaluatedByEmail",
+        "evaluatorNotes"
+      ]
+    },
+    "FinancingApplicationDocument": {
+      "title": "FinancingApplicationDocument",
+      "description": "Documento scannerizzato o allegato PDF/immagine caricato in una delle 3 categorie della pratica di finanziamento.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^fdoc_[0-9]{14}_[a-z0-9]{6}$"
+        },
+        "applicationId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^fin_[0-9]{14}_[a-z0-9]{6}$"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["DOCUMENTI_ANAGRAFICI", "DOCUMENTI_DI_REDDITO", "SECCI", "ALTRI_DOCUMENTI"]
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["application/pdf", "image/jpeg", "image/png", "image/webp"]
+        },
+        "sizeBytes": {
+          "type": "integer"
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 30,
+          "maxLength": 820000
+        },
+        "uploadedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "uploadedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "applicationId",
+        "category",
+        "fileName",
+        "mimeType",
+        "sizeBytes",
+        "dataUrl",
+        "uploadedByUid",
+        "uploadedByName",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -1607,6 +1969,18 @@
     "/appSettings/{configId}": {
       "schema": { "$ref": "#/entities/WhatsAppConfig" },
       "description": "Configurazione numeri WhatsApp per Permute (whatsapp) e Riepilogo Sconti (riepilogo_sconti_whatsapp)."
+    },
+    "/backoffice_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/BackOfficeMessage" },
+      "description": "Messaggi e segnalazioni operative inviate da Back Office o Admin ai venditori su pratiche Nuovo/Km0, Usato o generiche."
+    },
+    "/financing_applications/{applicationId}": {
+      "schema": { "$ref": "#/entities/FinancingApplication" },
+      "description": "Pratiche Gestione Finanziamenti salvate dai venditori e inviate per valutazione ai referenti finanziari aziendali."
+    },
+    "/financing_applications/{applicationId}/documents/{docId}": {
+      "schema": { "$ref": "#/entities/FinancingApplicationDocument" },
+      "description": "Documenti scannerizzati caricati nella pratica finanziamento (Anagrafici, Reddito, Altri)."
     }
   }
 }

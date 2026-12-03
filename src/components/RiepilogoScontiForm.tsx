@@ -43,7 +43,8 @@ import {
   hasRiepilogoValuedTradeIn,
 } from '../utils/riepilogoScontiPdfGenerator';
 import {
-  RIEPILOGO_USED_CERTIFIER_EMAIL,
+  RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL,
+  RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL,
   canBackOfficeRoleHandleCompany,
 } from '../constants/packages';
 import {
@@ -882,12 +883,14 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                 Riaperto da <strong>{initialSummary.reopenRequest.reopenedByName}</strong> il{' '}
                 <strong>{formatRiepilogoTimestamp(initialSummary.reopenRequest.reopenedAt)}</strong>
               </p>
-              <div className="mt-2 bg-white border border-amber-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-semibold leading-relaxed">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-700 block mb-0.5">
-                  Indicazioni Back Office su cosa sistemare:
-                </span>
-                {initialSummary.reopenRequest.note}
-              </div>
+              {initialSummary.reopenRequest.note && (
+                <div className="mt-2 bg-white border border-amber-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-semibold leading-relaxed">
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-700 block mb-0.5">
+                    Indicazioni Back Office su cosa sistemare:
+                  </span>
+                  {initialSummary.reopenRequest.note}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -1378,7 +1381,11 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                       <strong>Usato di valore rilevato:</strong> la certificazione del Riepilogo
                       Sconti richiederà la <strong>doppia firma digitale</strong> sia del{' '}
                       <strong>Resp. Vendite Nuovo</strong> sia del{' '}
-                      <strong>Referente Usato ({RIEPILOGO_USED_CERTIFIER_EMAIL})</strong>.
+                      <strong>
+                        Referente Usato (Stefano Palmucci · {RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL}{' '}
+                        o in alternativa Christian Mendola · {RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL})
+                      </strong>
+                      .
                     </span>
                   </div>
                 )}
@@ -2382,7 +2389,7 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                       Puoi salvare le modifiche oppure inviare subito la pratica al{' '}
                       <strong className="text-[#0B1F42]">
                         {requiresUsedCert
-                          ? 'Resp. Vendite Nuovo e Referente Usato (Christian Mendola)'
+                          ? 'Resp. Vendite Nuovo e Referente Usato (Stefano Palmucci / alt. Christian Mendola)'
                           : 'Resp. Vendite Nuovo'}
                       </strong>{' '}
                       per la certificazione con firma digitale. La stampa PDF si abilita solo dopo
@@ -2415,7 +2422,8 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                         <>
                           {' '}
                           Con usato di valore, il documento richiederà la doppia firma digitale
-                          (Resp. Vendite Nuovo + Referente Usato Christian Mendola).
+                          (Resp. Vendite Nuovo + Referente Usato Stefano Palmucci o in alternativa
+                          Christian Mendola).
                         </>
                       ) : showRespUsatoSignature ? (
                         <> Il PDF certificato includerà anche lo spazio visto Rottamazione.</>

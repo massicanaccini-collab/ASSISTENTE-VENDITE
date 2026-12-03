@@ -21,10 +21,11 @@ export type SuiteAppId =
 export type SuiteModuleView =
   | 'hub'
   | 'assistente'
+  | 'gestione_finanziamenti'
   | 'vgf'
   | 'permuta'
   | 'riepilogo_sconti'
-  | 'documents'
+  | 'bo_messages'
   | 'users';
 
 export type DealershipCompanyId = 'palmucci' | 'nuova-4m';
@@ -827,7 +828,7 @@ export interface DiscountSummaryDoc {
   delta: number;
   payload: RiepilogoScontiData;
 
-  // Doppia certificazione quando presente Usato di valore (NON rottamazione) -> Referente Usato christian.mendola@palmucci.it
+  // Doppia certificazione quando presente Usato di valore (NON rottamazione) -> Referente Usato stefano.palmucci@palmucci.it (alternativa christian.mendola@palmucci.it)
   requiresUsedCertification?: boolean;
   usedCertification?: DiscountSummaryUsedCertification | null;
 
@@ -961,6 +962,136 @@ export interface TradeInWhatsAppConfigDoc {
   nuova4mBackupWhatsappNumber?: string;
   updatedAt?: unknown;
 }
+
+// ============================================================================
+// Comunicazioni Back Office -> Venditori Types
+// ============================================================================
+
+export type BackOfficeMessageStatus = 'APERTO' | 'LETTO' | 'RISPOSTO' | 'RISOLTO';
+
+export type BackOfficeMessageDepartment = 'NUOVO_KM0' | 'USATO' | 'GENERALE';
+
+export type BackOfficeMessageCategory =
+  | 'DOCUMENTAZIONE_MANCANTE'
+  | 'CORREZIONE_CONTRATTO'
+  | 'RIEPILOGO_SCONTI'
+  | 'FINANZIAMENTO'
+  | 'PERMUTA_VOLTURA'
+  | 'GENERICO';
+
+export type BackOfficeMessagePriority = 'NORMALE' | 'URGENTE';
+
+export interface BackOfficeMessageDoc {
+  id: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+  status: BackOfficeMessageStatus;
+  company: TradeInCompany;
+  societa: RiepilogoScontiCompany;
+  reparto: BackOfficeMessageDepartment;
+  categoria: BackOfficeMessageCategory;
+  priorita: BackOfficeMessagePriority;
+  senderUid: string;
+  senderName: string;
+  senderRoleLabel: string;
+  recipientUid: string;
+  recipientName: string;
+  clienteRiferimento: string;
+  veicoloRiferimento: string;
+  praticaRiferimento: string;
+  oggetto: string;
+  messaggio: string;
+  readAt: unknown | null;
+  sellerReply: string;
+  sellerRepliedAt: unknown | null;
+  resolvedAt: unknown | null;
+  resolvedByUid: string | null;
+  resolvedByName: string | null;
+  backOfficeFollowUp: string;
+  backOfficeFollowUpAt: unknown | null;
+}
+
+export interface BackOfficeMessageDraft {
+  company: TradeInCompany;
+  reparto: BackOfficeMessageDepartment;
+  categoria: BackOfficeMessageCategory;
+  priorita: BackOfficeMessagePriority;
+  recipientUid: string;
+  recipientName: string;
+  clienteRiferimento?: string;
+  veicoloRiferimento?: string;
+  praticaRiferimento?: string;
+  oggetto: string;
+  messaggio: string;
+}
+
+// ============================================================================
+// Gestione Finanziamenti (Pratiche Salvate + Documenti + Valutazione)
+// ============================================================================
+
+export type FinancingApplicationStatus =
+  | 'BOZZA'
+  | 'IN_VALUTAZIONE'
+  | 'IN_LAVORAZIONE'
+  | 'APPROVATA'
+  | 'INTEGRAZIONE_RICHIESTA'
+  | 'RESPINTA';
+
+export type FinancingDocumentCategory =
+  | 'DOCUMENTI_ANAGRAFICI'
+  | 'DOCUMENTI_DI_REDDITO'
+  | 'SECCI'
+  | 'ALTRI_DOCUMENTI';
+
+export interface FinancingDocumentCounts {
+  DOCUMENTI_ANAGRAFICI: number;
+  DOCUMENTI_DI_REDDITO: number;
+  SECCI: number;
+  ALTRI_DOCUMENTI: number;
+}
+
+export interface FinancingApplicationDoc {
+  id: string;
+  protocollo: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+  status: FinancingApplicationStatus;
+  company: TradeInCompany;
+  societa: FinancingIstruttoriaData['concessionaria'];
+  sellerUid: string;
+  sellerName: string;
+  clienteLabel: string;
+  tipologiaCliente: IstruttoriaClientType;
+  veicoloLabel: string;
+  societaFinanziaria: string;
+  importoDaFinanziare: number;
+  numeroRate: string;
+  importoRata: number;
+  payload: FinancingIstruttoriaData;
+  docCounts: FinancingDocumentCounts;
+  totalDocsCount: number;
+  assignedEvaluatorEmails: string[];
+  submittedAt: unknown | null;
+  evaluatedAt: unknown | null;
+  evaluatedByUid: string | null;
+  evaluatedByName: string | null;
+  evaluatedByEmail: string | null;
+  evaluatorNotes: string;
+}
+
+export interface FinancingApplicationDocumentDoc {
+  id: string;
+  applicationId: string;
+  category: FinancingDocumentCategory;
+  fileName: string;
+  mimeType: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
+  sizeBytes: number;
+  dataUrl: string;
+  uploadedByUid: string;
+  uploadedByName: string;
+  createdAt?: unknown;
+}
+
 
 
 

@@ -5,9 +5,11 @@ import {
   Calculator,
   CarFront,
   CheckCheck,
+  ClipboardList,
   FileCheck2,
   FileSpreadsheet,
   Layers,
+  Mail,
   ShieldCheck,
   Users,
 } from 'lucide-react';
@@ -16,7 +18,13 @@ import type {
   SuiteNotificationItem,
   SuiteNotificationModuleCounts,
 } from '../hooks/useSuiteNotifications';
-import type { DiscountSummaryDoc, SuiteModuleView, UserProfileDoc } from '../types';
+import { canUserManageBackOfficeMessages } from '../services/backOfficeMessageService';
+import type {
+  BackOfficeMessageDoc,
+  DiscountSummaryDoc,
+  SuiteModuleView,
+  UserProfileDoc,
+} from '../types';
 import { PalmucciLogo } from './BrandLogos';
 
 interface SuiteHubProps {
@@ -24,6 +32,7 @@ interface SuiteHubProps {
   onSelectModule: (module: SuiteModuleView) => void;
   pendingUsersCount?: number;
   reopenedSummaries?: DiscountSummaryDoc[];
+  unreadBackOfficeMessages?: BackOfficeMessageDoc[];
   notifications?: SuiteNotificationItem[];
   actionCount?: number;
   unreadNewsCount?: number;
@@ -37,10 +46,18 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
   onSelectModule,
   pendingUsersCount = 0,
   reopenedSummaries = [],
+  unreadBackOfficeMessages = [],
   notifications = [],
   actionCount = 0,
   unreadNewsCount = 0,
-  moduleCounts = { riepilogo_sconti: 0, vgf: 0, permuta: 0, users: 0 },
+  moduleCounts = {
+    riepilogo_sconti: 0,
+    gestione_finanziamenti: 0,
+    bo_messages: 0,
+    vgf: 0,
+    permuta: 0,
+    users: 0,
+  },
   onMarkNotificationRead,
   onMarkAllNewsRead,
 }) => {
@@ -48,12 +65,15 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
   const canUseNuovo = isAdmin || userProfile.allowedApps.includes('assistente_nuovo');
   const canUseUsato = isAdmin || userProfile.allowedApps.includes('assistente_usato');
   const canUseAssistente = canUseNuovo || canUseUsato;
+  const canUseGestioneFinanziamenti = Boolean(userProfile.active);
   const canUseVgf =
     isAdmin ||
     userProfile.allowedApps.includes('certificazione_vgf') ||
     isNuova4mCertifierEmail(userProfile.email);
   const canUsePermuta = Boolean(userProfile.active);
   const canUseRiepilogoSconti = Boolean(userProfile.active);
+  const canUseBackOfficeMessages = Boolean(userProfile.active);
+  const isBackOfficeMessageManager = canUserManageBackOfficeMessages(userProfile);
 
   const roleMeta = SUITE_ROLE_META[userProfile.role];
   const assistenteScopeLabel =
@@ -126,6 +146,42 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold transition-colors cursor-pointer shrink-0 shadow-sm"
           >
             <span>Apri e Correggi Ora</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </section>
+      )}
+
+      {/* Live Seller Notification Banner for Unread Back Office Messages */}
+      {unreadBackOfficeMessages.length > 0 && (
+        <section className="bg-red-50/90 border-2 border-[#B00014]/60 rounded-2xl p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-[#B00014] text-white flex items-center justify-center shrink-0">
+              <Mail className="w-5 h-5" />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <div className="font-display font-extrabold text-sm sm:text-base text-[#0B1F42]">
+                {unreadBackOfficeMessages.length === 1
+                  ? 'Nuova Comunicazione dal Back Office da leggere'
+                  : `${unreadBackOfficeMessages.length} Nuove Comunicazioni dal Back Office da leggere`}
+              </div>
+              <p className="text-xs text-slate-700 leading-relaxed">
+                <strong>{unreadBackOfficeMessages[0].oggetto}</strong> — da{' '}
+                <strong>{unreadBackOfficeMessages[0].senderName}</strong>
+                {unreadBackOfficeMessages[0].clienteRiferimento
+                  ? ` (Cliente: ${unreadBackOfficeMessages[0].clienteRiferimento})`
+                  : ''}
+                {unreadBackOfficeMessages.length > 1
+                  ? ` (+ altri ${unreadBackOfficeMessages.length - 1})`
+                  : ''}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onSelectModule('bo_messages')}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#B00014] hover:bg-[#8E0010] text-white text-xs font-bold transition-colors cursor-pointer shrink-0 shadow-sm"
+          >
+            <span>Apri Messaggi Back Office</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </section>
@@ -271,7 +327,56 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
             </button>
           )}
 
-          {/* Module 2: Certificazione Valore VGF */}
+          {/* Module 2: Gestione Finanziamenti (Istruttoria + Caricamento Documenti + Invio Valutazione) */}
+          {canUseGestioneFinanziamenti && (
+            <button
+              type="button"
+              onClick={() => onSelectModule('gestione_finanziamenti')}
+              className="group text-left bg-white border border-slate-200/90 hover:border-[#B00014] rounded-2xl p-7 shadow-[0_2px_8px_rgba(11,31,66,0.05)] hover:shadow-[0_12px_28px_rgba(176,0,20,0.10)] transition-all duration-200 cursor-pointer flex flex-col justify-between"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-4">
+                  <div className="w-12 h-12 rounded-xl bg-[#B00014] text-white flex items-center justify-center shrink-0">
+                    <ClipboardList className="w-6 h-6" />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {moduleCounts.gestione_finanziamenti > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#B00014] text-white text-[11px] font-bold tabular-nums">
+                        <Bell className="w-3 h-3" />
+                        <span>{moduleCounts.gestione_finanziamenti}</span>
+                      </span>
+                    )}
+                    <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Modulo 02 · Pratiche Finanziarie
+                    </span>
+                  </div>
+                </div>
+
+                <h3 className="font-display text-xl sm:text-2xl font-extrabold text-[#0B1F42] tracking-tight mt-5">
+                  Gestione Finanziamenti
+                </h3>
+                <p className="text-xs font-semibold text-[#B00014] mt-1">
+                  Istruttoria · Carica Documenti Pratica · Valutazione Pratiche
+                </p>
+                <p className="text-sm text-slate-600 mt-2.5 leading-relaxed">
+                  Compilazione e salvataggio istruttoria di finanziamento, caricamento scansioni
+                  (Anagrafici, Reddito, SECCI, Altri Documenti) e invio diretto per valutazione ai
+                  referenti Palmucci e Nuova 4M.
+                </p>
+              </div>
+
+              <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between">
+                <span className="font-display font-bold text-sm text-[#0B1F42] group-hover:text-[#B00014] transition-colors">
+                  Apri Gestione Finanziamenti
+                </span>
+                <span className="w-9 h-9 rounded-lg bg-slate-100 group-hover:bg-[#B00014] text-[#0B1F42] group-hover:text-white flex items-center justify-center transition-colors">
+                  <ArrowRight className="w-4 h-4" />
+                </span>
+              </div>
+            </button>
+          )}
+
+          {/* Module 3: Certificazione Valore VGF */}
           {canUseVgf && (
             <button
               type="button"
@@ -351,8 +456,9 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
                   Accesso Libero Venditori · Certificazione Esclusiva Resp. Usato
                 </p>
                 <p className="text-sm text-slate-600 mt-2.5 leading-relaxed">
-                  Perizia permuta con mappatura danni, 9 foto, firma cliente, validazione esclusiva
-                  del Responsabile Usato, blocco Direzione e certificato PDF post-certificazione.
+                  Perizia permuta con mappatura danni, 9 foto, validazione esclusiva del
+                  Responsabile Usato, blocco Direzione e certificato PDF in pagina unica con firma
+                  autografa di accettazione cliente.
                 </p>
               </div>
 
@@ -405,7 +511,7 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
                 </p>
                 <p className="text-sm text-slate-600 mt-2.5 leading-relaxed">
                   Due sezioni dedicate (Nuovo/Km Zero e Usato): compilazione venditore, verifica,
-                  modifica o riapertura con nota dal Back Office, certificazione digitale con
+                  modifica o riapertura diretta dal Back Office, certificazione digitale con
                   responsabili dedicati e stampa PDF certificato.
                 </p>
               </div>
@@ -420,9 +526,67 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
               </div>
             </button>
           )}
+
+          {/* Module 5: Comunicazioni Back Office (Invio esclusivo Back Office & Admin, Ricezione Venditori) */}
+          {canUseBackOfficeMessages && (
+            <button
+              type="button"
+              onClick={() => onSelectModule('bo_messages')}
+              className="group text-left bg-white border border-slate-200/90 hover:border-[#B00014] rounded-2xl p-7 shadow-[0_2px_8px_rgba(11,31,66,0.05)] hover:shadow-[0_12px_28px_rgba(176,0,20,0.10)] transition-all duration-200 cursor-pointer flex flex-col justify-between"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-4">
+                  <div className="w-12 h-12 rounded-xl bg-[#0B1F42] text-white flex items-center justify-center shrink-0">
+                    <Mail className="w-6 h-6" />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {moduleCounts.bo_messages > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#B00014] text-white text-[11px] font-bold tabular-nums">
+                        <Bell className="w-3 h-3" />
+                        <span>{moduleCounts.bo_messages}</span>
+                      </span>
+                    )}
+                    <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Modulo 05 · Comunicazioni
+                    </span>
+                  </div>
+                </div>
+
+                <h3 className="font-display text-xl sm:text-2xl font-extrabold text-[#0B1F42] tracking-tight mt-5">
+                  Comunicazioni Back Office
+                </h3>
+                <p className="text-xs font-semibold text-[#B00014] mt-1">
+                  {isBackOfficeMessageManager
+                    ? 'Console Invio Back Office → Venditori · Nuovo / Km Zero & Usato'
+                    : 'Avvisi, Documentazione Mancante & Correzioni Pratiche'}
+                </p>
+                <p className="text-sm text-slate-600 mt-2.5 leading-relaxed">
+                  {isBackOfficeMessageManager
+                    ? 'Invia in qualsiasi momento segnalazioni mirate ai venditori per contratti di vendita (Nuovo/Km0 o Usato) da correggere o documentazione mancante, con notifica live e riscontro.'
+                    : 'Consulta i messaggi ricevuti dal Back Office relativi a documentazione mancante o correzioni sui contratti di vendita, conferma la presa visione e invia riscontro.'}
+                </p>
+              </div>
+
+              <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between">
+                <span className="font-display font-bold text-sm text-[#0B1F42] group-hover:text-[#B00014] transition-colors">
+                  {isBackOfficeMessageManager
+                    ? 'Apri Console Comunicazioni'
+                    : 'Apri Messaggi Ricevuti'}
+                </span>
+                <span className="w-9 h-9 rounded-lg bg-slate-100 group-hover:bg-[#B00014] text-[#0B1F42] group-hover:text-white flex items-center justify-center transition-colors">
+                  <ArrowRight className="w-4 h-4" />
+                </span>
+              </div>
+            </button>
+          )}
         </div>
 
-        {!canUseAssistente && !canUseVgf && !canUsePermuta && !canUseRiepilogoSconti && (
+        {!canUseAssistente &&
+          !canUseGestioneFinanziamenti &&
+          !canUseVgf &&
+          !canUsePermuta &&
+          !canUseRiepilogoSconti &&
+          !canUseBackOfficeMessages && (
           <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center">
             <p className="font-display font-bold text-base text-[#0B1F42]">
               Nessun modulo ancora assegnato al tuo profilo

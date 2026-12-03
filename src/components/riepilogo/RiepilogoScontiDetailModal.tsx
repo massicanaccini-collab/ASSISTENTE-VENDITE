@@ -9,6 +9,7 @@ import {
   FileCheck2,
   Loader2,
   Lock,
+  Mail,
   MessageCircle,
   RotateCcw,
   Send,
@@ -27,8 +28,11 @@ import {
   RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL,
   RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
   RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL,
-  RIEPILOGO_USED_CERTIFIER_EMAIL,
+  RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL,
+  RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL,
 } from '../../constants/packages';
+import { canUserManageBackOfficeMessages } from '../../services/backOfficeMessageService';
+import { BackOfficeMessageComposerModal } from '../backoffice/BackOfficeMessageComposerModal';
 import { isBootstrappedAdminEmail } from '../../services/firestoreService';
 import {
   buildRiepilogoCertificationPdfMeta,
@@ -93,8 +97,8 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
   const [usedCertNotes, setUsedCertNotes] = useState('');
   const [rejectMode, setRejectMode] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
-  const [showReopenForm, setShowReopenForm] = useState(false);
-  const [reopenNote, setReopenNote] = useState('');
+  const [confirmReopen, setConfirmReopen] = useState(false);
+  const [showMessageComposer, setShowMessageComposer] = useState(false);
   const [freezeNote, setFreezeNote] = useState(summary.frozenNote || '');
   const [showFreezeForm, setShowFreezeForm] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -126,11 +130,13 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
   const canCertifyUsed = canUserCertifyUsedDiscountSummary(userProfile, summary);
   const canEditBO = canUserEditDiscountSummary(userProfile, summary.company);
   const canReopenForSeller = canUserReopenDiscountSummaryForSeller(userProfile, summary);
+  const canSendBoMessage = canUserManageBackOfficeMessages(userProfile);
   const canPrintPdf = canUserPrintCertifiedDiscountSummary(userProfile, summary);
   const canFreeze = canUserFreezeDiscountSummary(userProfile);
   const isOwnerAdmin = isBootstrappedAdminEmail(userProfile.email);
   const boTeamLabel = getBackOfficeTeamLabel(summary.company);
   const certifierRoleLabel = isUsatoSummary ? 'Certificatore Usato' : 'Resp. Vendite Nuovo';
+  const usedCertifierFullLabel = `Stefano Palmucci (${RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL}) o in alternativa Christian Mendola (${RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL})`;
 
   const cashPkgLabelMap = useMemo(
     () => new Map(catalog.cashPackages.map((p) => [p.id, p.label])),
@@ -161,7 +167,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
       setActionSuccess(
         res.completed
           ? `Documento certificato con firma digitale (${res.certificateCode} · ${res.digitalSignatureCode}). Ora il Back Office può stampare il PDF ufficiale.`
-          : `Firma digitale Resp. Vendite Nuovo apposta (${res.digitalSignatureCode}). In attesa della firma del Referente Usato (${RIEPILOGO_USED_CERTIFIER_EMAIL}) per completare la certificazione.`
+          : `Firma digitale Resp. Vendite Nuovo apposta (${res.digitalSignatureCode}). In attesa della firma del Referente Usato (${usedCertifierFullLabel}) per completare la certificazione.`
       );
       setCertifierNotes('');
     } catch (err) {
@@ -221,7 +227,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
       await resubmitDiscountSummaryForCertification(summary, userProfile);
       setJustResubmitted(true);
       const targetsText = requiresUsedCert
-        ? `Resp. Vendite Nuovo (${waRecipient.name}) e Referente Usato (${RIEPILOGO_USED_CERTIFIER_EMAIL})`
+        ? `Resp. Vendite Nuovo (${waRecipient.name}) e Referente Usato (${usedCertifierFullLabel})`
         : `${certifierRoleLabel} (${waRecipient.name})`;
       setActionSuccess(
         wasInitialBoVerify
@@ -238,20 +244,13 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
   const handleReopenForSeller = async () => {
     setActionError(null);
     setActionSuccess(null);
-    if (reopenNote.trim().length < 3) {
-      setActionError(
-        'Inserisci una spiegazione chiara (almeno 3 caratteri) su cosa il venditore deve sistemare.'
-      );
-      return;
-    }
     setBusyAction('reopen');
     try {
-      await reopenDiscountSummaryForSeller(summary, reopenNote, userProfile);
+      await reopenDiscountSummaryForSeller(summary, userProfile);
       setActionSuccess(
-        `Pratica riaperta per il venditore ${summary.sellerName}. Il venditore riceverà una notifica nella Suite con la tua nota di correzione.`
+        `Riepilogo Sconti riaperto per il venditore ${summary.sellerName}. Se vuoi spiegare cosa sistemare o richiedere documenti, puoi usare il pulsante “Invia Messaggio al Venditore”.`
       );
-      setShowReopenForm(false);
-      setReopenNote('');
+      setConfirmReopen(false);
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : 'Errore durante la riapertura per il venditore.'
@@ -583,7 +582,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     </div>
                   ) : (
                     <div className="text-[11px] text-slate-500 mt-1">
-                      In attesa di Christian Mendola ({RIEPILOGO_USED_CERTIFIER_EMAIL})
+                      In attesa di {usedCertifierFullLabel}
                     </div>
                   )}
                 </div>
@@ -602,12 +601,14 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 Riaperto da <strong>{summary.reopenRequest.reopenedByName}</strong> il{' '}
                 <strong>{formatRiepilogoTimestamp(summary.reopenRequest.reopenedAt)}</strong>
               </p>
-              <div className="bg-white border border-orange-200 rounded-lg px-3 py-2 font-semibold text-slate-900">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-orange-700 block mb-0.5">
-                  Nota inviata al venditore:
-                </span>
-                {summary.reopenRequest.note}
-              </div>
+              {summary.reopenRequest.note && (
+                <div className="bg-white border border-orange-200 rounded-lg px-3 py-2 font-semibold text-slate-900">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-orange-700 block mb-0.5">
+                    Nota collegata alla riapertura:
+                  </span>
+                  {summary.reopenRequest.note}
+                </div>
+              )}
             </div>
           )}
 
@@ -626,7 +627,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     venditore oppure inviarla a{' '}
                     <strong>
                       {requiresUsedCert
-                        ? `Resp. Vendite Nuovo (${waRecipient.name}) + Referente Usato (${RIEPILOGO_USED_CERTIFIER_EMAIL})`
+                        ? `Resp. Vendite Nuovo (${waRecipient.name}) + Referente Usato (${usedCertifierFullLabel})`
                         : `${certifierRoleLabel} (${waRecipient.name})`}
                     </strong>{' '}
                     per la certificazione con firma digitale.
@@ -1433,7 +1434,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                         {' '}
                         Essendo presente un <strong>usato di valore</strong>, per completare la
                         certificazione servirà anche la firma di{' '}
-                        <strong>Christian Mendola ({RIEPILOGO_USED_CERTIFIER_EMAIL})</strong>.
+                        <strong>{usedCertifierFullLabel}</strong>.
                       </>
                     )}
                   </p>
@@ -1537,7 +1538,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 </div>
                 <p className="mt-0.5">
                   In attesa della certificazione lato Usato da parte di{' '}
-                  <strong>Christian Mendola ({RIEPILOGO_USED_CERTIFIER_EMAIL})</strong> per
+                  <strong>{usedCertifierFullLabel}</strong> per
                   completare la pratica e abilitare la stampa PDF al Back Office.
                 </p>
               </div>
@@ -1689,51 +1690,75 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
               </div>
             )}
 
-          {/* 2. Back Office Operational Panel (Modify, Save, Send to Certifiers, Reopen for Seller, Print Certified PDF) */}
-          {canEditBO && (
+          {/* 2. Back Office / Owner Operational Panel (Modify, Send to Certifiers, Independent Reopen, Independent Messaging, Print PDF) */}
+          {(canEditBO || canSendBoMessage) && (
             <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <div className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
-                    Operazioni Riservate · {boTeamLabel}
+                    Operazioni Riservate · {canEditBO ? boTeamLabel : 'Direzione / Admin'}
                   </div>
                   <p className="text-xs text-slate-600 mt-0.5">
-                    Puoi modificare direttamente i dati e inviare la pratica alla certificazione (
-                    {requiresUsedCert
-                      ? `${waRecipient.name} + Christian Mendola`
-                      : waRecipient.name}
-                    ), oppure riaprire il file al venditore con una nota di correzione.
+                    {canEditBO ? (
+                      <>
+                        Puoi modificare i dati e inviare la pratica alla certificazione (
+                        {requiresUsedCert
+                          ? `${waRecipient.name} + Stefano Palmucci / alt. Christian Mendola`
+                          : waRecipient.name}
+                        ), riaprire il Riepilogo Sconti al venditore oppure inviare un messaggio
+                        separato al venditore.
+                      </>
+                    ) : (
+                      <>
+                        Puoi riaprire il Riepilogo Sconti al venditore oppure inviare un messaggio
+                        operativo separato al venditore.
+                      </>
+                    )}
                   </p>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                <button
-                  type="button"
-                  disabled={summary.isFrozen || busyAction !== null}
-                  onClick={() => onRequestBackOfficeEdit(summary)}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0B1F42] hover:bg-[#16356B] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  <Edit3 className="w-4 h-4" />
-                  <span>Modifica Documento</span>
-                </button>
+                {canEditBO && (
+                  <button
+                    type="button"
+                    disabled={summary.isFrozen || busyAction !== null}
+                    onClick={() => onRequestBackOfficeEdit(summary)}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0B1F42] hover:bg-[#16356B] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                    <span>Modifica Documento</span>
+                  </button>
+                )}
 
                 {canReopenForSeller && !summary.isFrozen && (
                   <button
                     type="button"
                     disabled={busyAction !== null}
                     onClick={() => {
-                      setShowReopenForm((prev) => !prev);
+                      setConfirmReopen((prev) => !prev);
                       setActionError(null);
                     }}
                     className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-orange-400 bg-orange-50 hover:bg-orange-100 text-orange-900 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
                   >
                     <RotateCcw className="w-4 h-4 text-orange-700" />
-                    <span>Riapri per Correzione Venditore</span>
+                    <span>Riapri Riepilogo Sconti</span>
                   </button>
                 )}
 
-                {summary.status === 'IN_VERIFICA_BO' && !summary.isFrozen && (
+                {canSendBoMessage && (
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() => setShowMessageComposer(true)}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Mail className="w-4 h-4 text-indigo-700" />
+                    <span>Invia Messaggio al Venditore</span>
+                  </button>
+                )}
+
+                {canEditBO && summary.status === 'IN_VERIFICA_BO' && !summary.isFrozen && (
                   <button
                     type="button"
                     disabled={busyAction !== null}
@@ -1753,7 +1778,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                   </button>
                 )}
 
-                {summary.status === 'MODIFICATO_BO' && !summary.isFrozen && (
+                {canEditBO && summary.status === 'MODIFICATO_BO' && !summary.isFrozen && (
                   <button
                     type="button"
                     disabled={busyAction !== null}
@@ -1769,27 +1794,28 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                   </button>
                 )}
 
-                {canPrintPdf ? (
-                  <button
-                    type="button"
-                    onClick={handleDownloadCertifiedPdf}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors cursor-pointer shadow-sm"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>Stampa PDF Certificato</span>
-                  </button>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 text-[11px] font-semibold text-slate-500">
-                    <Lock className="w-3.5 h-3.5" />
-                    <span>
-                      {summary.isFrozen
-                        ? 'Stampa disabilitata: pratica congelata'
-                        : 'Stampa PDF abilitata solo dopo certificazione'}
+                {canEditBO &&
+                  (canPrintPdf ? (
+                    <button
+                      type="button"
+                      onClick={handleDownloadCertifiedPdf}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors cursor-pointer shadow-sm"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>Stampa PDF Certificato</span>
+                    </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 text-[11px] font-semibold text-slate-500">
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>
+                        {summary.isFrozen
+                          ? 'Stampa disabilitata: pratica congelata'
+                          : 'Stampa PDF abilitata solo dopo certificazione'}
+                      </span>
                     </span>
-                  </span>
-                )}
+                  ))}
 
-                {summary.status === 'IN_ATTESA' && !summary.isFrozen && waSollecitoUrl && (
+                {canEditBO && summary.status === 'IN_ATTESA' && !summary.isFrozen && waSollecitoUrl && (
                   <a
                     href={waSollecitoUrl}
                     target="_blank"
@@ -1805,28 +1831,20 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 )}
               </div>
 
-              {/* Inline Back Office Reopen Form with Editable Note for Seller */}
-              {showReopenForm && !summary.isFrozen && (
-                <div className="bg-orange-50 border border-orange-300 rounded-xl p-4 space-y-3 mt-2">
-                  <div>
-                    <label className="block text-xs font-bold text-orange-950">
-                      Cosa deve sistemare il venditore ({summary.sellerName})?{' '}
-                      <span className="text-[#B00014]">*</span>
-                    </label>
-                    <p className="text-[11px] text-orange-800 mt-0.5">
-                      Il file verrà riaperto esclusivamente al venditore con una notifica in Suite e
-                      questo messaggio ben visibile nel modulo di correzione.
+              {/* Clean Reopen Confirmation (Decoupled from Messaging — No Mandatory Note) */}
+              {confirmReopen && !summary.isFrozen && (
+                <div className="bg-orange-50 border border-orange-300 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 mt-2">
+                  <div className="text-xs text-orange-950 space-y-0.5">
+                    <div className="font-bold text-orange-900">
+                      Confermi la riapertura del Riepilogo Sconti per {summary.sellerName}?
+                    </div>
+                    <p className="text-[11px] text-orange-800">
+                      Il documento tornerà modificabile dal venditore (eventuali firme precedenti
+                      verranno azzerate). Per inviare comunicazioni o richiedere documenti usa il
+                      pulsante “Invia Messaggio al Venditore”.
                     </p>
                   </div>
-                  <textarea
-                    rows={3}
-                    maxLength={1000}
-                    value={reopenNote}
-                    onChange={(e) => setReopenNote(e.target.value)}
-                    placeholder="Es. Verificare l’importo dell’incentivo rottamazione e correggere la valutazione della permuta secondo Eurotax..."
-                    className="w-full rounded-lg border border-orange-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-orange-600"
-                  />
-                  <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
                       disabled={busyAction !== null}
@@ -1838,15 +1856,12 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                       ) : (
                         <RotateCcw className="w-3.5 h-3.5" />
                       )}
-                      <span>Conferma Riapertura e Avvisa Venditore</span>
+                      <span>Conferma Riapertura</span>
                     </button>
                     <button
                       type="button"
                       disabled={busyAction !== null}
-                      onClick={() => {
-                        setShowReopenForm(false);
-                        setReopenNote('');
-                      }}
+                      onClick={() => setConfirmReopen(false)}
                       className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                     >
                       Annulla
@@ -1981,7 +1996,10 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 <span>
                   {' '}
                   · <strong>Referente Usato:</strong>{' '}
-                  <strong className="text-indigo-800">{RIEPILOGO_USED_CERTIFIER_EMAIL}</strong>
+                  <strong className="text-indigo-800">
+                    {RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL}
+                  </strong>{' '}
+                  (alternativa: <strong>{RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL}</strong>)
                 </span>
               )}
             </div>
@@ -1998,6 +2016,30 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
           </div>
         </div>
       </div>
+
+      {/* Independent Back Office -> Seller Message Composer Modal */}
+      {showMessageComposer && canSendBoMessage && (
+        <BackOfficeMessageComposerModal
+          userProfile={userProfile}
+          prefill={{
+            company: summary.company,
+            reparto: isUsatoSummary ? 'USATO' : 'NUOVO_KM0',
+            categoria: 'RIEPILOGO_SCONTI',
+            recipientUid: summary.sellerUid,
+            recipientName: summary.sellerName,
+            clienteRiferimento: `${summary.clienteCognome ?? data.clienteCognome ?? ''} ${summary.clienteNome ?? data.clienteNome ?? ''}`.trim(),
+            veicoloRiferimento: `${summary.marca} ${summary.modello}${isUsatoSummary && usatoDetails.targa ? ` · ${usatoDetails.targa}` : ''}`.trim(),
+            praticaRiferimento: summary.protocollo,
+            oggetto: `Segnalazione pratica ${summary.protocollo}`,
+          }}
+          onClose={() => setShowMessageComposer(false)}
+          onSent={(created) => {
+            setActionSuccess(
+              `Messaggio “${created.oggetto}” inviato al venditore ${created.recipientName} con notifica immediata.`
+            );
+          }}
+        />
+      )}
     </div>
   );
 };

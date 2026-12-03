@@ -791,7 +791,13 @@ export function isNuova4mCertifierEmail(email?: string | null): boolean {
 export const RIEPILOGO_PALMUCCI_PRIMARY_CERTIFIER_EMAIL = 'simone.petroni@palmucci.it';
 export const RIEPILOGO_PALMUCCI_BACKUP_CERTIFIER_EMAIL = 'maurizio.meoni@palmucci.it';
 export const RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL = 'massimiliano.parenti@palmucci.it';
-export const RIEPILOGO_USED_CERTIFIER_EMAIL = 'christian.mendola@palmucci.it';
+export const RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL = 'stefano.palmucci@palmucci.it';
+export const RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL = 'christian.mendola@palmucci.it';
+export const RIEPILOGO_USED_CERTIFIER_EMAIL = RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL;
+export const RIEPILOGO_USED_CERTIFIER_EMAILS = [
+  RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL,
+  RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL,
+] as const;
 
 // Certificatori dedicati Riepilogo Sconti USATO
 export const RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL = 'stefano.palmucci@palmucci.it';
@@ -818,7 +824,11 @@ export function isRiepilogoNuova4mCertifierEmail(email?: string | null): boolean
 }
 
 export function isRiepilogoUsedCertifierEmail(email?: string | null): boolean {
-  return (email ?? '').trim().toLowerCase() === RIEPILOGO_USED_CERTIFIER_EMAIL;
+  const normalized = (email ?? '').trim().toLowerCase();
+  return (
+    normalized === RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL ||
+    normalized === RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL
+  );
 }
 
 export function isRiepilogoUsatoPalmucciCertifierEmail(email?: string | null): boolean {
@@ -845,17 +855,15 @@ export function isAnyRiepilogoUsatoCertifierEmail(email?: string | null): boolea
 }
 
 export function isStrictlyUsatoCertifierEmail(email?: string | null): boolean {
-  return (
-    isRiepilogoUsatoPalmucciCertifierEmail(email) ||
-    isRiepilogoUsatoNuova4mPrimaryCertifierEmail(email)
-  );
+  return isRiepilogoUsatoNuova4mPrimaryCertifierEmail(email);
 }
 
 export function isAnyRiepilogoCertifierEmail(email?: string | null): boolean {
   return (
     isRiepilogoPalmucciCertifierEmail(email) ||
     isRiepilogoNuova4mCertifierEmail(email) ||
-    isAnyRiepilogoUsatoCertifierEmail(email)
+    isAnyRiepilogoUsatoCertifierEmail(email) ||
+    isRiepilogoUsedCertifierEmail(email)
   );
 }
 
@@ -896,6 +904,57 @@ export function getSuiteCompanyMeta(company?: TradeInCompany | null): {
   shortLabel: string;
 } {
   return TRADE_IN_COMPANIES.find((c) => c.value === company) || TRADE_IN_COMPANIES[0];
+}
+
+// ============================================================================
+// Gestione Finanziamenti — Referenti Valutazione Pratiche
+// ============================================================================
+
+export const FINANCING_PALMUCCI_EVALUATOR_EMAIL = 'enrico.gori@palmucci.it';
+
+export const FINANCING_NUOVA4M_EVALUATOR_EMAILS = [
+  'silvia.bondi@nuova4m.it',
+  'eleonora.bacarelli@palmucci.it',
+] as const;
+
+export function isFinancingPalmucciEvaluatorEmail(email?: string | null): boolean {
+  return (email ?? '').trim().toLowerCase() === FINANCING_PALMUCCI_EVALUATOR_EMAIL;
+}
+
+export function isFinancingNuova4mEvaluatorEmail(email?: string | null): boolean {
+  const normalized = (email ?? '').trim().toLowerCase();
+  return (FINANCING_NUOVA4M_EVALUATOR_EMAILS as readonly string[]).includes(normalized);
+}
+
+export function isAnyFinancingEvaluatorEmail(email?: string | null): boolean {
+  return (
+    isFinancingPalmucciEvaluatorEmail(email) ||
+    isFinancingNuova4mEvaluatorEmail(email)
+  );
+}
+
+export function canEmailEvaluateFinancingCompany(
+  email: string | null | undefined,
+  company: TradeInCompany
+): boolean {
+  if (company === 'NUOVA 4M SRL') {
+    return isFinancingNuova4mEvaluatorEmail(email);
+  }
+  return isFinancingPalmucciEvaluatorEmail(email);
+}
+
+export function getFinancingEvaluatorEmailsForCompany(company: TradeInCompany): string[] {
+  if (company === 'NUOVA 4M SRL') {
+    return [...FINANCING_NUOVA4M_EVALUATOR_EMAILS];
+  }
+  return [FINANCING_PALMUCCI_EVALUATOR_EMAIL];
+}
+
+export function getFinancingEvaluatorLabelsForCompany(company: TradeInCompany): string {
+  if (company === 'NUOVA 4M SRL') {
+    return 'Silvia Bondi (silvia.bondi@nuova4m.it) e Eleonora Bacarelli (eleonora.bacarelli@palmucci.it)';
+  }
+  return 'Enrico Gori (enrico.gori@palmucci.it)';
 }
 
 export const TRADE_IN_PURCHASE_TYPES: TradeInPurchaseType[] = ['Nuovo', 'Km Zero', 'Usato'];

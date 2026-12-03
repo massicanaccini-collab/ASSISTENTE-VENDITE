@@ -4,6 +4,15 @@ import {
   isNuova4mCertifierEmail,
 } from '../constants/packages';
 import {
+  BACKOFFICE_MESSAGE_DEPARTMENT_LABELS,
+  canUserManageBackOfficeMessageForCompany,
+  subscribeBackOfficeMessages,
+} from '../services/backOfficeMessageService';
+import {
+  canUserEvaluateFinancingApplication,
+  subscribeFinancingApplications,
+} from '../services/financingApplicationService';
+import {
   canSellerEditReopenedDiscountSummary,
   canUserCertifyDiscountSummary,
   canUserCertifyUsedDiscountSummary,
@@ -15,7 +24,9 @@ import {
 import { canUserCertifyTradeIn, subscribeTradeIns } from '../services/tradeInService';
 import { subscribeVgfRequests, timestampToMillis } from '../services/vgfService';
 import type {
+  BackOfficeMessageDoc,
   DiscountSummaryDoc,
+  FinancingApplicationDoc,
   SuiteModuleView,
   TradeInDoc,
   UserProfileDoc,
@@ -41,6 +52,8 @@ export interface SuiteNotificationItem {
 
 export interface SuiteNotificationModuleCounts {
   riepilogo_sconti: number;
+  gestione_finanziamenti: number;
+  bo_messages: number;
   vgf: number;
   permuta: number;
   users: number;
@@ -132,6 +145,8 @@ export function useSuiteNotifications({
   pendingUsersCount,
 }: UseSuiteNotificationsParams) {
   const [summaries, setSummaries] = useState<DiscountSummaryDoc[]>([]);
+  const [boMessages, setBoMessages] = useState<BackOfficeMessageDoc[]>([]);
+  const [financingApps, setFinancingApps] = useState<FinancingApplicationDoc[]>([]);
   const [vgfRequests, setVgfRequests] = useState<VgfRequestDoc[]>([]);
   const [tradeIns, setTradeIns] = useState<TradeInDoc[]>([]);
   const [readSignatures, setReadSignatures] = useState<Set<string>>(() => new Set());
@@ -204,10 +219,49 @@ export function useSuiteNotifications({
     return () => unsub();
   }, [userProfile, canUsePermuta]);
 
+  // Live subscription: Comunicazioni Back Office (all active Suite users)
+  useEffect(() => {
+    if (!userProfile || !userProfile.active) {
+      setBoMessages([]);
+      return;
+    }
+    const unsub = subscribeBackOfficeMessages(
+      userProfile,
+      (items) => setBoMessages(items),
+      () => {
+        // Non-blocking in notification center
+      }
+    );
+    return () => unsub();
+  }, [userProfile]);
+
+  // Live subscription: Gestione Finanziamenti (all active Suite users)
+  useEffect(() => {
+    if (!userProfile || !userProfile.active) {
+      setFinancingApps([]);
+      return;
+    }
+    const unsub = subscribeFinancingApplications(
+      userProfile,
+      (items) => setFinancingApps(items),
+      () => {
+        // Non-blocking in notification center
+      }
+    );
+    return () => unsub();
+  }, [userProfile]);
+
   const reopenedSummaries = useMemo(() => {
     if (!userProfile) return [];
     return summaries.filter((s) => canSellerEditReopenedDiscountSummary(userProfile, s));
   }, [summaries, userProfile]);
+
+  const unreadBackOfficeMessages = useMemo(() => {
+    if (!userProfile) return [];
+    return boMessages.filter(
+      (m) => m.recipientUid === userProfile.uid && m.status === 'APERTO'
+    );
+  }, [boMessages, userProfile]);
 
   const notifications = useMemo<SuiteNotificationItem[]>(() => {
     if (!userProfile || !userProfile.active) return [];
@@ -216,6 +270,116 @@ export function useSuiteNotifications({
     const items: SuiteNotificationItem[] = [];
     const isBackOffice = canUserEditDiscountSummary(userProfile);
     const isExecutive = userProfile.role === 'titolare' || userProfile.role === 'admin';
+
+    // -----------------------------------------------------------------------
+    // 0. COMUNICAZIONI BACK OFFICE -> VENDITORI
+    // -----------------------------------------------------------------------
+    boMessages.forEach((m) => {
+      const ts =
+        timestampToMillis(m.updatedAt) ||
+        timestampToMillis(m.createdAt) ||
+        0;
+      const isRecipient = m.recipientUid === userProfile.uid;
+      const canManageThis = canUserManageBackOfficeMessageForCompany(userProfile, m.company);
+      const depLabel = BACKOFFICE_MESSAGE_DEPARTMENT_LABELS[m.reparto];
+      const refParts = [m.clienteRiferimento, m.veicoloRiferimento, m.praticaRiferimento]
+        .filter(Boolean)
+        .join(' · ');
+
+      if (isRecipient && m.status === 'APERTO') {
+        const sig = `bom:open:${m.id}:${timestampToMillis(m.backOfficeFollowUpAt) || ts}`;
+        items.push({
+          id: `bom-open-${m.id}`,
+          signature: sig,
+          kind: 'action',
+          priority: 'urgent',
+          module: 'bo_messages',
+          moduleLabel: 'Messaggi Back Office',
+          title: `${m.priorita === 'URGENTE' ? '[URGENTE] ' : ''}${m.oggetto}`,
+          subtitle: `${depLabel}${refParts ? ` · ${refParts}` : ''} — Da ${m.senderName}: ${m.messaggio}`,
+          timestampMs: ts,
+          read: false,
+        });
+      } else if (canManageThis && m.status === 'RISPOSTO') {
+        const sig = `bom:reply:${m.id}:${timestampToMillis(m.sellerRepliedAt) || ts}`;
+        items.push({
+          id: `bom-reply-${m.id}`,
+          signature: sig,
+          kind: 'action',
+          priority: 'normal',
+          module: 'bo_messages',
+          moduleLabel: 'Messaggi Back Office',
+          title: `Risposta venditore ${m.recipientName}: ${m.oggetto}`,
+          subtitle: m.sellerReply || `${depLabel} · Verifica e segna risolto`,
+          timestampMs: ts,
+          read: false,
+        });
+      }
+    });
+
+    // -----------------------------------------------------------------------
+    // 0.5 GESTIONE FINANZIAMENTI
+    // -----------------------------------------------------------------------
+    financingApps.forEach((f) => {
+      const ts =
+        timestampToMillis(f.updatedAt) ||
+        timestampToMillis(f.submittedAt) ||
+        timestampToMillis(f.createdAt) ||
+        0;
+      const isRecent = ts === 0 || ts >= cutoffMs;
+      const isOwn = f.sellerUid === userProfile.uid;
+      const isEvaluator = canUserEvaluateFinancingApplication(userProfile, f.company);
+      const summaryLine = `${f.protocollo} · ${f.clienteLabel} · ${f.veicoloLabel}`;
+
+      if (f.status === 'IN_VALUTAZIONE' && isEvaluator) {
+        items.push({
+          id: `fin-eval-${f.id}`,
+          signature: `fin:eval:${f.id}:${timestampToMillis(f.submittedAt) || ts}`,
+          kind: 'action',
+          priority: 'urgent',
+          module: 'gestione_finanziamenti',
+          moduleLabel: 'Gestione Finanziamenti',
+          title: `Pratica finanziamento da valutare: ${f.protocollo}`,
+          subtitle: `${f.clienteLabel} (${f.societa}) · ${f.totalDocsCount} documenti · Venditore: ${f.sellerName}`,
+          timestampMs: ts,
+          read: false,
+        });
+      } else if (f.status === 'INTEGRAZIONE_RICHIESTA' && isOwn) {
+        items.push({
+          id: `fin-integ-${f.id}`,
+          signature: `fin:integ:${f.id}:${timestampToMillis(f.evaluatedAt) || ts}`,
+          kind: 'action',
+          priority: 'urgent',
+          module: 'gestione_finanziamenti',
+          moduleLabel: 'Gestione Finanziamenti',
+          title: `Integrazione finanziamento richiesta: ${f.protocollo}`,
+          subtitle: f.evaluatorNotes
+            ? `${f.clienteLabel} — ${f.evaluatorNotes}`
+            : `${summaryLine} · Verifica richiesta del referente`,
+          timestampMs: ts,
+          read: false,
+        });
+      } else if (isRecent && isOwn && (f.status === 'APPROVATA' || f.status === 'RESPINTA' || f.status === 'IN_LAVORAZIONE')) {
+        const sig = `fin:status:${f.id}:${f.status}:${timestampToMillis(f.evaluatedAt) || ts}`;
+        items.push({
+          id: `fin-status-${f.id}`,
+          signature: sig,
+          kind: 'news',
+          priority: f.status === 'RESPINTA' ? 'urgent' : 'normal',
+          module: 'gestione_finanziamenti',
+          moduleLabel: 'Gestione Finanziamenti',
+          title:
+            f.status === 'APPROVATA'
+              ? `Finanziamento approvato: ${f.protocollo}`
+              : f.status === 'RESPINTA'
+                ? `Finanziamento respinto: ${f.protocollo}`
+                : `Finanziamento in lavorazione: ${f.protocollo}`,
+          subtitle: f.evaluatorNotes ? `${f.clienteLabel} · ${f.evaluatorNotes}` : summaryLine,
+          timestampMs: ts,
+          read: readSignatures.has(sig),
+        });
+      }
+    });
 
     // -----------------------------------------------------------------------
     // 1. RIEPILOGHI SCONTI (NUOVO / KM ZERO & USATO)
@@ -313,7 +477,7 @@ export function useSuiteNotifications({
         emittedAction = true;
       }
 
-      // Referente Usato certification action on Nuovo/Km0 with valued trade-in (christian.mendola@palmucci.it)
+      // Referente Usato certification action on Nuovo/Km0 with valued trade-in (stefano.palmucci@palmucci.it / alt. christian.mendola@palmucci.it)
       if (
         !emittedAction &&
         s.status === 'IN_ATTESA' &&
@@ -655,6 +819,8 @@ export function useSuiteNotifications({
   }, [
     userProfile,
     summaries,
+    boMessages,
+    financingApps,
     vgfRequests,
     tradeIns,
     isSuiteAdmin,
@@ -753,6 +919,8 @@ export function useSuiteNotifications({
   const moduleCounts = useMemo<SuiteNotificationModuleCounts>(() => {
     const counts: SuiteNotificationModuleCounts = {
       riepilogo_sconti: 0,
+      gestione_finanziamenti: 0,
+      bo_messages: 0,
       vgf: 0,
       permuta: 0,
       users: 0,
@@ -760,6 +928,8 @@ export function useSuiteNotifications({
     notifications.forEach((n) => {
       if (n.kind === 'action' || !n.read) {
         if (n.module === 'riepilogo_sconti') counts.riepilogo_sconti += 1;
+        else if (n.module === 'gestione_finanziamenti') counts.gestione_finanziamenti += 1;
+        else if (n.module === 'bo_messages') counts.bo_messages += 1;
         else if (n.module === 'vgf') counts.vgf += 1;
         else if (n.module === 'permuta') counts.permuta += 1;
         else if (n.module === 'users') counts.users += 1;
@@ -777,6 +947,7 @@ export function useSuiteNotifications({
     totalBadgeCount,
     moduleCounts,
     reopenedSummaries,
+    unreadBackOfficeMessages,
     markItemRead,
     markAllNewsRead,
     liveToast,

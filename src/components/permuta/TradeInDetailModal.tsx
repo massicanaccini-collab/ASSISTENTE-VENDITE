@@ -114,8 +114,8 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
   const [freezeNoteInput, setFreezeNoteInput] = useState<string>(tradeIn.frozenNote || '');
   const [showFreezeBox, setShowFreezeBox] = useState(false);
 
-  // PDF options
-  const [includePhotosInPdf, setIncludePhotosInPdf] = useState(true);
+  // PDF options (default single-page A4 certificate ready for handwritten customer signature)
+  const [includePhotosInPdf, setIncludePhotosInPdf] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
@@ -412,7 +412,7 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
                         onChange={(e) => setIncludePhotosInPdf(e.target.checked)}
                         className="w-3.5 h-3.5 rounded border-slate-300 text-[#0B1F42]"
                       />
-                      <span>Includi allegato fotografico ({tradeIn.photoCount} foto)</span>
+                      <span>Allega anche foglio foto separato ({tradeIn.photoCount} foto, pag. 2)</span>
                     </label>
                   )}
                   <button
@@ -666,7 +666,15 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
               </div>
               <div>
                 <div className="text-slate-500">Intestatario Permuta</div>
-                <div className="font-semibold text-[#0B1F42] mt-0.5">{tradeIn.tradeInOwner}</div>
+                <div className="font-semibold text-[#0B1F42] mt-0.5 flex flex-wrap items-center gap-1.5">
+                  <span>{tradeIn.tradeInOwner}</span>
+                  {tradeIn.tradeInOwner.trim().toLowerCase() !==
+                    tradeIn.customerName.trim().toLowerCase() && (
+                    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
+                      Diverso da acquirente
+                    </span>
+                  )}
+                </div>
               </div>
               <div>
                 <div className="text-slate-500">Pneumatici Residui</div>
@@ -759,21 +767,6 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
             )}
           </section>
 
-          {/* Customer Signature Preview */}
-          {tradeIn.customerSignature && (
-            <section className="space-y-2">
-              <h3 className="font-display font-bold text-sm text-[#0B1F42] pb-1.5 border-b border-slate-200">
-                Firma Cliente Acquisita
-              </h3>
-              <div className="p-3 rounded-xl border border-slate-200 bg-white inline-block">
-                <img
-                  src={tradeIn.customerSignature}
-                  alt="Firma cliente"
-                  className="max-h-24 w-auto object-contain"
-                />
-              </div>
-            </section>
-          )}
         </div>
       </div>
 

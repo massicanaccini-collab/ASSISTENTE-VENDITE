@@ -279,11 +279,13 @@ export function canUserEditDiscountSummary(
 }
 
 export function canUserReopenDiscountSummaryForSeller(
-  userProfile: Pick<UserProfileDoc, 'role'>,
+  userProfile: Pick<UserProfileDoc, 'role' | 'email'>,
   summary: Pick<DiscountSummaryDoc, 'company' | 'isFrozen'>
 ): boolean {
   return (
-    canBackOfficeRoleHandleCompany(userProfile.role, summary.company) && !summary.isFrozen
+    (canBackOfficeRoleHandleCompany(userProfile.role, summary.company) ||
+      isBootstrappedAdminEmail(userProfile.email)) &&
+    !summary.isFrozen
   );
 }
 
@@ -1095,7 +1097,7 @@ export async function certifyDiscountSummaryUsed(
 }> {
   if (!canUserCertifyUsedDiscountSummary(userProfile, summary)) {
     throw new Error(
-      'Non sei autorizzato alla certificazione lato Usato (riservata a christian.mendola@palmucci.it per pratiche con usato di valore).'
+      'Non sei autorizzato alla certificazione lato Usato (riservata a stefano.palmucci@palmucci.it o in alternativa christian.mendola@palmucci.it per pratiche con usato di valore).'
     );
   }
   if (summary.isFrozen) {
@@ -1337,10 +1339,10 @@ export async function resubmitDiscountSummaryForCertification(
 
 export async function reopenDiscountSummaryForSeller(
   summary: DiscountSummaryDoc,
-  reopenNote: string,
-  userProfile: UserProfileDoc
+  userProfile: UserProfileDoc,
+  reopenNote = ''
 ): Promise<void> {
-  if (!canBackOfficeRoleHandleCompany(userProfile.role, summary.company)) {
+  if (!canUserReopenDiscountSummaryForSeller(userProfile, summary)) {
     throw new Error(
       `Solo il personale di ${getBackOfficeTeamLabel(summary.company)} può riaprire il documento per il venditore.`
     );
@@ -1349,11 +1351,6 @@ export async function reopenDiscountSummaryForSeller(
     throw new Error('Pratica congelata dalla Direzione: impossibile riaprire.');
   }
   const cleanNote = reopenNote.trim().slice(0, 1000);
-  if (cleanNote.length < 3) {
-    throw new Error(
-      'Inserisci una nota chiara (almeno 3 caratteri) per spiegare al venditore cosa sistemare.'
-    );
-  }
 
   const boUid = auth.currentUser?.uid || userProfile.uid;
   const boName = (
@@ -1732,7 +1729,9 @@ export function buildRiepilogoWhatsAppUrl(
         `Totale Effettivo: ${formatEuro(summary.totaleEffettivo)}`,
         `Delta: ${deltaStr}`,
         ...(doesSummaryRequireUsedCert(summary)
-          ? ['Doppia certificazione richiesta: Resp. Vendite Nuovo + Referente Usato (Christian Mendola)']
+          ? [
+              'Doppia certificazione richiesta: Resp. Vendite Nuovo + Referente Usato (Stefano Palmucci / alt. Christian Mendola)',
+            ]
           : []),
         ...(kind === 'REINVIO_BO' && summary.backOfficeEditNotes
           ? [`Nota modifica Back Office: ${summary.backOfficeEditNotes}`]

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -7,15 +7,31 @@ import {
   CheckCircle2,
   Copy,
   CreditCard,
-  Download,
   FileSignature,
   FileSpreadsheet,
+  FolderUp,
+  Loader2,
   Lock,
   RotateCcw,
+  Save,
+  Send,
   User,
   UserPlus,
 } from 'lucide-react';
+import { getFinancingEvaluatorLabelsForCompany } from '../constants/packages';
+import {
+  deleteFinancingApplicationDocument,
+  mapConcessionariaToCompany,
+  saveFinancingApplicationDraft,
+  submitFinancingApplicationForEvaluation,
+  subscribeFinancingApplicationDocuments,
+  uploadFinancingApplicationDocument,
+} from '../services/financingApplicationService';
 import type {
+  FinancingApplicationDoc,
+  FinancingApplicationDocumentDoc,
+  FinancingDocumentCategory,
+  FinancingDocumentCounts,
   FinancingIstruttoriaData,
   IstruttoriaActivityType,
   IstruttoriaCitizenship,
@@ -36,12 +52,15 @@ import type {
   UserProfileDoc,
 } from '../types';
 import { formatEuro } from '../utils/currency';
-import { downloadFinancingIstruttoriaPdf } from '../utils/istruttoriaPdfGenerator';
+import { FinancingDocumentUploadPanel } from './finanziamenti/FinancingDocumentUploadPanel';
 
 interface FinancingIstruttoriaFormProps {
   userProfile: UserProfileDoc;
   onBack: () => void;
   backLabel?: string;
+  existingApplication?: FinancingApplicationDoc | null;
+  onApplicationSaved?: (app: FinancingApplicationDoc) => void;
+  onApplicationSubmitted?: (app: FinancingApplicationDoc) => void;
   initialConcessionaria?: FinancingIstruttoriaData['concessionaria'];
   initialVehicleType?: IstruttoriaVehicleType;
 }
@@ -967,24 +986,101 @@ const PersonFieldsSection: React.FC<PersonFieldsSectionProps> = ({
   );
 };
 
+function formatItalianInputNumber(val: number): string {
+  if (!Number.isFinite(val) || val <= 0) return '';
+  return String(val).replace('.', ',');
+}
+
 export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> = ({
   userProfile,
   onBack,
-  backLabel = 'Torna a Format Documenti',
+  backLabel = 'Torna a Gestione Finanziamenti',
+  existingApplication = null,
+  onApplicationSaved,
+  onApplicationSubmitted,
   initialConcessionaria,
   initialVehicleType = 'NUOVO',
 }) => {
-  const [form, setForm] = useState<FinancingIstruttoriaData>(() =>
-    createInitialData(userProfile, initialConcessionaria, initialVehicleType)
+  const initialPayload = existingApplication?.payload
+    ? existingApplication.payload
+    : createInitialData(userProfile, initialConcessionaria, initialVehicleType);
+
+  const initialRateIsPreset = RATE_PLAN_OPTIONS.includes(initialPayload.numeroRate);
+
+  const [form, setForm] = useState<FinancingIstruttoriaData>(() => initialPayload);
+  const [rateSelect, setRateSelect] = useState<string>(() =>
+    initialRateIsPreset ? initialPayload.numeroRate : 'ALTRO'
   );
-  const [rateSelect, setRateSelect] = useState<string>('48+48');
-  const [customRate, setCustomRate] = useState<string>('');
-  const [prezzoStr, setPrezzoStr] = useState<string>('');
-  const [finanziatoStr, setFinanziatoStr] = useState<string>('');
-  const [speseStr, setSpeseStr] = useState<string>('420');
-  const [rataStr, setRataStr] = useState<string>('');
-  const [tanStr, setTanStr] = useState<string>('');
-  const [pdfNotice, setPdfNotice] = useState<string | null>(null);
+  const [customRate, setCustomRate] = useState<string>(() =>
+    initialRateIsPreset ? '' : initialPayload.numeroRate || ''
+  );
+  const [prezzoStr, setPrezzoStr] = useState<string>(() =>
+    formatItalianInputNumber(initialPayload.prezzoVendita)
+  );
+  const [finanziatoStr, setFinanziatoStr] = useState<string>(() =>
+    formatItalianInputNumber(initialPayload.importoDaFinanziare)
+  );
+  const [speseStr, setSpeseStr] = useState<string>(() =>
+    initialPayload.speseIstruttoria > 0
+      ? formatItalianInputNumber(initialPayload.speseIstruttoria)
+      : '420'
+  );
+  const [rataStr, setRataStr] = useState<string>(() =>
+    formatItalianInputNumber(initialPayload.importoRata)
+  );
+  const [tanStr, setTanStr] = useState<string>(() =>
+    formatItalianInputNumber(initialPayload.tanPercent)
+  );
+
+  // Saved Practice + Documents + Submission workflow state
+  const [savedApp, setSavedApp] = useState<FinancingApplicationDoc | null>(existingApplication);
+  const [documents, setDocuments] = useState<FinancingApplicationDocumentDoc[]>([]);
+  const [loadingDocs, setLoadingDocs] = useState<boolean>(Boolean(existingApplication));
+  const [showDocsSection, setShowDocsSection] = useState<boolean>(Boolean(existingApplication));
+  const [savingPractice, setSavingPractice] = useState<boolean>(false);
+  const [submittingPractice, setSubmittingPractice] = useState<boolean>(false);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const docsSectionRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!savedApp?.id) {
+      setDocuments([]);
+      setLoadingDocs(false);
+      return;
+    }
+    setLoadingDocs(true);
+    const unsub = subscribeFinancingApplicationDocuments(
+      savedApp.id,
+      (docs) => {
+        setDocuments(docs);
+        setLoadingDocs(false);
+      },
+      () => {
+        setLoadingDocs(false);
+      }
+    );
+    return () => unsub();
+  }, [savedApp?.id]);
+
+  const liveDocCounts = useMemo<FinancingDocumentCounts>(() => {
+    const counts: FinancingDocumentCounts = {
+      DOCUMENTI_ANAGRAFICI: 0,
+      DOCUMENTI_DI_REDDITO: 0,
+      SECCI: 0,
+      ALTRI_DOCUMENTI: 0,
+    };
+    documents.forEach((d) => {
+      if (d.category in counts) {
+        counts[d.category] += 1;
+      }
+    });
+    return counts;
+  }, [documents]);
+
+  const totalUploadedDocs = documents.length;
+  const targetCompany = mapConcessionariaToCompany(form.concessionaria);
+  const targetEvaluatorsLabel = getFinancingEvaluatorLabelsForCompany(targetCompany);
 
   const isSocieta = form.tipologiaCliente === 'Società';
   const isDittaIndividuale = form.tipologiaCliente === 'Ditta Individuale';
@@ -1137,9 +1233,19 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
     return missing;
   }, [form, isSocieta, isDittaIndividuale, cleanIban, effectiveRate]);
 
-  const canPrint = missingFields.length === 0;
+  const isFormComplete = missingFields.length === 0;
+  const hasSecciDoc = liveDocCounts.SECCI > 0;
+  const canSubmitForEvaluation =
+    Boolean(savedApp) && totalUploadedDocs > 0 && hasSecciDoc && isFormComplete;
+
+  const buildCurrentPayload = (): FinancingIstruttoriaData => ({
+    ...form,
+    numeroRate: effectiveRate,
+    iban: cleanIban,
+  });
 
   const handleReset = () => {
+    if (savedApp) return;
     setForm(createInitialData(userProfile, initialConcessionaria, initialVehicleType));
     setRateSelect('48+48');
     setCustomRate('');
@@ -1148,18 +1254,125 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
     setSpeseStr('420');
     setRataStr('');
     setTanStr('');
-    setPdfNotice(null);
+    setStatusNotice(null);
+    setActionError(null);
   };
 
-  const handleDownloadPdf = () => {
-    if (!canPrint) return;
-    const finalPayload: FinancingIstruttoriaData = {
-      ...form,
-      numeroRate: effectiveRate,
-      iban: cleanIban,
+  const handleSavePractice = async (openDocsAfter = false): Promise<FinancingApplicationDoc | null> => {
+    setActionError(null);
+    setStatusNotice(null);
+    setSavingPractice(true);
+    try {
+      const payload = buildCurrentPayload();
+      const currentSnapshot: FinancingApplicationDoc | null = savedApp
+        ? {
+            ...savedApp,
+            docCounts: liveDocCounts,
+            totalDocsCount: totalUploadedDocs,
+          }
+        : null;
+      const persisted = await saveFinancingApplicationDraft(currentSnapshot, payload, userProfile);
+      setSavedApp(persisted);
+      onApplicationSaved?.(persisted);
+      setStatusNotice(
+        savedApp
+          ? `Pratica ${persisted.protocollo} aggiornata e salvata correttamente.`
+          : `Pratica salvata con protocollo ${persisted.protocollo}. Ora puoi caricare i documenti della pratica.`
+      );
+      if (openDocsAfter) {
+        setShowDocsSection(true);
+        window.setTimeout(() => {
+          docsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 120);
+      }
+      return persisted;
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Errore durante il salvataggio della pratica.'
+      );
+      return null;
+    } finally {
+      setSavingPractice(false);
+    }
+  };
+
+  const handleOpenDocumentsUpload = async () => {
+    if (!savedApp) {
+      await handleSavePractice(true);
+      return;
+    }
+    setShowDocsSection(true);
+    window.setTimeout(() => {
+      docsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+  };
+
+  const handleUploadDocFile = async (category: FinancingDocumentCategory, file: File) => {
+    if (!savedApp) return;
+    const appWithLiveCounts: FinancingApplicationDoc = {
+      ...savedApp,
+      docCounts: liveDocCounts,
+      totalDocsCount: totalUploadedDocs,
     };
-    downloadFinancingIstruttoriaPdf(finalPayload);
-    setPdfNotice('PDF Istruttoria Finanziamento scaricato correttamente.');
+    await uploadFinancingApplicationDocument(appWithLiveCounts, category, file, userProfile);
+    setStatusNotice(`Documento "${file.name}" caricato correttamente nella pratica ${savedApp.protocollo}.`);
+  };
+
+  const handleDeleteDocFile = async (docItem: FinancingApplicationDocumentDoc) => {
+    if (!savedApp) return;
+    const appWithLiveCounts: FinancingApplicationDoc = {
+      ...savedApp,
+      docCounts: liveDocCounts,
+      totalDocsCount: totalUploadedDocs,
+    };
+    await deleteFinancingApplicationDocument(appWithLiveCounts, docItem);
+    setStatusNotice(`Documento "${docItem.fileName}" rimosso dalla pratica.`);
+  };
+
+  const handleSubmitForEvaluation = async () => {
+    if (!savedApp) return;
+    if (!isFormComplete) {
+      setActionError(
+        `Completa i ${missingFields.length} campi obbligatori dell'istruttoria prima di inviare per valutazione.`
+      );
+      return;
+    }
+    if (totalUploadedDocs < 1) {
+      setActionError('Carica almeno un documento pratica prima di inviare per valutazione.');
+      return;
+    }
+    if (!hasSecciDoc) {
+      setActionError(
+        'È obbligatorio caricare il documento SECCI prima di inviare la pratica per valutazione.'
+      );
+      return;
+    }
+
+    setActionError(null);
+    setStatusNotice(null);
+    setSubmittingPractice(true);
+    try {
+      const payload = buildCurrentPayload();
+      await submitFinancingApplicationForEvaluation(savedApp, payload, liveDocCounts);
+      const updated: FinancingApplicationDoc = {
+        ...savedApp,
+        status: 'IN_VALUTAZIONE',
+        docCounts: liveDocCounts,
+        totalDocsCount: totalUploadedDocs,
+        payload,
+      };
+      setSavedApp(updated);
+      setStatusNotice(
+        `Pratica ${savedApp.protocollo} inviata correttamente per valutazione a ${targetEvaluatorsLabel}.`
+      );
+      onApplicationSubmitted?.(updated);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Errore durante l’invio della pratica per valutazione.'
+      );
+    } finally {
+      setSubmittingPractice(false);
+    }
   };
 
   const labelCls = 'block text-xs font-semibold text-[#0B1F42] mb-1';
@@ -1178,45 +1391,120 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>{backLabel}</span>
             </button>
-            <h1 className="font-display text-2xl font-extrabold text-[#0B1F42] tracking-tight">
-              Istruttoria Finanziamento
-            </h1>
-            <p className="text-xs text-slate-500">
-              Seleziona la tipologia cliente (Privato, Ditta Individuale o Società) e compila tutti
-              i campi obbligatori per abilitare la stampa del foglio ufficiale in PDF.
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="font-display text-2xl font-extrabold text-[#0B1F42] tracking-tight">
+                {savedApp
+                  ? `Pratica Finanziamento · ${savedApp.protocollo}`
+                  : 'Nuova Pratica di Finanziamento'}
+              </h1>
+              {savedApp && (
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-slate-100 text-[#0B1F42] border border-slate-300">
+                  {savedApp.status === 'INTEGRAZIONE_RICHIESTA'
+                    ? 'Integrazione Richiesta'
+                    : 'Salvata in Bozza'}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              1. Compila e <strong>Salva</strong> la pratica · 2.{' '}
+              <strong>Carica Documenti Pratica</strong> (Anagrafici, Reddito, SECCI, Altri) · 3.{' '}
+              <strong>Invia per Valutazione Pratica</strong> a{' '}
+              <strong className="text-[#0B1F42]">{targetEvaluatorsLabel}</strong>.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {!savedApp && (
+              <button
+                type="button"
+                onClick={handleReset}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Svuota Modulo</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={handleReset}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              onClick={() => handleSavePractice(false)}
+              disabled={savingPractice || submittingPractice}
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0B1F42] hover:bg-[#16356B] disabled:opacity-50 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Svuota Modulo</span>
+              {savingPractice ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Save className="w-4 h-4" />
+              )}
+              <span>{savedApp ? 'Salva Modifiche' : 'Salva'}</span>
             </button>
             <button
               type="button"
-              onClick={handleDownloadPdf}
-              disabled={!canPrint}
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#B00014] hover:bg-[#930011] disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              onClick={handleOpenDocumentsUpload}
+              disabled={savingPractice || submittingPractice}
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
-              {canPrint ? <Download className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-              <span>Stampa Istruttoria PDF</span>
+              <FolderUp className="w-4 h-4" />
+              <span>
+                Carica Documenti Pratica{totalUploadedDocs > 0 ? ` (${totalUploadedDocs})` : ''}
+              </span>
             </button>
+            {savedApp && totalUploadedDocs > 0 && hasSecciDoc && (
+              <button
+                type="button"
+                onClick={handleSubmitForEvaluation}
+                disabled={!canSubmitForEvaluation || submittingPractice || savingPractice}
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#B00014] hover:bg-[#930011] disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {submittingPractice ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : canSubmitForEvaluation ? (
+                  <Send className="w-4 h-4" />
+                ) : (
+                  <Lock className="w-4 h-4" />
+                )}
+                <span>INVIA PER VALUTAZIONE PRATICA</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Strict Completion Gate Notice */}
-        {!canPrint ? (
+        {/* Evaluator Integration Request Alert */}
+        {savedApp?.status === 'INTEGRAZIONE_RICHIESTA' && savedApp.evaluatorNotes && (
+          <div className="mt-4 p-3.5 rounded-xl bg-orange-50 border border-orange-300 text-xs text-orange-950 flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 text-orange-600 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-bold">
+                Integrazione richiesta da {savedApp.evaluatedByName || 'Referente Finanziamenti'}:
+              </div>
+              <p className="mt-0.5 leading-relaxed">{savedApp.evaluatorNotes}</p>
+            </div>
+          </div>
+        )}
+
+        {/* Action Feedback / Errors */}
+        {actionError && (
+          <div className="mt-4 p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 text-[#B00014] shrink-0 mt-0.5" />
+            <span>{actionError}</span>
+          </div>
+        )}
+
+        {statusNotice && (
+          <div className="mt-4 pt-3.5 border-t border-slate-100 flex items-center gap-2 text-xs font-semibold text-emerald-700">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{statusNotice}</span>
+          </div>
+        )}
+
+        {/* Completion Status Bar */}
+        {!isFormComplete ? (
           <div className="mt-4 pt-4 border-t border-slate-100 flex items-start gap-2.5 text-xs text-amber-900">
             <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <div className="space-y-1">
               <div className="font-bold">
-                Stampa PDF bloccata: mancano ancora {missingFields.length}{' '}
-                {missingFields.length === 1 ? 'campo obbligatorio' : 'campi obbligatori'} da
-                compilare.
+                Puoi salvare la pratica e caricare i documenti; per l’invio in valutazione mancano{' '}
+                {missingFields.length}{' '}
+                {missingFields.length === 1 ? 'campo obbligatorio' : 'campi obbligatori'}:
               </div>
               <div className="text-amber-800 leading-relaxed">
                 {missingFields.slice(0, 8).join(' · ')}
@@ -1230,8 +1518,13 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
           <div className="mt-4 pt-4 border-t border-slate-100 flex items-center gap-2 text-xs font-semibold text-emerald-700">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>
-              {pdfNotice ||
-                'Tutti i campi obbligatori sono compilati — Istruttoria pronta per la stampa PDF.'}
+              {savedApp && totalUploadedDocs > 0 && hasSecciDoc
+                ? `Istruttoria completa e ${totalUploadedDocs} documenti caricati (SECCI presente) — pronta per l’invio a ${targetEvaluatorsLabel}.`
+                : savedApp && totalUploadedDocs > 0 && !hasSecciDoc
+                  ? 'Istruttoria completa — carica obbligatoriamente il documento SECCI per attivare l’invio in valutazione.'
+                  : savedApp
+                    ? 'Istruttoria salvata e completa — carica ora i documenti pratica (SECCI obbligatorio) per abilitare l’invio in valutazione.'
+                    : 'Tutti i campi obbligatori compilati — clicca "Salva" e poi "Carica Documenti Pratica" (SECCI obbligatorio).'}
             </span>
           </div>
         )}
@@ -2408,32 +2701,144 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
           </div>
         </div>
 
-        {/* Bottom Primary CTA Strip */}
-        <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="text-xs text-slate-500">
-            {canPrint ? (
+        {/* Bottom Step Actions: Salva + Carica Documenti Pratica */}
+        <div className="pt-4 border-t border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="text-xs text-slate-600">
+            {savedApp ? (
               <span className="text-emerald-700 font-semibold">
-                Modulo completo al 100% — pronto per scaricare il PDF ufficiale ({form.concessionaria}
-                ).
+                Pratica salvata ({savedApp.protocollo}) · Destinatario valutazione:{' '}
+                <strong className="text-[#0B1F42]">{targetEvaluatorsLabel}</strong>.
               </span>
             ) : (
               <span>
-                Completa i <strong>{missingFields.length}</strong> campi evidenziati in giallo per
-                sbloccare la stampa PDF.
+                Salva la pratica per generare il protocollo e caricare le scansioni dei documenti
+                richiesti.
               </span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={handleDownloadPdf}
-            disabled={!canPrint}
-            className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-[#0B1F42] hover:bg-[#B00014] disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-          >
-            {canPrint ? <Download className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-            <span>Genera e Scarica Istruttoria PDF</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => handleSavePractice(false)}
+              disabled={savingPractice || submittingPractice}
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#0B1F42] hover:bg-[#16356B] disabled:opacity-50 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {savingPractice ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Save className="w-4 h-4" />
+              )}
+              <span>{savedApp ? 'Salva Modifiche Pratica' : 'Salva Pratica'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleOpenDocumentsUpload}
+              disabled={savingPractice || submittingPractice}
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <FolderUp className="w-4 h-4" />
+              <span>
+                Carica Documenti Pratica{totalUploadedDocs > 0 ? ` (${totalUploadedDocs})` : ''}
+              </span>
+            </button>
+          </div>
         </div>
       </section>
+
+      {/* Section 07: Caricamento Documenti Pratica (4 Categorie) + INVIA PER VALUTAZIONE PRATICA */}
+      {(showDocsSection || savedApp) && (
+        <section
+          ref={docsSectionRef}
+          className="bg-white border-2 border-[#0B1F42]/20 rounded-2xl p-5 sm:p-6 space-y-5 shadow-[0_2px_10px_rgba(11,31,66,0.06)]"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+            <div>
+              <h2 className="font-display text-sm font-extrabold uppercase tracking-wider text-[#0B1F42] flex items-center gap-2">
+                <FolderUp className="w-4 h-4 text-[#B00014]" />
+                <span>07. Carica Documenti Pratica</span>
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Carica le scansioni o foto dei documenti suddivisi nelle 4 sezioni: Documenti
+                Anagrafici, Documenti di Reddito, SECCI e Altri Documenti.
+              </p>
+            </div>
+            {savedApp && (
+              <span className="font-mono text-xs font-bold text-[#0B1F42] bg-slate-100 px-3 py-1 rounded-lg border border-slate-200 self-start sm:self-auto">
+                {savedApp.protocollo}
+              </span>
+            )}
+          </div>
+
+          <FinancingDocumentUploadPanel
+            documents={documents}
+            loadingDocs={loadingDocs}
+            readOnly={false}
+            lockedReason={
+              !savedApp
+                ? 'Salva prima la pratica cliccando su "Salva Pratica" per abilitare il caricamento dei documenti.'
+                : undefined
+            }
+            onUploadFile={handleUploadDocFile}
+            onDeleteDocument={handleDeleteDocFile}
+          />
+
+          {/* Conditional INVIA PER VALUTAZIONE PRATICA Strip — Appears ONLY after Save + SECCI Document Upload */}
+          {savedApp && totalUploadedDocs > 0 && hasSecciDoc ? (
+            <div className="pt-4 border-t border-slate-200 bg-emerald-50/60 -mx-5 sm:-mx-6 -mb-5 sm:-mb-6 px-5 sm:px-6 py-5 rounded-b-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="font-display text-sm font-extrabold text-[#0B1F42]">
+                  Pratica salvata con {totalUploadedDocs}{' '}
+                  {totalUploadedDocs === 1 ? 'documento allegato' : 'documenti allegati'} (SECCI
+                  caricato)
+                </div>
+                <p className="text-xs text-slate-700 leading-relaxed">
+                  Destinatario valutazione ({form.concessionaria}):{' '}
+                  <strong className="text-[#0B1F42]">{targetEvaluatorsLabel}</strong>.
+                  {!isFormComplete && (
+                    <span className="block text-amber-800 font-semibold mt-1">
+                      Nota: completa i {missingFields.length} campi obbligatori mancanti per
+                      sbloccare l’invio.
+                    </span>
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleSubmitForEvaluation}
+                disabled={!canSubmitForEvaluation || submittingPractice || savingPractice}
+                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 bg-[#B00014] hover:bg-[#930011] disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-extrabold tracking-wide rounded-xl shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {submittingPractice ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : canSubmitForEvaluation ? (
+                  <Send className="w-4 h-4" />
+                ) : (
+                  <Lock className="w-4 h-4" />
+                )}
+                <span>INVIA PER VALUTAZIONE PRATICA</span>
+              </button>
+            </div>
+          ) : savedApp && totalUploadedDocs > 0 && !hasSecciDoc ? (
+            <div className="pt-4 border-t border-amber-200 bg-amber-50/90 -mx-5 sm:-mx-6 -mb-5 sm:-mb-6 px-5 sm:px-6 py-4 rounded-b-2xl flex items-start gap-2.5 text-xs text-amber-950">
+              <Lock className="w-4 h-4 text-[#B00014] shrink-0 mt-0.5" />
+              <span>
+                <strong className="text-[#B00014]">SECCI obbligatorio mancante:</strong> carica il
+                documento nella sezione <strong>SECCI</strong> per attivare il pulsante{' '}
+                <strong>INVIA PER VALUTAZIONE PRATICA</strong>.
+              </span>
+            </div>
+          ) : (
+            <div className="pt-3 border-t border-slate-100 text-xs text-slate-500 flex items-center gap-2">
+              <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <span>
+                Il pulsante <strong>INVIA PER VALUTAZIONE PRATICA</strong> apparirà automaticamente
+                non appena avrai salvato la pratica e caricato i documenti necessari (incluso il{' '}
+                <strong className="text-[#B00014]">SECCI obbligatorio</strong>).
+              </span>
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 };

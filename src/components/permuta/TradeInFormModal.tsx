@@ -35,7 +35,6 @@ import type {
   UserProfileDoc,
 } from '../../types';
 import { CarDamageMap } from './CarDamageMap';
-import { CustomerSignatureCanvas } from './CustomerSignatureCanvas';
 
 interface TradeInFormModalProps {
   userProfile: UserProfileDoc;
@@ -61,6 +60,7 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
   const [mileageKm, setMileageKm] = useState('');
   const [fuelAndGearbox, setFuelAndGearbox] = useState(TRADE_IN_FUEL_GEARBOX_PRESETS[0]);
   const [vatRegime, setVatRegime] = useState<TradeInVatRegime>('IVA del Margine');
+  const [isDifferentTradeInOwner, setIsDifferentTradeInOwner] = useState(false);
   const [tradeInOwner, setTradeInOwner] = useState('');
   const [tireConditionPercent, setTireConditionPercent] = useState(60);
   const [hasSpareKey, setHasSpareKey] = useState(true);
@@ -72,7 +72,6 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
   const [conditionNotes, setConditionNotes] = useState('');
   const [photos, setPhotos] = useState<Partial<Record<TradeInPhotoSlotKey, string>>>({});
   const [compressingSlot, setCompressingSlot] = useState<TradeInPhotoSlotKey | null>(null);
-  const [customerSignature, setCustomerSignature] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -141,6 +140,15 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
       return;
     }
 
+    if (isDifferentTradeInOwner && !tradeInOwner.trim()) {
+      setError("Inserisci il nominativo dell'intestatario della permuta.");
+      return;
+    }
+
+    const resolvedTradeInOwner = isDifferentTradeInOwner
+      ? tradeInOwner.trim()
+      : customerName.trim();
+
     setSubmitting(true);
     try {
       const saved = await createTradeInWithPhotos({
@@ -160,11 +168,11 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
         isForScrapping,
         tireConditionPercent,
         hasSpareKey,
-        tradeInOwner: tradeInOwner.trim() || customerName.trim(),
+        tradeInOwner: resolvedTradeInOwner,
         damageMarkers,
         conditionNotes,
         proposedValue: propNum,
-        customerSignature,
+        customerSignature: null,
         photos,
       });
       setCreatedDoc(saved);
@@ -493,18 +501,40 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
-                  Intestatario Permuta *
+                <label className="block text-xs font-semibold text-[#0B1F42] mb-1.5">
+                  Intestatario Permuta
                 </label>
-                <input
-                  type="text"
-                  required
-                  maxLength={120}
-                  value={tradeInOwner}
-                  onChange={(e) => setTradeInOwner(e.target.value)}
-                  placeholder="Se uguale al cliente, ripeti nominativo"
-                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
-                />
+                <label className="inline-flex items-start gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none mb-2">
+                  <input
+                    type="checkbox"
+                    checked={isDifferentTradeInOwner}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setIsDifferentTradeInOwner(checked);
+                      if (!checked) setTradeInOwner('');
+                    }}
+                    className="w-4 h-4 mt-0.5 rounded border-slate-300 text-[#0B1F42] shrink-0"
+                  />
+                  <span>Diverso da intestatario acquisto</span>
+                </label>
+                {isDifferentTradeInOwner ? (
+                  <input
+                    type="text"
+                    required
+                    maxLength={120}
+                    value={tradeInOwner}
+                    onChange={(e) => setTradeInOwner(e.target.value)}
+                    placeholder="Nome e Cognome / Ragione Sociale intestatario permuta"
+                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                  />
+                ) : (
+                  <div className="px-3 py-2 text-xs bg-slate-100 border border-slate-200 rounded-lg text-slate-600 truncate">
+                    Coincide con acquirente:{' '}
+                    <strong className="text-[#0B1F42]">
+                      {customerName.trim() || 'da inserire sopra'}
+                    </strong>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -683,16 +713,6 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                 );
               })}
             </div>
-          </section>
-
-          {/* 05. Firma Cliente */}
-          <section className="space-y-3">
-            <div className="pb-2 border-b border-slate-200">
-              <h3 className="font-display font-bold text-sm text-[#0B1F42]">
-                05. Presa Visione Cliente
-              </h3>
-            </div>
-            <CustomerSignatureCanvas value={customerSignature} onChange={setCustomerSignature} />
           </section>
 
           {/* Sticky Footer Actions */}

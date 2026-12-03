@@ -5,9 +5,9 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   FileSpreadsheet,
-  FileText,
   Lock,
   LogOut,
+  Mail,
   Menu,
   Plus,
   RefreshCw,
@@ -30,12 +30,12 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { FinancingWorkspace } from './components/FinancingWorkspace';
 import { InsuranceLegend } from './components/InsuranceLegend';
 import { PortalFooter } from './components/PortalFooter';
-import { FinancingIstruttoriaForm } from './components/FinancingIstruttoriaForm';
-import { SalesDocumentFormatsView } from './components/SalesDocumentFormatsView';
 import { SuiteHub } from './components/SuiteHub';
 import { SuiteLiveToast, SuiteNotificationCenter } from './components/SuiteNotificationCenter';
 import { UsedFinancingWorkspace } from './components/UsedFinancingWorkspace';
 import { UserManagementPanel } from './components/UserManagementPanel';
+import { BackOfficeMessagesWorkspace } from './components/backoffice/BackOfficeMessagesWorkspace';
+import { GestioneFinanziamentiWorkspace } from './components/finanziamenti/GestioneFinanziamentiWorkspace';
 import { TradeInWorkspace } from './components/permuta/TradeInWorkspace';
 import { RiepilogoScontiWorkspace } from './components/riepilogo/RiepilogoScontiWorkspace';
 import { VgfWorkspace } from './components/vgf/VgfWorkspace';
@@ -85,7 +85,7 @@ import type {
 } from './types';
 import { classifyUsedVehicleAge } from './utils/usedVehicleAge';
 
-type AssistenteSubView = 'workspace' | 'packages' | 'quotatori' | 'istruttoria' | 'admin';
+type AssistenteSubView = 'workspace' | 'packages' | 'quotatori' | 'admin';
 
 function SuiteMadreShell() {
   // 1. Suite Madre Authentication & Profile State (Single Sign-On)
@@ -984,6 +984,24 @@ function SuiteMadreShell() {
                 Assistente Vendite
               </button>
             )}
+            {Boolean(userProfile.active) && (
+              <button
+                type="button"
+                onClick={() => openModule('gestione_finanziamenti')}
+                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 inline-flex items-center gap-1.5 ${
+                  activeModule === 'gestione_finanziamenti'
+                    ? 'text-[#0B1F42] border-[#B00014]'
+                    : 'border-transparent hover:text-[#0B1F42]'
+                }`}
+              >
+                <span>Gestione Finanziamenti</span>
+                {suiteNotifications.moduleCounts.gestione_finanziamenti > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[18px] px-1 py-0.5 rounded bg-[#B00014] text-white text-[10px] font-mono font-bold leading-none tabular-nums">
+                    {suiteNotifications.moduleCounts.gestione_finanziamenti}
+                  </span>
+                )}
+              </button>
+            )}
             {canUseVgf && (
               <button
                 type="button"
@@ -1045,18 +1063,26 @@ function SuiteMadreShell() {
                 )}
               </button>
             )}
-            {(canUseAssistente || canUseVgf || canUseRiepilogoSconti || isSuiteAdmin) && (
+            {Boolean(userProfile.active) && (
               <button
                 type="button"
-                onClick={() => openModule('documents')}
+                onClick={() => openModule('bo_messages')}
                 className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 inline-flex items-center gap-1.5 ${
-                  activeModule === 'documents'
+                  activeModule === 'bo_messages'
                     ? 'text-[#0B1F42] border-[#B00014]'
                     : 'border-transparent hover:text-[#0B1F42]'
                 }`}
               >
-                <FileText className="w-3.5 h-3.5 text-[#B00014]" />
-                <span>Format Documenti</span>
+                <Mail className="w-3.5 h-3.5 text-[#B00014]" />
+                <span>Comunicazioni BO</span>
+                {suiteNotifications.moduleCounts.bo_messages > 0 && (
+                  <span
+                    title="Messaggi Back Office da gestire o leggere"
+                    className="inline-flex items-center justify-center min-w-[18px] px-1 py-0.5 rounded bg-[#B00014] text-white text-[10px] font-mono font-bold leading-none tabular-nums"
+                  >
+                    {suiteNotifications.moduleCounts.bo_messages}
+                  </span>
+                )}
               </button>
             )}
             {isSuiteAdmin && (
@@ -1132,6 +1158,24 @@ function SuiteMadreShell() {
               Assistente Vendite
             </button>
           )}
+          {Boolean(userProfile.active) && (
+            <button
+              type="button"
+              onClick={() => openModule('gestione_finanziamenti')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
+                activeModule === 'gestione_finanziamenti'
+                  ? 'bg-[#0B1F42] text-white'
+                  : 'text-slate-600'
+              }`}
+            >
+              <span>Gestione Finanziamenti</span>
+              {suiteNotifications.moduleCounts.gestione_finanziamenti > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-[#B00014] text-white text-[10px] font-mono font-bold leading-none tabular-nums">
+                  {suiteNotifications.moduleCounts.gestione_finanziamenti}
+                </span>
+              )}
+            </button>
+          )}
           {canUseVgf && (
             <button
               type="button"
@@ -1186,15 +1230,20 @@ function SuiteMadreShell() {
               )}
             </button>
           )}
-          {(canUseAssistente || canUseVgf || canUseRiepilogoSconti || isSuiteAdmin) && (
+          {Boolean(userProfile.active) && (
             <button
               type="button"
-              onClick={() => openModule('documents')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
-                activeModule === 'documents' ? 'bg-[#0B1F42] text-white' : 'text-slate-600'
+              onClick={() => openModule('bo_messages')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
+                activeModule === 'bo_messages' ? 'bg-[#0B1F42] text-white' : 'text-slate-600'
               }`}
             >
-              Format Documenti
+              <span>Comunicazioni BO</span>
+              {suiteNotifications.moduleCounts.bo_messages > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-[#B00014] text-white text-[10px] font-mono font-bold leading-none tabular-nums">
+                  {suiteNotifications.moduleCounts.bo_messages}
+                </span>
+              )}
             </button>
           )}
           {isSuiteAdmin && (
@@ -1278,14 +1327,10 @@ function SuiteMadreShell() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setAssistenteView('istruttoria')}
-                    className={`cursor-pointer whitespace-nowrap ${
-                      assistenteView === 'istruttoria'
-                        ? 'text-[#0B1F42] underline underline-offset-4 decoration-[#B00014] decoration-2'
-                        : 'hover:text-[#0B1F42]'
-                    }`}
+                    onClick={() => openModule('gestione_finanziamenti')}
+                    className="cursor-pointer whitespace-nowrap hover:text-[#0B1F42]"
                   >
-                    Istruttoria Finanziamenti
+                    Gestione Finanziamenti
                   </button>
                 </div>
               </div>
@@ -1325,22 +1370,13 @@ function SuiteMadreShell() {
             onSelectModule={openModule}
             pendingUsersCount={pendingUsersCount}
             reopenedSummaries={suiteNotifications.reopenedSummaries}
+            unreadBackOfficeMessages={suiteNotifications.unreadBackOfficeMessages}
             notifications={suiteNotifications.notifications}
             actionCount={suiteNotifications.actionCount}
             unreadNewsCount={suiteNotifications.unreadNewsCount}
             moduleCounts={suiteNotifications.moduleCounts}
             onMarkNotificationRead={suiteNotifications.markItemRead}
             onMarkAllNewsRead={suiteNotifications.markAllNewsRead}
-          />
-        </main>
-      ) : activeModule === 'documents' &&
-        (canUseAssistente || canUseVgf || canUseRiepilogoSconti || isSuiteAdmin) ? (
-        <main className="flex-1 px-4 sm:px-6 py-5">
-          <SalesDocumentFormatsView
-            userProfile={userProfile}
-            canUseVgf={canUseVgf}
-            onOpenVgf={() => openModule('vgf')}
-            onOpenRiepilogoSconti={() => openModule('riepilogo_sconti')}
           />
         </main>
       ) : activeModule === 'users' && isSuiteAdmin ? (
@@ -1362,6 +1398,14 @@ function SuiteMadreShell() {
       ) : activeModule === 'riepilogo_sconti' && canUseRiepilogoSconti ? (
         <main className="flex-1 px-4 sm:px-6 py-5">
           <RiepilogoScontiWorkspace userProfile={userProfile} />
+        </main>
+      ) : activeModule === 'bo_messages' && Boolean(userProfile.active) ? (
+        <main className="flex-1 px-4 sm:px-6 py-5">
+          <BackOfficeMessagesWorkspace userProfile={userProfile} />
+        </main>
+      ) : activeModule === 'gestione_finanziamenti' && Boolean(userProfile.active) ? (
+        <main className="flex-1 px-4 sm:px-6 py-5">
+          <GestioneFinanziamentiWorkspace userProfile={userProfile} />
         </main>
       ) : activeModule === 'assistente' && canUseAssistente ? (
         !showAssistenteWorkspace ? (
@@ -1474,23 +1518,6 @@ function SuiteMadreShell() {
                     ))}
                   </div>
                 </section>
-              ) : assistenteView === 'istruttoria' ? (
-                <FinancingIstruttoriaForm
-                  key={`${activeCompany}-${effectiveDepartment}`}
-                  userProfile={userProfile}
-                  onBack={() => setAssistenteView('workspace')}
-                  backLabel={
-                    effectiveDepartment === 'used'
-                      ? 'Torna ai Listini Usato'
-                      : 'Torna ai Listini Brand'
-                  }
-                  initialConcessionaria={
-                    activeCompany === 'nuova-4m'
-                      ? 'Nuova 4M S.r.l.'
-                      : 'Dott. M. Palmucci S.p.A.'
-                  }
-                  initialVehicleType={effectiveDepartment === 'used' ? 'USATO' : 'NUOVO'}
-                />
               ) : effectiveDepartment === 'used' ? (
                 <UsedFinancingWorkspace
                   dealershipName={activeCompanyMeta.name}
@@ -1583,6 +1610,7 @@ function SuiteMadreShell() {
             onSelectModule={openModule}
             pendingUsersCount={pendingUsersCount}
             reopenedSummaries={suiteNotifications.reopenedSummaries}
+            unreadBackOfficeMessages={suiteNotifications.unreadBackOfficeMessages}
             notifications={suiteNotifications.notifications}
             actionCount={suiteNotifications.actionCount}
             unreadNewsCount={suiteNotifications.unreadNewsCount}

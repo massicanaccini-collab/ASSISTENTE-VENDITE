@@ -13,6 +13,7 @@ import {
   FileCheck2,
   Loader2,
   Lock,
+  Mail,
   MessageCircle,
   Plus,
   RotateCcw,
@@ -32,7 +33,8 @@ import {
   RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL,
   RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
   RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL,
-  RIEPILOGO_USED_CERTIFIER_EMAIL,
+  RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL,
+  RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL,
   TRADE_IN_COMPANIES,
   isRiepilogoNuova4mCertifierEmail,
   isRiepilogoPalmucciCertifierEmail,
@@ -41,6 +43,8 @@ import {
   isRiepilogoUsedCertifierEmail,
   isStrictlyUsatoCertifierEmail,
 } from '../../constants/packages';
+import { canUserManageBackOfficeMessages } from '../../services/backOfficeMessageService';
+import { BackOfficeMessageComposerModal } from '../backoffice/BackOfficeMessageComposerModal';
 import {
   DEFAULT_PALMUCCI_SPA_MODELS_CATALOG,
   DEFAULT_RIEPILOGO_SCONTI_CATALOG,
@@ -148,6 +152,9 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
   const [deleteTarget, setDeleteTarget] = useState<DiscountSummaryDoc | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  // Back Office / Owner standalone message composer modal
+  const [showMessageComposer, setShowMessageComposer] = useState(false);
+
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [companyFilter, setCompanyFilter] = useState<'ALL' | TradeInCompany>('ALL');
@@ -156,6 +163,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
   const isOwnerAdmin = isBootstrappedAdminEmail(userProfile.email);
   const canCreate = canUserCreateDiscountSummary(userProfile);
   const isBackOffice = canUserEditDiscountSummary(userProfile);
+  const canSendBoMessage = canUserManageBackOfficeMessages(userProfile);
   const isTitolare = canUserFreezeDiscountSummary(userProfile);
   const canManageWhatsApp = canUserManageRiepilogoWhatsApp(userProfile);
   const canManagePalmucciModels = canUserManagePalmucciSpaModels(userProfile);
@@ -286,19 +294,19 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
       return 'Profilo Back Office Nuova 4M: ricevi i Riepiloghi Sconti Nuovo/Km0 e Usato di Nuova 4M S.r.l., puoi modificarli, riaprirli al venditore, inviarli alla certificazione e stampare il PDF certificato.';
     }
     if (isBackOffice) {
-      return 'Profilo Back Office Generale: ricevi le pratiche Nuovo/Km0 e Usato dai venditori, puoi modificarle, riaprirle al venditore con nota di correzione, inviarle alla certificazione e stampare il PDF certificato.';
+      return 'Profilo Back Office Generale: ricevi le pratiche Nuovo/Km0 e Usato dai venditori, puoi modificarle, riaprirle al venditore, inviare messaggi operativi ai venditori, trasmetterle alla certificazione e stampare il PDF certificato.';
     }
     if (isTitolare) {
       return 'Profilo Titolare / Direzione: puoi consultare tutti i Riepiloghi Sconti (Nuovo / Km Zero e Usato) e bloccare/congelare le pratiche tramite il pulsante rosso dedicato.';
     }
     if (isUsatoPalmucciCert) {
-      return 'Certificatore Usato Palmucci S.p.A. / S.r.l. (Stefano Palmucci): controlli e certifichi con firma digitale i Riepiloghi Sconti Usato inviati da Back Office Palmucci.';
+      return 'Certificatore Usato & Permute (Stefano Palmucci): certifichi con firma digitale i Riepiloghi Sconti Usato Palmucci S.p.A./S.r.l. e, come certificatore principale (alternativa Christian Mendola), i Riepiloghi Nuovo/Km0 con usato di valore.';
     }
     if (isUsatoNuova4mCert && !isNuova4mCert) {
       return 'Certificatore Usato Nuova 4M S.r.l. (Maurizio Muffi): controlli e certifichi con firma digitale i Riepiloghi Sconti Usato inviati da Back Office Nuova 4M.';
     }
     if (isUsedCert) {
-      return 'Referente Usato (Christian Mendola): visualizzi e certifichi con firma digitale lato Usato tutti i Riepiloghi Sconti Nuovo/Km0 con usato di valore (non rottamazione).';
+      return 'Referente Usato Alternativo (Christian Mendola): visualizzi e certifichi con firma digitale lato Usato, in alternativa a Stefano Palmucci, i Riepiloghi Sconti Nuovo/Km0 con usato di valore (non rottamazione).';
     }
     if (isPalmucciCert) {
       return 'Certificatore Nuovo/Km0 Palmucci S.p.A. / S.r.l.: controlli le pratiche inviate da Back Office Palmucci in sola lettura per certificarle con firma digitale o rifiutarle.';
@@ -307,7 +315,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
       return 'Certificatore Nuova 4M S.r.l. (Massimiliano Parenti): certifichi le pratiche Nuovo/Km0 e, in alternativa a Maurizio Muffi, le pratiche Usato di Nuova 4M S.r.l.';
     }
     if (userProfile.role === 'admin') {
-      return 'Profilo Amministratore: visione completa pratiche Nuovo/Km0 e Usato, configurazione catalogo finanziarie/servizi e numeri WhatsApp.';
+      return 'Profilo Amministratore: visione completa pratiche Nuovo/Km0 e Usato, invio messaggi ai venditori, configurazione catalogo finanziarie/servizi e numeri WhatsApp.';
     }
     return 'Profilo Venditore: compila Riepiloghi Sconti Nuovo/Km0 e Usato. Dopo il salvataggio il documento passa a Back Office e resta bloccato, salvo riapertura per correzione.';
   }, [
@@ -531,6 +539,16 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {canSendBoMessage && (
+              <button
+                type="button"
+                onClick={() => setShowMessageComposer(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-indigo-300 bg-indigo-50 hover:bg-[#0B1F42] text-xs font-bold text-indigo-900 hover:text-white transition-colors cursor-pointer"
+              >
+                <Mail className="w-4 h-4" />
+                <span>Messaggio a Venditore</span>
+              </button>
+            )}
             {canManagePalmucciModels && activeSection === 'nuovo_km0' && (
               <button
                 type="button"
@@ -799,7 +817,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                     ? ` (Certificatore Usato: ${RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL} o ${RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL})`
                     : ` (Certificatore Usato: ${RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL})`
                   : doesSummaryRequireUsedCert(justCreatedSummary)
-                    ? ` (doppia firma: Resp. Vendite Nuovo + Referente Usato ${RIEPILOGO_USED_CERTIFIER_EMAIL})`
+                    ? ` (doppia firma: Resp. Vendite Nuovo + Referente Usato ${RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL} / alt. ${RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL})`
                     : ' (Resp. Vendite Nuovo)'}
                 . Il documento salvato{' '}
                 <strong>non può più essere riaperto dal venditore</strong> (salvo eventuale
@@ -1078,7 +1096,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                                     ? 'Firma Nuovo OK · Attesa Ref. Usato'
                                     : usedSigned && !nuovoSigned
                                       ? 'Firma Usato OK · Attesa Resp. Nuovo'
-                                      : `Attesa doppia firma (${waRecipient.name} + C. Mendola)`
+                                      : `Attesa doppia firma (${waRecipient.name} + S. Palmucci / C. Mendola)`
                                   : `In attesa firma (${waRecipient.name})`}
                               </span>
                             </span>
@@ -1317,13 +1335,26 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                 <p className="mt-0.5 leading-relaxed">
                   Quando è presente un <strong>usato di valore</strong>, oltre al Resp. Vendite Nuovo
                   è obbligatoria la certificazione del <strong>Referente Usato</strong>:{' '}
-                  <strong>{RIEPILOGO_USED_CERTIFIER_EMAIL}</strong> (Christian Mendola).
+                  <strong>{RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL}</strong> (Stefano Palmucci) o in
+                  alternativa <strong>{RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL}</strong> (Christian
+                  Mendola).
                 </p>
               </div>
             </div>
           </>
         )}
       </section>
+
+      {/* Standalone Back Office / Owner Message Composer Modal */}
+      {showMessageComposer && canSendBoMessage && (
+        <BackOfficeMessageComposerModal
+          userProfile={userProfile}
+          prefill={{
+            reparto: activeSection === 'usato' ? 'USATO' : 'NUOVO_KM0',
+          }}
+          onClose={() => setShowMessageComposer(false)}
+        />
+      )}
 
       {/* Detail Modal (STRICTLY guarded: never opens for sellers) */}
       {selectedSummary && canUserViewDiscountSummaryDetail(userProfile, selectedSummary) && (

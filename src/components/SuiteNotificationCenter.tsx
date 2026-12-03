@@ -7,7 +7,9 @@ import {
   CarFront,
   CheckCheck,
   CheckCircle2,
+  ClipboardList,
   FileCheck2,
+  Mail,
   Sparkles,
   Users,
   X,
@@ -45,6 +47,8 @@ function formatRelativeTime(timestampMs: number): string {
 
 function ModuleIcon({ module, className }: { module: SuiteModuleView; className?: string }) {
   if (module === 'riepilogo_sconti') return <Calculator className={className} />;
+  if (module === 'gestione_finanziamenti') return <ClipboardList className={className} />;
+  if (module === 'bo_messages') return <Mail className={className} />;
   if (module === 'vgf') return <FileCheck2 className={className} />;
   if (module === 'permuta') return <CarFront className={className} />;
   if (module === 'users') return <Users className={className} />;

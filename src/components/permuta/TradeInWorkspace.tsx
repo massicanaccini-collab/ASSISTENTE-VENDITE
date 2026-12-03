@@ -25,7 +25,6 @@ import { isBootstrappedAdminEmail } from '../../services/firestoreService';
 import {
   canUserCertifyTradeIn,
   deleteTradeInWithPhotos,
-  loadTradeInPhotos,
   saveTradeInWhatsAppConfig,
   subscribeTradeIns,
   subscribeTradeInWhatsAppConfig,
@@ -230,8 +229,7 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({ userProfile 
     if (item.status !== 'CERTIFICATO' || item.isFrozen) return;
     setDownloadingId(item.id);
     try {
-      const photos = item.photoCount > 0 ? await loadTradeInPhotos(item.id) : {};
-      await downloadTradeInCertificatePdf(item, photos, true);
+      await downloadTradeInCertificatePdf(item, undefined, false);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Errore generazione PDF.');
     } finally {
