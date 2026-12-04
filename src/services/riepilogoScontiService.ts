@@ -50,6 +50,7 @@ import type {
   UserProfileDoc,
 } from '../types';
 import { formatEuro } from '../utils/currency';
+import { buildCertificationDeepLink } from '../utils/deepLink';
 import {
   computeRiepilogoScontiTotals,
   hasRiepilogoValuedTradeIn,
@@ -1701,6 +1702,8 @@ export function buildRiepilogoWhatsAppUrl(
   const deltaSign = summary.delta > 0.005 ? '+' : summary.delta < -0.005 ? '-' : '';
   const deltaStr = `${deltaSign}${formatEuro(Math.abs(summary.delta))}`;
 
+  const deepLink = buildCertificationDeepLink('riepilogo_sconti', summary.id);
+
   const lines = isUsato
     ? [
         heading,
@@ -1716,7 +1719,8 @@ export function buildRiepilogoWhatsAppUrl(
           ? [`Nota modifica Back Office: ${summary.backOfficeEditNotes}`]
           : []),
         '',
-        'Accedi alla Suite Operativa Gruppo Palmucci per confermare/certificare o rifiutare il documento.',
+        'Apri e certifica direttamente da telefono:',
+        deepLink,
       ]
     : [
         heading,
@@ -1737,7 +1741,8 @@ export function buildRiepilogoWhatsAppUrl(
           ? [`Nota modifica Back Office: ${summary.backOfficeEditNotes}`]
           : []),
         '',
-        'Accedi alla Suite Operativa Gruppo Palmucci per confermare/certificare o rifiutare il documento.',
+        'Apri e certifica direttamente da telefono:',
+        deepLink,
       ];
 
   return `https://wa.me/${digits}?text=${encodeURIComponent(lines.join('\n'))}`;

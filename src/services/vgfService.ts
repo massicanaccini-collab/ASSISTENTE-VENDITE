@@ -177,9 +177,13 @@ export function subscribeVgfRequests(
   onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'vgf_requests';
-  const isBootstrapped = isBootstrappedAdminEmail(userProfile.email);
+  const canReadAllVgf =
+    isBootstrappedAdminEmail(userProfile.email) ||
+    userProfile.role === 'admin' ||
+    userProfile.role === 'titolare' ||
+    userProfile.role === 'back_office';
 
-  if (isBootstrapped) {
+  if (canReadAllVgf) {
     return onSnapshot(
       collection(db, 'vgf_requests'),
       (snap) => {
@@ -200,13 +204,22 @@ export function subscribeVgfRequests(
 
   let ownDocs = new Map<string, VgfRequestDoc>();
   let reviewerDocs = new Map<string, VgfRequestDoc>();
+  let palmucciDocs = new Map<string, VgfRequestDoc>();
   let nuova4mDocs = new Map<string, VgfRequestDoc>();
-  const isNuova4mCert = isNuova4mCertifierEmail(userProfile.email);
+
+  const isPalmucciScopeRole =
+    userProfile.role === 'resp_nuovo' ||
+    userProfile.role === 'resp_usato' ||
+    userProfile.role === 'back_office_palmucci';
+  const isNuova4mScopeRole =
+    isNuova4mCertifierEmail(userProfile.email) ||
+    userProfile.role === 'back_office_nuova4m';
 
   const emitMerged = () => {
     const merged = new Map<string, VgfRequestDoc>();
     ownDocs.forEach((v, k) => merged.set(k, v));
     reviewerDocs.forEach((v, k) => merged.set(k, v));
+    palmucciDocs.forEach((v, k) => merged.set(k, v));
     nuova4mDocs.forEach((v, k) => merged.set(k, v));
     const sorted = Array.from(merged.values()).sort(
       (a, b) => timestampToMillis(b.updatedAt) - timestampToMillis(a.updatedAt)
@@ -250,8 +263,30 @@ export function subscribeVgfRequests(
     }
   );
 
+  let unsubPalmucci: Unsubscribe | null = null;
+  if (isPalmucciScopeRole) {
+    const qPalmucci = query(
+      collection(db, 'vgf_requests'),
+      where('azienda', 'in', ['PALMUCCI SPA', 'PALMUCCI SRL'])
+    );
+    unsubPalmucci = onSnapshot(
+      qPalmucci,
+      (snap) => {
+        palmucciDocs = new Map(snap.docs.map((d) => [d.id, d.data() as VgfRequestDoc]));
+        emitMerged();
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, path);
+        } catch (wrapped) {
+          if (onError && wrapped instanceof Error) onError(wrapped);
+        }
+      }
+    );
+  }
+
   let unsubNuova4m: Unsubscribe | null = null;
-  if (isNuova4mCert) {
+  if (isNuova4mScopeRole) {
     const qNuova4m = query(collection(db, 'vgf_requests'), where('azienda', '==', 'NUOVA 4M SRL'));
     unsubNuova4m = onSnapshot(
       qNuova4m,
@@ -272,6 +307,7 @@ export function subscribeVgfRequests(
   return () => {
     unsubOwn();
     unsubReviewer();
+    if (unsubPalmucci) unsubPalmucci();
     if (unsubNuova4m) unsubNuova4m();
   };
 }
@@ -281,10 +317,14 @@ export function subscribeVgfAuditLogs(
   userProfile: UserProfileDoc,
   onData: (logs: VgfAuditLogDoc[]) => void
 ): Unsubscribe {
-  const isBootstrapped = isBootstrappedAdminEmail(userProfile.email);
+  const canReadAllAudit =
+    isBootstrappedAdminEmail(userProfile.email) ||
+    userProfile.role === 'admin' ||
+    userProfile.role === 'titolare' ||
+    userProfile.role === 'back_office';
   const colRef = collection(db, 'vgf_requests', requestId, 'audit_log');
 
-  if (isBootstrapped) {
+  if (canReadAllAudit) {
     return onSnapshot(
       colRef,
       (snap) => {
@@ -299,13 +339,22 @@ export function subscribeVgfAuditLogs(
     );
   }
 
-  const isNuova4mCert = isNuova4mCertifierEmail(userProfile.email);
+  const isPalmucciScopeRole =
+    userProfile.role === 'resp_nuovo' ||
+    userProfile.role === 'resp_usato' ||
+    userProfile.role === 'back_office_palmucci';
+  const isNuova4mScopeRole =
+    isNuova4mCertifierEmail(userProfile.email) ||
+    userProfile.role === 'back_office_nuova4m';
+
   let visibleLogs = new Map<string, VgfAuditLogDoc>();
+  let palmucciLogs = new Map<string, VgfAuditLogDoc>();
   let nuova4mLogs = new Map<string, VgfAuditLogDoc>();
 
   const emitMerged = () => {
     const merged = new Map<string, VgfAuditLogDoc>();
     visibleLogs.forEach((v, k) => merged.set(k, v));
+    palmucciLogs.forEach((v, k) => merged.set(k, v));
     nuova4mLogs.forEach((v, k) => merged.set(k, v));
     const logs = Array.from(merged.values()).sort(
       (a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt)
@@ -325,8 +374,23 @@ export function subscribeVgfAuditLogs(
     }
   );
 
+  let unsubPalmucci: Unsubscribe | null = null;
+  if (isPalmucciScopeRole) {
+    unsubPalmucci = onSnapshot(
+      query(colRef, where('azienda', 'in', ['PALMUCCI SPA', 'PALMUCCI SRL'])),
+      (snap) => {
+        palmucciLogs = new Map(snap.docs.map((d) => [d.id, d.data() as VgfAuditLogDoc]));
+        emitMerged();
+      },
+      () => {
+        palmucciLogs = new Map();
+        emitMerged();
+      }
+    );
+  }
+
   let unsubNuova4m: Unsubscribe | null = null;
-  if (isNuova4mCert) {
+  if (isNuova4mScopeRole) {
     unsubNuova4m = onSnapshot(
       query(colRef, where('azienda', '==', 'NUOVA 4M SRL')),
       (snap) => {
@@ -342,6 +406,7 @@ export function subscribeVgfAuditLogs(
 
   return () => {
     unsubVisible();
+    if (unsubPalmucci) unsubPalmucci();
     if (unsubNuova4m) unsubNuova4m();
   };
 }
@@ -573,8 +638,8 @@ export async function submitVgfApproval(params: {
   side: 'nuovo' | 'usato';
   decision: 'APPROVATO' | 'RETTIFICATO' | 'RESPINTO';
   vgfAmount: number;
-  signatureMode: SignatureMode;
-  firmaSvgPath: string;
+  signatureMode?: SignatureMode;
+  firmaSvgPath?: string;
   note: string;
   actor: UserProfileDoc;
 }): Promise<void> {
@@ -601,15 +666,11 @@ export async function submitVgfApproval(params: {
       dataFirma: nowTs,
     };
   } else {
-    const mode: SignatureMode =
-      params.signatureMode === 'FIRMA_DIGITALE' && params.firmaSvgPath.trim().length >= 4
-        ? 'FIRMA_DIGITALE'
-        : 'FLAG_VALIDAZIONE';
     newSig = {
       stato: decision,
       validazioneFlag: true,
-      modalitaFirma: mode,
-      firmaSvgPath: mode === 'FIRMA_DIGITALE' ? params.firmaSvgPath.slice(0, 16000) : '',
+      modalitaFirma: 'FLAG_VALIDAZIONE',
+      firmaSvgPath: '',
       codiceFirma: generateSignatureCode(side),
       responsabileUid: actor.uid,
       responsabileNome: actor.displayName.slice(0, 120),

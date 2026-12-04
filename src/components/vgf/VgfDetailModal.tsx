@@ -36,15 +36,14 @@ import {
 } from '../../services/vgfService';
 import type {
   ApprovalSignatureDoc,
-  SignatureMode,
   UserProfileDoc,
   VgfAuditLogDoc,
   VgfRequestDoc,
 } from '../../types';
 import { computeVgfKmTotali, formatEuro, formatItalianNumber } from '../../utils/currency';
+import { buildCertificationDeepLink } from '../../utils/deepLink';
 import { downloadVgfCertificatePdf } from '../../utils/pdfGenerator';
 import { CurrencyInput } from './CurrencyInput';
-import { SignaturePad } from './SignaturePad';
 
 interface VgfDetailModalProps {
   request: VgfRequestDoc;
@@ -75,8 +74,6 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
   const [signingSide, setSigningSide] = useState<'nuovo' | 'usato' | null>(null);
   const [decision, setDecision] = useState<'APPROVATO' | 'RETTIFICATO' | 'RESPINTO'>('APPROVATO');
   const [vgfAmount, setVgfAmount] = useState<number>(request.vgfProposto);
-  const [sigMode, setSigMode] = useState<SignatureMode>('FIRMA_DIGITALE');
-  const [firmaSvgPath, setFirmaSvgPath] = useState('');
   const [sigNote, setSigNote] = useState('');
 
   // Freeze panel state (Titolare / Admin)
@@ -114,16 +111,12 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
   const canSignNuovo =
     !isFrozen &&
     !isFinalized &&
-    (isNuova4m
-      ? isNuova4mPrimary
-      : isAdmin || (isRespNuovo && request.reviewerUids.includes(userProfile.uid)));
+    (isNuova4m ? isNuova4mPrimary : isAdmin || isRespNuovo);
 
   const canSignUsato =
     !isFrozen &&
     !isFinalized &&
-    (isNuova4m
-      ? isNuova4mBackup
-      : isAdmin || (isRespUsato && request.reviewerUids.includes(userProfile.uid)));
+    (isNuova4m ? isNuova4mBackup : isAdmin || isRespUsato);
 
   const canFreeze = isAdmin || isTitolare;
 
@@ -146,8 +139,6 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
     setSigningSide(side);
     setDecision('APPROVATO');
     setVgfAmount(suggested);
-    setSigMode('FIRMA_DIGITALE');
-    setFirmaSvgPath('');
     setSigNote('');
     setErrorMsg(null);
     setInfoMsg(null);
@@ -164,10 +155,6 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
         setErrorMsg('Inserisci un importo VGF valido maggiore di zero.');
         return;
       }
-      if (sigMode === 'FIRMA_DIGITALE' && firmaSvgPath.trim().length < 4) {
-        setErrorMsg('Traccia la firma digitale nel riquadro oppure seleziona "Validazione rapida".');
-        return;
-      }
     }
 
     setBusy(true);
@@ -177,13 +164,13 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
         side: signingSide,
         decision,
         vgfAmount,
-        signatureMode: sigMode,
-        firmaSvgPath,
+        signatureMode: 'FLAG_VALIDAZIONE',
+        firmaSvgPath: '',
         note: sigNote,
         actor: userProfile,
       });
       setSigningSide(null);
-      setInfoMsg('Validazione registrata e salvata nel registro di controllo.');
+      setInfoMsg('Validazione digitale con codice registrata nel registro di controllo.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Errore nel salvataggio firma.');
     } finally {
@@ -234,7 +221,16 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
         ? whatsAppContacts.nuova4m_muffi
         : whatsAppContacts.nuova4m_parenti || whatsAppContacts.usato
       : whatsAppContacts[side];
-    const waMessage = `${companyMeta.label} - Richiesta firma VGF (${request.protocollo}): Cliente ${request.clienteNome}, ${request.marca} ${request.modello}, VGF proposto ${formatEuro(request.vgfProposto)}.`;
+    const vgfCertLink = buildCertificationDeepLink('vgf', request.id);
+    const waMessage = [
+      `${companyMeta.label} - Richiesta firma VGF (${request.protocollo}):`,
+      `Cliente: ${request.clienteNome}`,
+      `Veicolo: ${request.marca} ${request.modello}`,
+      `VGF proposto: ${formatEuro(request.vgfProposto)}`,
+      '',
+      'Apri e certifica direttamente da telefono:',
+      vgfCertLink,
+    ].join('\n');
 
     return (
       <div
@@ -284,18 +280,10 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
           </div>
         </div>
 
-        {sig.modalitaFirma === 'FIRMA_DIGITALE' && sig.firmaSvgPath && (
-          <div className="rounded-lg border border-slate-200 bg-white p-2">
-            <svg viewBox="0 0 320 110" className="w-full h-16">
-              <path
-                d={sig.firmaSvgPath}
-                fill="none"
-                stroke="#0B1F42"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+        {isApproved && sig.codiceFirma && (
+          <div className="rounded-lg border border-emerald-200 bg-white px-3 py-2 flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-emerald-800">Firma digitale con codice</span>
+            <span className="font-mono font-bold text-[#0B1F42]">{sig.codiceFirma}</span>
           </div>
         )}
 
@@ -723,7 +711,7 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-[#0B1F42] mb-1">Esito</label>
                   <select
@@ -740,38 +728,27 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
                 </div>
 
                 {decision !== 'RESPINTO' && (
-                  <>
-                    <div>
-                      <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
-                        Importo VGF Certificato (€)
-                      </label>
-                      <CurrencyInput
-                        required
-                        variant="compact"
-                        value={vgfAmount}
-                        onChange={setVgfAmount}
-                        placeholder="15.000,00"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
-                        Modalità Conferma
-                      </label>
-                      <select
-                        value={sigMode}
-                        onChange={(e) => setSigMode(e.target.value as SignatureMode)}
-                        className="w-full px-3 py-2 text-xs font-semibold bg-white border border-slate-300 rounded-lg"
-                      >
-                        <option value="FIRMA_DIGITALE">Firma digitale a tratto</option>
-                        <option value="FLAG_VALIDAZIONE">Validazione rapida con codice</option>
-                      </select>
-                    </div>
-                  </>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                      Importo VGF Certificato (€)
+                    </label>
+                    <CurrencyInput
+                      required
+                      variant="compact"
+                      value={vgfAmount}
+                      onChange={setVgfAmount}
+                      placeholder="15.000,00"
+                    />
+                  </div>
                 )}
               </div>
 
-              {decision !== 'RESPINTO' && sigMode === 'FIRMA_DIGITALE' && (
-                <SignaturePad value={firmaSvgPath} onChange={setFirmaSvgPath} disabled={busy} />
+              {decision !== 'RESPINTO' && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900">
+                  <strong>Firma digitale con codice:</strong> alla conferma verrà generato
+                  automaticamente il codice univoco di validazione, riportato in stampa sul
+                  Certificato Ufficiale PDF (nessuna firma con mouse richiesta).
+                </div>
               )}
 
               <div>

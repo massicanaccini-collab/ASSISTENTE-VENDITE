@@ -42,6 +42,8 @@ import { TradeInFormModal } from './TradeInFormModal';
 
 interface TradeInWorkspaceProps {
   userProfile: UserProfileDoc;
+  initialTradeInId?: string | null;
+  onDeepLinkConsumed?: () => void;
 }
 
 type StatusFilter = 'ALL' | 'IN ATTESA' | 'CERTIFICATO' | 'FROZEN';
@@ -72,7 +74,11 @@ function formatShortDate(ts: unknown): string {
   return '-';
 }
 
-export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({ userProfile }) => {
+export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
+  userProfile,
+  initialTradeInId,
+  onDeepLinkConsumed,
+}) => {
   const [tradeIns, setTradeIns] = useState<TradeInDoc[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -164,6 +170,15 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({ userProfile 
       unsubWa();
     };
   }, []);
+
+  useEffect(() => {
+    if (!initialTradeInId || loading) return;
+    const found = tradeIns.find((t) => t.id === initialTradeInId);
+    if (found) {
+      setSelectedTradeInId(found.id);
+      onDeepLinkConsumed?.();
+    }
+  }, [initialTradeInId, loading, tradeIns, onDeepLinkConsumed]);
 
   const selectedTradeIn = useMemo(
     () => (selectedTradeInId ? tradeIns.find((t) => t.id === selectedTradeInId) ?? null : null),

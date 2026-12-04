@@ -583,7 +583,7 @@ export function useSuiteNotifications({
 
       const needsMyNuovoSign =
         !v.congelato &&
-        (v.stato === 'IN_ATTESA' || v.stato === 'PARZIALE') &&
+        (v.stato === 'IN_ATTESA' || v.stato === 'PARZIALE' || v.stato === 'RETTIFICA_RICHIESTA') &&
         v.approvazioneNuovo?.stato === 'IN_ATTESA' &&
         (isNuova4m
           ? isNuova4mCertifierEmail(userProfile.email)
@@ -591,7 +591,7 @@ export function useSuiteNotifications({
 
       const needsMyUsatoSign =
         !v.congelato &&
-        (v.stato === 'IN_ATTESA' || v.stato === 'PARZIALE') &&
+        (v.stato === 'IN_ATTESA' || v.stato === 'PARZIALE' || v.stato === 'RETTIFICA_RICHIESTA') &&
         v.approvazioneUsato?.stato === 'IN_ATTESA' &&
         (isNuova4m
           ? isNuova4mCertifierEmail(userProfile.email)

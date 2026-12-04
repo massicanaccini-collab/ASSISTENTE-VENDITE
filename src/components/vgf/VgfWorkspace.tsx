@@ -54,9 +54,15 @@ import { VgfFormModal } from './VgfFormModal';
 
 interface VgfWorkspaceProps {
   userProfile: UserProfileDoc;
+  initialRequestId?: string | null;
+  onDeepLinkConsumed?: () => void;
 }
 
-export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
+export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
+  userProfile,
+  initialRequestId,
+  onDeepLinkConsumed,
+}) => {
   const [requests, setRequests] = useState<VgfRequestDoc[]>([]);
   const [activeStaff, setActiveStaff] = useState<StaffDirectoryEntryDoc[]>([]);
   const [loading, setLoading] = useState(true);
@@ -144,6 +150,15 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({ userProfile }) => {
       unsubStaff();
     };
   }, [userProfile]);
+
+  useEffect(() => {
+    if (!initialRequestId || loading) return;
+    const found = requests.find((r) => r.id === initialRequestId);
+    if (found) {
+      setSelectedRequestId(found.id);
+      onDeepLinkConsumed?.();
+    }
+  }, [initialRequestId, loading, requests, onDeepLinkConsumed]);
 
   const selectedRequest = useMemo(
     () => requests.find((r) => r.id === selectedRequestId) ?? null,

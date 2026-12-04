@@ -99,6 +99,8 @@ import { RiepilogoScontiUsatoForm } from './RiepilogoScontiUsatoForm';
 
 interface RiepilogoScontiWorkspaceProps {
   userProfile: UserProfileDoc;
+  initialSummaryId?: string | null;
+  onDeepLinkConsumed?: () => void;
 }
 
 type StatusFilter = 'ALL' | DiscountSummaryStatus | 'FROZEN';
@@ -106,6 +108,8 @@ type RiepilogoSection = 'nuovo_km0' | 'usato';
 
 export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> = ({
   userProfile,
+  initialSummaryId,
+  onDeepLinkConsumed,
 }) => {
   const [summaries, setSummaries] = useState<DiscountSummaryDoc[]>([]);
   const [loading, setLoading] = useState(true);
@@ -138,6 +142,17 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
   const [selectedSummaryId, setSelectedSummaryId] = useState<string | null>(null);
   const [justCreatedSummary, setJustCreatedSummary] = useState<DiscountSummaryDoc | null>(null);
   const [justFixedProtocollo, setJustFixedProtocollo] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!initialSummaryId || loading) return;
+    const found = summaries.find((s) => s.id === initialSummaryId);
+    if (found) {
+      setActiveSection(found.tipoVettura === 'USATO' ? 'usato' : 'nuovo_km0');
+      setActiveView('list');
+      setSelectedSummaryId(found.id);
+      onDeepLinkConsumed?.();
+    }
+  }, [initialSummaryId, loading, summaries, onDeepLinkConsumed]);
 
   // WhatsApp settings modal
   const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);

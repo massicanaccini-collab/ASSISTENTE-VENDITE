@@ -83,6 +83,11 @@ import type {
   UsedAgeTier,
   UserProfileDoc,
 } from './types';
+import {
+  clearPendingCertificationDeepLink,
+  readPendingCertificationDeepLink,
+  type CertificationDeepLink,
+} from './utils/deepLink';
 import { classifyUsedVehicleAge } from './utils/usedVehicleAge';
 
 type AssistenteSubView = 'workspace' | 'packages' | 'quotatori' | 'admin';
@@ -97,6 +102,9 @@ function SuiteMadreShell() {
 
   // Suite Madre top-level module router
   const [activeModule, setActiveModule] = useState<SuiteModuleView>('hub');
+  const [pendingDeepLink, setPendingDeepLink] = useState<CertificationDeepLink | null>(() =>
+    readPendingCertificationDeepLink()
+  );
 
   // Admin-only centralized users & invites state
   const [managedUsers, setManagedUsers] = useState<UserProfileDoc[]>([]);
@@ -213,11 +221,37 @@ function SuiteMadreShell() {
   const canUseVgf = Boolean(
     userProfile?.active &&
       (userProfile.role === 'admin' ||
+        userProfile.role === 'resp_nuovo' ||
+        userProfile.role === 'resp_usato' ||
+        userProfile.role === 'titolare' ||
+        userProfile.role === 'back_office' ||
+        userProfile.role === 'back_office_palmucci' ||
+        userProfile.role === 'back_office_nuova4m' ||
         userProfile.allowedApps.includes('certificazione_vgf') ||
         isNuova4mCertifierEmail(userProfile.email))
   );
   const canUsePermuta = Boolean(userProfile?.active);
   const canUseRiepilogoSconti = Boolean(userProfile?.active);
+
+  // Resolve incoming WhatsApp certification deep link as soon as the user profile is active
+  useEffect(() => {
+    if (!userProfile?.active || !pendingDeepLink) return;
+    if (pendingDeepLink.module === 'vgf' && canUseVgf) {
+      setActiveModule('vgf');
+    } else if (pendingDeepLink.module === 'permuta' && canUsePermuta) {
+      setActiveModule('permuta');
+    } else if (pendingDeepLink.module === 'riepilogo_sconti' && canUseRiepilogoSconti) {
+      setActiveModule('riepilogo_sconti');
+    } else {
+      clearPendingCertificationDeepLink();
+      setPendingDeepLink(null);
+    }
+  }, [userProfile?.active, pendingDeepLink, canUseVgf, canUsePermuta, canUseRiepilogoSconti]);
+
+  const handleConsumeDeepLink = () => {
+    clearPendingCertificationDeepLink();
+    setPendingDeepLink(null);
+  };
 
   // 1. Firebase Auth listener + Suite Profile Sync
   useEffect(() => {
@@ -1389,15 +1423,29 @@ function SuiteMadreShell() {
         </main>
       ) : activeModule === 'vgf' && canUseVgf ? (
         <main className="flex-1 px-4 sm:px-6 py-5">
-          <VgfWorkspace userProfile={userProfile} />
+          <VgfWorkspace
+            userProfile={userProfile}
+            initialRequestId={pendingDeepLink?.module === 'vgf' ? pendingDeepLink.id : null}
+            onDeepLinkConsumed={handleConsumeDeepLink}
+          />
         </main>
       ) : activeModule === 'permuta' && canUsePermuta ? (
         <main className="flex-1 px-4 sm:px-6 py-5">
-          <TradeInWorkspace userProfile={userProfile} />
+          <TradeInWorkspace
+            userProfile={userProfile}
+            initialTradeInId={pendingDeepLink?.module === 'permuta' ? pendingDeepLink.id : null}
+            onDeepLinkConsumed={handleConsumeDeepLink}
+          />
         </main>
       ) : activeModule === 'riepilogo_sconti' && canUseRiepilogoSconti ? (
         <main className="flex-1 px-4 sm:px-6 py-5">
-          <RiepilogoScontiWorkspace userProfile={userProfile} />
+          <RiepilogoScontiWorkspace
+            userProfile={userProfile}
+            initialSummaryId={
+              pendingDeepLink?.module === 'riepilogo_sconti' ? pendingDeepLink.id : null
+            }
+            onDeepLinkConsumed={handleConsumeDeepLink}
+          />
         </main>
       ) : activeModule === 'bo_messages' && Boolean(userProfile.active) ? (
         <main className="flex-1 px-4 sm:px-6 py-5">

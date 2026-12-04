@@ -68,6 +68,12 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
   const canUseGestioneFinanziamenti = Boolean(userProfile.active);
   const canUseVgf =
     isAdmin ||
+    userProfile.role === 'resp_nuovo' ||
+    userProfile.role === 'resp_usato' ||
+    userProfile.role === 'titolare' ||
+    userProfile.role === 'back_office' ||
+    userProfile.role === 'back_office_palmucci' ||
+    userProfile.role === 'back_office_nuova4m' ||
     userProfile.allowedApps.includes('certificazione_vgf') ||
     isNuova4mCertifierEmail(userProfile.email);
   const canUsePermuta = Boolean(userProfile.active);

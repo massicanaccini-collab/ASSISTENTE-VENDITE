@@ -31,6 +31,7 @@ import type {
   UserProfileDoc,
 } from '../types';
 import { formatEuro, formatItalianNumber } from '../utils/currency';
+import { buildCertificationDeepLink } from '../utils/deepLink';
 
 /**
  * Mirrors Firestore security rules 1-to-1:
@@ -364,30 +365,32 @@ export async function createTradeInWithPhotos(input: CreateTradeInInput): Promis
     frozenByName: '',
   };
 
+  const parentRef = doc(db, 'tradeIns', tradeInId);
   try {
-    const batch = writeBatch(db);
-    const parentRef = doc(db, 'tradeIns', tradeInId);
-    batch.set(parentRef, docPayload);
+    await setDoc(parentRef, docPayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
 
-    for (const [slot, dataUrl] of photoEntries) {
+  for (const [slot, dataUrl] of photoEntries) {
+    const photoPath = `tradeIns/${tradeInId}/photos/${slot}`;
+    try {
       const photoRef = doc(db, 'tradeIns', tradeInId, 'photos', slot);
-      batch.set(photoRef, {
+      await setDoc(photoRef, {
         slot,
         dataUrl,
         updatedAt: serverTimestamp(),
       });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, photoPath);
     }
-
-    await batch.commit();
-
-    return {
-      ...docPayload,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
   }
+
+  return {
+    ...docPayload,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
 }
 
 /**
@@ -641,6 +644,9 @@ export function buildTradeInWhatsAppUrl(
       : isNuova4m
         ? `Stato: IN ATTESA DI CERTIFICAZIONE NUOVA 4M (M. MUFFI / M. PARENTI)`
         : `Stato: IN ATTESA DI CERTIFICAZIONE RESP. USATO`,
+    '',
+    'Apri e certifica direttamente da telefono:',
+    buildCertificationDeepLink('permuta', tradeIn.id),
   ];
 
   const text = encodeURIComponent(lines.join('\n'));

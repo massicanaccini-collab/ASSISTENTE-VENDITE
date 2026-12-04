@@ -135,6 +135,19 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
     e.preventDefault();
     setError(null);
 
+    if (!customerName.trim()) {
+      setError('Inserisci il nominativo del Cliente Acquirente.');
+      return;
+    }
+    if (!purchasedModel.trim()) {
+      setError("Inserisci il Modello dell'auto acquistata dal cliente.");
+      return;
+    }
+    if (!tradeInBrandModel.trim()) {
+      setError('Inserisci Marca, Modello e Allestimento della vettura in permuta.');
+      return;
+    }
+
     const cleanPlate = licensePlate.trim().toUpperCase();
     if (cleanPlate.length < 2) {
       setError('Inserisci una targa valida (almeno 2 caratteri).');
