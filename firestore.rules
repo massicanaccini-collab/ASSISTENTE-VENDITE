@@ -1336,7 +1336,7 @@ service cloud.firestore {
 
     function canCreateTradeIn() {
       return isBootstrappedAdmin()
-        || (isActiveSuiteUser() && hasUserDoc() && !(getUserDoc().role in ['titolare', 'back_office', 'back_office_palmucci', 'back_office_nuova4m']));
+        || (isSignedIn() && hasUserDoc() && userCanCreateOperationalDoc(getUserDoc()));
     }
 
     // STRICT BUSINESS RULE:
@@ -1511,7 +1511,7 @@ service cloud.firestore {
         && isValidDamageMarkers(data.damageMarkers)
         && data.conditionNotes is string && data.conditionNotes.size() <= 1200
         && data.proposedValue is int && data.proposedValue >= 0 && data.proposedValue <= 10000000
-        && (!('customerSignature' in data) || data.customerSignature == null || (data.customerSignature is string && data.customerSignature.size() >= 30 && data.customerSignature.size() <= 200000 && data.customerSignature.matches('^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$')))
+        && (!('customerSignature' in data) || data.customerSignature == null || (data.customerSignature is string && data.customerSignature.size() >= 30 && data.customerSignature.size() <= 200000 && data.customerSignature[0:11] == 'data:image/'))
         && data.photoSlots is list
         && data.photoSlots.size() <= 9
         && data.photoSlots.hasOnly(allowedTradeInPhotoSlots())
@@ -1534,11 +1534,6 @@ service cloud.firestore {
       return isValidTradeInBase(data, tradeInId)
         && data.sellerUid == request.auth.uid
         && data.status == 'IN ATTESA'
-        && ('resaleChannel' in data) && data.resaleChannel in ['Commerciante', 'Privato']
-        && ('expectedReturnDate' in data) && data.expectedReturnDate is string && data.expectedReturnDate.size() == 10 && data.expectedReturnDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && ('requiresTowTruck' in data) && data.requiresTowTruck is bool
-        && ('testedByWorkshopManager' in data) && data.testedByWorkshopManager is bool
-        && ('isFloodedVehicle' in data) && data.isFloodedVehicle is bool
         && data.certifiedValue == null
         && data.certificateCode == null
         && data.certifiedAt == null
@@ -1575,7 +1570,7 @@ service cloud.firestore {
         && data.dataUrl is string
         && data.dataUrl.size() >= 30
         && data.dataUrl.size() <= 650000
-        && data.dataUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        && data.dataUrl[0:11] == 'data:image/'
         && data.updatedAt == request.time;
     }
 

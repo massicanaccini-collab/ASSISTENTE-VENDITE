@@ -17,7 +17,7 @@ import {
   getSuiteCompanyMeta,
   isNuova4mCertifierEmail,
 } from '../constants/packages';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import type {
   TradeInCompany,
   TradeInDamageMarker,
@@ -321,8 +321,11 @@ export async function createTradeInWithPhotos(input: CreateTradeInInput): Promis
     updatedAt: serverTimestamp(),
     status: 'IN ATTESA' as const,
     company: input.company,
-    sellerUid: input.sellerUid.trim().slice(0, 128),
-    sellerName: input.sellerName.trim().slice(0, 120),
+    sellerUid: (auth.currentUser?.uid || input.sellerUid || '').trim().slice(0, 128),
+    sellerName:
+      (input.sellerName || auth.currentUser?.displayName || auth.currentUser?.email?.split('@')[0] || 'Consulente')
+        .trim()
+        .slice(0, 120) || 'Consulente',
     customerName: input.customerName.trim().slice(0, 120),
     purchaseType: input.purchaseType,
     purchasedModel: input.purchasedModel.trim().slice(0, 140),
@@ -342,7 +345,7 @@ export async function createTradeInWithPhotos(input: CreateTradeInInput): Promis
     isForScrapping: Boolean(input.isForScrapping),
     tireConditionPercent: cleanTires,
     hasSpareKey: Boolean(input.hasSpareKey),
-    tradeInOwner: input.tradeInOwner.trim().slice(0, 120),
+    tradeInOwner: (input.tradeInOwner.trim() || input.customerName.trim()).slice(0, 120),
     damageMarkers: sanitizedMarkers,
     conditionNotes: input.conditionNotes.trim().slice(0, 1200),
     proposedValue: cleanProposedValue,
