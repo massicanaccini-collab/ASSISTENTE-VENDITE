@@ -595,7 +595,7 @@ service cloud.firestore {
               && sig.note is string && sig.note.size() <= 600
               && sig.dataFirma is timestamp
               && sig.codiceFirma is string && sig.codiceFirma.size() >= 4 && sig.codiceFirma.size() <= 40
-              && sig.firmaSvgPath is string && sig.firmaSvgPath.size() <= 16000
+              && sig.firmaSvgPath is string && sig.firmaSvgPath.size() <= 65536
               && (
                 sig.modalitaFirma == 'FLAG_VALIDAZIONE'
                 || (sig.modalitaFirma == 'FIRMA_DIGITALE' && sig.firmaSvgPath.size() >= 4)
@@ -633,6 +633,19 @@ service cloud.firestore {
         && (!('congelatoDaUid' in data) || (data.congelatoDaUid is string && data.congelatoDaUid.size() <= 128))
         && (!('congelatoDaNome' in data) || (data.congelatoDaNome is string && data.congelatoDaNome.size() <= 120))
         && (!('congelatoIl' in data) || data.congelatoIl == null || data.congelatoIl is timestamp);
+    }
+
+    function isVgfApprovalOnlyKeys(d, e) {
+      return d.diff(e).affectedKeys().hasOnly([
+        'approvazioneNuovo', 'approvazioneUsato', 'stato', 'isUfficiale',
+        'vgfFinaleCertificato', 'dataCertificazioneFinale', 'updatedAt'
+      ]);
+    }
+
+    function isVgfFreezeOnlyKeys(d, e) {
+      return d.diff(e).affectedKeys().hasOnly([
+        'congelato', 'motivoBlocco', 'congelatoDaUid', 'congelatoDaNome', 'congelatoIl', 'updatedAt'
+      ]);
     }
 
     function isValidVgfCore(data) {
@@ -714,7 +727,6 @@ service cloud.firestore {
 
     function canUpdateVgfRequest(requestId, d, e) {
       return isValidId(requestId)
-        && isValidVgfRequest(d)
         && d.id == e.id
         && d.protocollo == e.protocollo
         && d.venditoreUid == e.venditoreUid
@@ -722,18 +734,27 @@ service cloud.firestore {
         && d.createdAt == e.createdAt
         && d.updatedAt == request.time
         && (
-          (isAdmin() && !isNuova4mVgf(e) && !isNuova4mVgf(d))
+          (
+            isAdmin()
+            && !isNuova4mVgf(e)
+            && !isNuova4mVgf(d)
+            && (
+              (isVgfApprovalOnlyKeys(d, e) && isValidVgfApprovalFields(d))
+              || (isVgfFreezeOnlyKeys(d, e) && isValidVgfFreezeFields(d))
+              || isValidVgfRequest(d)
+            )
+          )
           || (
             isAdmin()
             && (isNuova4mVgf(e) || isNuova4mVgf(d))
             && (
               (
-                d.diff(e).affectedKeys().hasOnly([
-                  'congelato', 'motivoBlocco', 'congelatoDaUid', 'congelatoDaNome', 'congelatoIl', 'updatedAt'
-                ])
+                isVgfFreezeOnlyKeys(d, e)
+                && isValidVgfFreezeFields(d)
               )
               || (
-                isNotFrozen(e)
+                isValidVgfRequest(d)
+                && isNotFrozen(e)
                 && !(e.stato in ['CERTIFICATO', 'RESPINTO'])
                 && d.diff(e).affectedKeys().hasOnly([
                   'azienda', 'clienteNome', 'clienteNomeProp', 'clienteCognome', 'tipoVgf',
@@ -756,9 +777,8 @@ service cloud.firestore {
           )
           || (
             isTitolare()
-            && d.diff(e).affectedKeys().hasOnly([
-              'congelato', 'motivoBlocco', 'congelatoDaUid', 'congelatoDaNome', 'congelatoIl', 'updatedAt'
-            ])
+            && isVgfFreezeOnlyKeys(d, e)
+            && isValidVgfFreezeFields(d)
             && (
               (
                 d.congelato == true
@@ -782,10 +802,8 @@ service cloud.firestore {
                   (isNuova4mVgf(e) && isNuova4mPrimaryCertifier())
                   || (!isNuova4mVgf(e) && isRespNuovo())
                 )
-                && d.diff(e).affectedKeys().hasOnly([
-                  'approvazioneNuovo', 'approvazioneUsato', 'stato', 'isUfficiale',
-                  'vgfFinaleCertificato', 'dataCertificazioneFinale', 'updatedAt'
-                ])
+                && isVgfApprovalOnlyKeys(d, e)
+                && isValidVgfApprovalFields(d)
                 && d.approvazioneNuovo.responsabileUid == request.auth.uid
                 && (
                   d.approvazioneUsato == e.approvazioneUsato
@@ -800,10 +818,8 @@ service cloud.firestore {
                   (isNuova4mVgf(e) && isNuova4mBackupCertifier())
                   || (!isNuova4mVgf(e) && isRespUsato())
                 )
-                && d.diff(e).affectedKeys().hasOnly([
-                  'approvazioneNuovo', 'approvazioneUsato', 'stato', 'isUfficiale',
-                  'vgfFinaleCertificato', 'dataCertificazioneFinale', 'updatedAt'
-                ])
+                && isVgfApprovalOnlyKeys(d, e)
+                && isValidVgfApprovalFields(d)
                 && d.approvazioneUsato.responsabileUid == request.auth.uid
                 && (
                   d.approvazioneNuovo == e.approvazioneNuovo
@@ -814,7 +830,8 @@ service cloud.firestore {
                 )
               )
               || (
-                (
+                isValidVgfRequest(d)
+                && (
                   (!isNuova4mVgf(e) && (isRespNuovo() || isRespUsato()))
                   || (isNuova4mVgf(e) && isNuova4mCertifier())
                   || (!isTitolare() && !isBackOffice() && e.venditoreUid == request.auth.uid && e.stato in ['IN_ATTESA', 'RETTIFICA_RICHIESTA'])

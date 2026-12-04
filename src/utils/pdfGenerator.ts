@@ -925,7 +925,7 @@ function renderVgfCertificateOnDoc(
     doc.text(`Codice firma: ${safePdfText(sig.codiceFirma || '-')}`, x + 4, y + 22.5);
     doc.text(`Data/Ora: ${formatPdfTimestamp(sig.dataFirma)}`, x + 4, y + 27.5);
 
-    // Digital code signature box
+    // Digital code signature box (Responsabile Name + Signature Code only)
     doc.setFillColor(255, 255, 255);
     doc.setDrawColor(isApproved ? 16 : 226, isApproved ? 185 : 232, isApproved ? 129 : 240);
     doc.roundedRect(x + 4, y + 30.5, sigBoxW - 8, 16, 1.5, 1.5, 'FD');
@@ -933,21 +933,24 @@ function renderVgfCertificateOnDoc(
     if (isApproved) {
       doc.setTextColor(6, 95, 70);
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.4);
-      doc.text('FIRMA DIGITALE CERTIFICATA CON CODICE', x + sigBoxW / 2, y + 36.4, {
-        align: 'center',
-      });
+      doc.setFontSize(7.6);
+      doc.text(
+        safePdfText(sig.responsabileNome || 'Responsabile').toUpperCase().slice(0, 34),
+        x + sigBoxW / 2,
+        y + 36.2,
+        { align: 'center' }
+      );
       doc.setTextColor(11, 31, 66);
       doc.setFont('courier', 'bold');
-      doc.setFontSize(10);
-      doc.text(safePdfText(sig.codiceFirma || 'VALIDATO'), x + sigBoxW / 2, y + 43.2, {
+      doc.setFontSize(9.8);
+      doc.text(`COD. ${safePdfText(sig.codiceFirma || 'VALIDATO')}`, x + sigBoxW / 2, y + 43.0, {
         align: 'center',
       });
     } else {
       doc.setTextColor(148, 163, 184);
       doc.setFont('helvetica', 'italic');
       doc.setFontSize(7.5);
-      doc.text('Firma digitale in attesa', x + sigBoxW / 2, y + 39.5, { align: 'center' });
+      doc.text('Validazione digitale in attesa', x + sigBoxW / 2, y + 39.5, { align: 'center' });
     }
 
     if (sig.note) {

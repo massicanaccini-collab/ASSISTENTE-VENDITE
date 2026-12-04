@@ -745,9 +745,9 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
 
               {decision !== 'RESPINTO' && (
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900">
-                  <strong>Firma digitale con codice:</strong> alla conferma verrà generato
-                  automaticamente il codice univoco di validazione, riportato in stampa sul
-                  Certificato Ufficiale PDF (nessuna firma con mouse richiesta).
+                  <strong>Validazione digitale con codice:</strong> verrà registrata a nome di{' '}
+                  <strong>{userProfile.displayName || userProfile.email}</strong> con generazione
+                  automatica del codice univoco di firma stampato sul Certificato Ufficiale PDF.
                 </div>
               )}
 

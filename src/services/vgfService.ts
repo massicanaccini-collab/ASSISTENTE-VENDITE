@@ -14,7 +14,7 @@ import {
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { isNuova4mCertifierEmail } from '../constants/packages';
 import { formatEuro } from '../utils/currency';
 import { isBootstrappedAdminEmail } from './firestoreService';
@@ -411,6 +411,18 @@ export function subscribeVgfAuditLogs(
   };
 }
 
+function resolveActorIdentity(actor: UserProfileDoc): { uid: string; name: string } {
+  const uid = auth.currentUser?.uid || actor.uid;
+  const rawName =
+    actor.displayName ||
+    auth.currentUser?.displayName ||
+    actor.email ||
+    auth.currentUser?.email ||
+    'Responsabile';
+  const name = rawName.trim().slice(0, 120) || 'Responsabile';
+  return { uid, name };
+}
+
 async function appendAuditLog(params: {
   requestId: string;
   actor: UserProfileDoc;
@@ -422,11 +434,12 @@ async function appendAuditLog(params: {
 }): Promise<void> {
   const logId = `log_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const ref = doc(db, 'vgf_requests', params.requestId, 'audit_log', logId);
+  const { uid: safeActorUid, name: safeActorName } = resolveActorIdentity(params.actor);
   const payload: Record<string, unknown> = {
     id: logId,
     requestId: params.requestId,
-    actorUid: params.actor.uid,
-    actorNome: params.actor.displayName.slice(0, 120),
+    actorUid: safeActorUid,
+    actorNome: safeActorName,
     actorRole: params.actor.role,
     azione: params.azione,
     vgfValore: Math.max(0, Math.min(1000000, Number(params.vgfValore) || 0)),
@@ -437,7 +450,15 @@ async function appendAuditLog(params: {
   if (params.azienda) {
     payload.azienda = params.azienda;
   }
-  await setDoc(ref, payload);
+  try {
+    await setDoc(ref, payload);
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.CREATE,
+      `vgf_requests/${params.requestId}/audit_log/${logId}`
+    );
+  }
 }
 
 export interface VgfRequestFormInput {
@@ -644,6 +665,7 @@ export async function submitVgfApproval(params: {
   actor: UserProfileDoc;
 }): Promise<void> {
   const { request, side, decision, actor } = params;
+  const { uid: safeActorUid, name: safeActorName } = resolveActorIdentity(actor);
   const nowTs = Timestamp.now();
   const safeNote = params.note.trim().slice(0, 600);
   const safeAmount = Math.max(
@@ -659,8 +681,8 @@ export async function submitVgfApproval(params: {
       modalitaFirma: 'NONE',
       firmaSvgPath: '',
       codiceFirma: '',
-      responsabileUid: actor.uid,
-      responsabileNome: actor.displayName.slice(0, 120),
+      responsabileUid: safeActorUid,
+      responsabileNome: safeActorName,
       vgfCertificato: 0,
       note: safeNote || 'Pratica respinta.',
       dataFirma: nowTs,
@@ -672,8 +694,8 @@ export async function submitVgfApproval(params: {
       modalitaFirma: 'FLAG_VALIDAZIONE',
       firmaSvgPath: '',
       codiceFirma: generateSignatureCode(side),
-      responsabileUid: actor.uid,
-      responsabileNome: actor.displayName.slice(0, 120),
+      responsabileUid: safeActorUid,
+      responsabileNome: safeActorName,
       vgfCertificato: safeAmount,
       note: safeNote,
       dataFirma: nowTs,
@@ -682,6 +704,7 @@ export async function submitVgfApproval(params: {
 
   let nextNuovo = side === 'nuovo' ? newSig : request.approvazioneNuovo;
   let nextUsato = side === 'usato' ? newSig : request.approvazioneUsato;
+  let resetOtherSide = false;
 
   // If this side rectifies to a value different from the other already-signed side, reset the other side for re-approval
   if (decision === 'RETTIFICATO') {
@@ -691,12 +714,14 @@ export async function submitVgfApproval(params: {
       nextUsato.vgfCertificato !== safeAmount
     ) {
       nextUsato = createPendingSignature();
+      resetOtherSide = true;
     } else if (
       side === 'usato' &&
       nextNuovo.validazioneFlag &&
       nextNuovo.vgfCertificato !== safeAmount
     ) {
       nextNuovo = createPendingSignature();
+      resetOtherSide = true;
     }
   }
 
@@ -727,57 +752,64 @@ export async function submitVgfApproval(params: {
     }
   }
 
+  // Only include the untouched signature side if it was reset, so Firestore equality checks always match verbatim.
+  const updatePayload: Record<string, unknown> = {
+    stato: nextStatus,
+    isUfficiale,
+    vgfFinaleCertificato,
+    dataCertificazioneFinale,
+    updatedAt: serverTimestamp(),
+  };
+  if (side === 'nuovo' || resetOtherSide) {
+    updatePayload.approvazioneNuovo = nextNuovo;
+  }
+  if (side === 'usato' || resetOtherSide) {
+    updatePayload.approvazioneUsato = nextUsato;
+  }
+
   try {
-    await updateDoc(doc(db, 'vgf_requests', request.id), {
-      approvazioneNuovo: nextNuovo,
-      approvazioneUsato: nextUsato,
-      stato: nextStatus,
-      isUfficiale,
-      vgfFinaleCertificato,
-      dataCertificazioneFinale,
-      updatedAt: serverTimestamp(),
-    });
-
-    const azione: VgfAuditAction =
-      decision === 'RESPINTO'
-        ? 'PRATICA_RESPINTA'
-        : isUfficiale
-          ? 'CERTIFICATO_EMESSO'
-          : decision === 'RETTIFICATO'
-            ? 'RETTIFICA_PROPOSTA'
-            : side === 'nuovo'
-              ? 'FIRMA_RESP_NUOVO'
-              : 'FIRMA_RESP_USATO';
-
-    const isNuova4m = request.azienda === 'NUOVA 4M SRL';
-    const sideLabel = isNuova4m
-      ? side === 'nuovo'
-        ? 'Nuova 4M (M. Muffi)'
-        : 'Usato Nuova 4M (M. Parenti)'
-      : side === 'nuovo'
-        ? 'Resp. Nuovo'
-        : 'Resp. Usato';
-    const detailText =
-      decision === 'RESPINTO'
-        ? `${sideLabel} ha respinto la pratica. ${safeNote}`
-        : isUfficiale
-          ? `Doppia firma completata (${sideLabel}, cod. ${newSig.codiceFirma}). Certificato Ufficiale emesso per ${formatEuro(vgfFinaleCertificato)}.`
-          : decision === 'RETTIFICATO'
-            ? `${sideLabel} ha rettificato il VGF a ${formatEuro(safeAmount)} (cod. ${newSig.codiceFirma}). ${safeNote}`
-            : `${sideLabel} ha validato ${formatEuro(safeAmount)} (cod. ${newSig.codiceFirma}). ${safeNote}`;
-
-    await appendAuditLog({
-      requestId: request.id,
-      actor,
-      azione,
-      vgfValore: decision === 'RESPINTO' ? 0 : isUfficiale ? vgfFinaleCertificato : safeAmount,
-      dettagli: detailText,
-      visibleToUids: buildVisibleAuditUids(request, actor.uid),
-      azienda: request.azienda,
-    });
+    await updateDoc(doc(db, 'vgf_requests', request.id), updatePayload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `vgf_requests/${request.id}`);
   }
+
+  const azione: VgfAuditAction =
+    decision === 'RESPINTO'
+      ? 'PRATICA_RESPINTA'
+      : isUfficiale
+        ? 'CERTIFICATO_EMESSO'
+        : decision === 'RETTIFICATO'
+          ? 'RETTIFICA_PROPOSTA'
+          : side === 'nuovo'
+            ? 'FIRMA_RESP_NUOVO'
+            : 'FIRMA_RESP_USATO';
+
+  const isNuova4m = request.azienda === 'NUOVA 4M SRL';
+  const sideLabel = isNuova4m
+    ? side === 'nuovo'
+      ? 'Nuova 4M (M. Muffi)'
+      : 'Usato Nuova 4M (M. Parenti)'
+    : side === 'nuovo'
+      ? 'Resp. Nuovo'
+      : 'Resp. Usato';
+  const detailText =
+    decision === 'RESPINTO'
+      ? `${sideLabel} ha respinto la pratica. ${safeNote}`
+      : isUfficiale
+        ? `Doppia firma completata (${sideLabel}, cod. ${newSig.codiceFirma}). Certificato Ufficiale emesso per ${formatEuro(vgfFinaleCertificato)}.`
+        : decision === 'RETTIFICATO'
+          ? `${sideLabel} ha rettificato il VGF a ${formatEuro(safeAmount)} (cod. ${newSig.codiceFirma}). ${safeNote}`
+          : `${sideLabel} ha validato ${formatEuro(safeAmount)} (cod. ${newSig.codiceFirma}). ${safeNote}`;
+
+  await appendAuditLog({
+    requestId: request.id,
+    actor,
+    azione,
+    vgfValore: decision === 'RESPINTO' ? 0 : isUfficiale ? vgfFinaleCertificato : safeAmount,
+    dettagli: detailText,
+    visibleToUids: buildVisibleAuditUids(request, safeActorUid),
+    azienda: request.azienda,
+  });
 }
 
 export async function toggleVgfFreeze(params: {
