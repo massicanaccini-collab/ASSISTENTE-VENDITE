@@ -372,6 +372,7 @@ function createInitialData(
     veicoloTipo: initialVehicleType,
     veicoloModelloVersione: '',
     veicoloCodiceMvs: '',
+    veicoloTelaio: '',
     veicoloTarga: '',
     veicoloDataImm: '',
     modalitaPagamento: 'Sepa Rid Banca',
@@ -2245,7 +2246,7 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
             </select>
           </div>
 
-          <div className="lg:col-span-5">
+          <div className="lg:col-span-4">
             <label className={labelCls}>
               Modello e Versione <span className="text-[#B00014]">*</span>
             </label>
@@ -2261,26 +2262,46 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
           </div>
 
           {form.veicoloTipo === 'NUOVO' ? (
-            <div className="lg:col-span-3">
-              <label className={labelCls}>
-                Codice MVS <span className="text-slate-400 font-normal">(opzionale)</span>
-              </label>
-              <input
-                type="text"
-                value={form.veicoloCodiceMvs}
-                onChange={(e) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    veicoloCodiceMvs: e.target.value.toUpperCase(),
-                  }))
-                }
-                placeholder="Codice MVS (opzionale)"
-                className={fieldCls(false, 'font-mono uppercase')}
-              />
-            </div>
+            <>
+              <div className="lg:col-span-2">
+                <label className={labelCls}>
+                  Codice MVS <span className="text-slate-400 font-normal">(opz.)</span>
+                </label>
+                <input
+                  type="text"
+                  value={form.veicoloCodiceMvs}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      veicoloCodiceMvs: e.target.value.toUpperCase(),
+                    }))
+                  }
+                  placeholder="Codice MVS"
+                  className={fieldCls(false, 'font-mono uppercase')}
+                />
+              </div>
+              <div className="lg:col-span-2">
+                <label className={labelCls}>
+                  Telaio <span className="text-slate-400 font-normal">(opz.)</span>
+                </label>
+                <input
+                  type="text"
+                  maxLength={20}
+                  value={form.veicoloTelaio || ''}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      veicoloTelaio: e.target.value.toUpperCase().replace(/\s+/g, '').slice(0, 20),
+                    }))
+                  }
+                  placeholder="Nr. Telaio (opzionale)"
+                  className={fieldCls(false, 'font-mono uppercase')}
+                />
+              </div>
+            </>
           ) : (
             <>
-              <div className="lg:col-span-1">
+              <div className="lg:col-span-2">
                 <label className={labelCls}>
                   Targa <span className="text-[#B00014]">*</span>
                 </label>
@@ -2308,6 +2329,41 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
                     setForm((prev) => ({ ...prev, veicoloDataImm: e.target.value }))
                   }
                   className={fieldCls(!form.veicoloDataImm.trim())}
+                />
+              </div>
+              <div className="sm:col-span-1 lg:col-span-6">
+                <label className={labelCls}>
+                  Codice MVS <span className="text-slate-400 font-normal">(opzionale)</span>
+                </label>
+                <input
+                  type="text"
+                  value={form.veicoloCodiceMvs}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      veicoloCodiceMvs: e.target.value.toUpperCase(),
+                    }))
+                  }
+                  placeholder="Codice MVS (opzionale)"
+                  className={fieldCls(false, 'font-mono uppercase')}
+                />
+              </div>
+              <div className="sm:col-span-1 lg:col-span-6">
+                <label className={labelCls}>
+                  Telaio <span className="text-slate-400 font-normal">(opzionale)</span>
+                </label>
+                <input
+                  type="text"
+                  maxLength={20}
+                  value={form.veicoloTelaio || ''}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      veicoloTelaio: e.target.value.toUpperCase().replace(/\s+/g, '').slice(0, 20),
+                    }))
+                  }
+                  placeholder="Nr. Telaio / VIN (opzionale)"
+                  className={fieldCls(false, 'font-mono uppercase')}
                 />
               </div>
             </>

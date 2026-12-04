@@ -281,8 +281,19 @@ export const FinancingApplicationDetailModal: React.FC<FinancingApplicationDetai
                     {p.veicoloDataImm ? ` · Imm. ${p.veicoloDataImm}` : ''}
                   </div>
                 )}
-                {p.veicoloCodiceMvs && (
-                  <div>MVS: <span className="font-mono">{p.veicoloCodiceMvs}</span></div>
+                {(p.veicoloCodiceMvs || p.veicoloTelaio) && (
+                  <div className="flex flex-wrap gap-x-3 gap-y-0.5">
+                    {p.veicoloCodiceMvs && (
+                      <span>
+                        MVS: <span className="font-mono">{p.veicoloCodiceMvs}</span>
+                      </span>
+                    )}
+                    {p.veicoloTelaio && (
+                      <span>
+                        Telaio: <span className="font-mono">{p.veicoloTelaio}</span>
+                      </span>
+                    )}
+                  </div>
                 )}
                 <div className="pt-1.5 border-t border-slate-100">
                   Pagamento: <strong>{p.modalitaPagamento}</strong>

@@ -1,5 +1,10 @@
 import { jsPDF } from 'jspdf';
-import { TRADE_IN_COMPANIES, TRADE_IN_PHOTO_SLOTS } from '../constants/packages';
+import {
+  TRADE_IN_COMPANIES,
+  TRADE_IN_PHOTO_SLOTS,
+  TRADE_IN_VAT_DECLARATION_META,
+  TRADE_IN_WORKSHOP_TEST_THRESHOLD,
+} from '../constants/packages';
 import type { TradeInDoc, TradeInPhotoSlotKey } from '../types';
 import { formatEuro, formatItalianNumber } from './currency';
 
@@ -69,45 +74,45 @@ function drawHeader(doc: jsPDF, tradeIn: TradeInDoc, subtitleRight: string): num
   const isNuova4m = tradeIn.company === 'NUOVA 4M SRL';
 
   doc.setFillColor(11, 31, 66);
-  doc.rect(0, 0, pageWidth, 23.5, 'F');
+  doc.rect(0, 0, pageWidth, 21.5, 'F');
   doc.setFillColor(176, 0, 20);
-  doc.rect(0, 23.5, pageWidth, 1.5, 'F');
+  doc.rect(0, 21.5, pageWidth, 1.5, 'F');
 
   doc.setFillColor(22, 53, 107);
-  doc.roundedRect(margin, 4.5, 14, 14, 2.2, 2.2, 'F');
+  doc.roundedRect(margin, 4.0, 13.5, 13.5, 2.2, 2.2, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   if (isNuova4m) {
-    doc.setFontSize(9);
-    doc.text('4M', margin + 7, 13.6, { align: 'center' });
+    doc.setFontSize(8.8);
+    doc.text('4M', margin + 6.75, 12.8, { align: 'center' });
   } else {
-    doc.setFontSize(10.5);
-    doc.text('P', margin + 4, 14.1);
+    doc.setFontSize(10.2);
+    doc.text('P', margin + 3.8, 13.2);
     doc.setFillColor(200, 16, 46);
-    doc.rect(margin + 9.8, 7.6, 1.7, 8, 'F');
+    doc.rect(margin + 9.4, 7.0, 1.6, 7.6, 'F');
   }
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
-  doc.text(safePdfText(companyTitle), margin + 17.5, 11.2);
+  doc.setFontSize(11.6);
+  doc.text(safePdfText(companyTitle), margin + 17, 10.4);
 
   doc.setTextColor(203, 213, 225);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.6);
-  doc.text('Gruppo Palmucci | Prato - Pistoia - Firenze', margin + 17.5, 16.4);
+  doc.setFontSize(7.4);
+  doc.text('Gruppo Palmucci | Prato - Pistoia - Firenze', margin + 17, 15.4);
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.6);
-  doc.text('CERTIFICATO UFFICIALE VALORE PERMUTA', pageWidth - margin, 11.2, { align: 'right' });
+  doc.setFontSize(9.4);
+  doc.text('CERTIFICATO UFFICIALE VALORE PERMUTA', pageWidth - margin, 10.4, { align: 'right' });
 
   doc.setTextColor(203, 213, 225);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.6);
-  doc.text(safePdfText(subtitleRight), pageWidth - margin, 16.4, { align: 'right' });
+  doc.setFontSize(7.4);
+  doc.text(safePdfText(subtitleRight), pageWidth - margin, 15.4, { align: 'right' });
 
-  return 28.5;
+  return 25.5;
 }
 
 function drawFooter(doc: jsPDF, printDate: string, pageNum: number, totalPages: number): void {
@@ -266,69 +271,69 @@ export async function downloadTradeInCertificatePdf(
     `Codice: ${tradeIn.certificateCode} | Certificato il ${formatDateTime(tradeIn.certifiedAt)}`
   );
 
-  // Certified Value Hero Plate (compact for guaranteed 1-page A4 fit)
+  // Certified Value Hero Plate (compact for guaranteed 1-page A4 fit with declarations & single signature)
   doc.setFillColor(236, 253, 245);
   doc.setDrawColor(5, 150, 105);
-  doc.setLineWidth(0.75);
-  doc.roundedRect(margin, y, contentWidth, 25, 2.5, 2.5, 'FD');
+  doc.setLineWidth(0.7);
+  doc.roundedRect(margin, y, contentWidth, 20.5, 2.2, 2.2, 'FD');
   doc.setFillColor(5, 150, 105);
-  doc.rect(margin, y, 3.8, 25, 'F');
+  doc.rect(margin, y, 3.5, 20.5, 'F');
 
   doc.setTextColor(6, 95, 70);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
+  doc.setFontSize(7.1);
   doc.text(
     isNuova4m
-      ? 'VALORE PERMUTA CERTIFICATO UFFICIALMENTE — NUOVA 4M S.R.L.'
+      ? 'VALORE PERMUTA CERTIFICATO UFFICIALMENTE - NUOVA 4M S.R.L.'
       : 'VALORE PERMUTA CERTIFICATO UFFICIALMENTE DAL RESPONSABILE USATO',
-    margin + 8,
-    y + 6.2
+    margin + 7.5,
+    y + 5.2
   );
 
   doc.setTextColor(11, 31, 66);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(21);
-  doc.text(formatEuro(tradeIn.certifiedValue), margin + 8, y + 16);
+  doc.setFontSize(18.5);
+  doc.text(formatEuro(tradeIn.certifiedValue), margin + 7.5, y + 13.4);
 
   doc.setTextColor(51, 65, 85);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.6);
+  doc.setFontSize(7.2);
   doc.text(
-    `Valore proposto venditore: ${formatEuro(tradeIn.proposedValue)} | Certificato da: ${safePdfText(tradeIn.certifiedByName || 'Responsabile Usato')}`,
-    margin + 8,
-    y + 22
+    `Proposto venditore: ${formatEuro(tradeIn.proposedValue)} | Certificato da: ${safePdfText(tradeIn.certifiedByName || 'Responsabile Usato')}`,
+    margin + 7.5,
+    y + 18.2
   );
 
   // Anti-tamper code box on right
   doc.setTextColor(6, 95, 70);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.6);
-  doc.text('CODICE ANTI-MANOMISSIONE', margin + contentWidth - 4.5, y + 7, { align: 'right' });
+  doc.setFontSize(6.2);
+  doc.text('CODICE ANTI-MANOMISSIONE', margin + contentWidth - 4, y + 5.6, { align: 'right' });
 
   doc.setTextColor(11, 31, 66);
   doc.setFont('courier', 'bold');
-  doc.setFontSize(11.5);
-  doc.text(safePdfText(tradeIn.certificateCode), margin + contentWidth - 4.5, y + 13.5, {
+  doc.setFontSize(11);
+  doc.text(safePdfText(tradeIn.certificateCode), margin + contentWidth - 4, y + 11.4, {
     align: 'right',
   });
 
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(71, 85, 105);
-  doc.setFontSize(7.2);
-  doc.text(formatDateTime(tradeIn.certifiedAt), margin + contentWidth - 4.5, y + 19.2, {
+  doc.setFontSize(6.8);
+  doc.text(formatDateTime(tradeIn.certifiedAt), margin + contentWidth - 4, y + 16.5, {
     align: 'right',
   });
 
-  y += 28;
+  y += 22.8;
 
-  // Section 1: Vehicle & Trade-In Details Grid
+  // Section 1: Vehicle & Trade-In Details Grid (9 compact rows = 18 fields)
   doc.setFillColor(11, 31, 66);
-  doc.rect(margin, y, contentWidth, 6.2, 'F');
+  doc.rect(margin, y, contentWidth, 5.4, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.6);
-  doc.text('01. DATI TRATTATIVA E SCHEDA TECNICA VEICOLO IN PERMUTA', margin + 3.5, y + 4.3);
-  y += 6.2;
+  doc.setFontSize(7.2);
+  doc.text('01. DATI TRATTATIVA E SCHEDA TECNICA VEICOLO IN PERMUTA', margin + 3.2, y + 3.8);
+  y += 5.4;
 
   const companyMeta = TRADE_IN_COMPANIES.find((c) => c.value === tradeIn.company);
   const specFlags = [
@@ -337,6 +342,21 @@ export async function downloadTradeInCertificatePdf(
   ]
     .filter(Boolean)
     .join(' | ');
+
+  const effectiveEvalValue = tradeIn.certifiedValue ?? tradeIn.proposedValue;
+  const logisticAndWorkshopParts = [
+    `Carroattrezzi: ${tradeIn.requiresTowTruck ? 'SI' : 'NO'}`,
+    effectiveEvalValue >= TRADE_IN_WORKSHOP_TEST_THRESHOLD || tradeIn.testedByWorkshopManager
+      ? `Provata Resp. Officina: ${tradeIn.testedByWorkshopManager ? 'SI' : 'NO'}`
+      : null,
+  ].filter(Boolean);
+
+  const floodedLabel =
+    tradeIn.isFloodedVehicle === true
+      ? 'SI - Veicolo alluvionato'
+      : tradeIn.isFloodedVehicle === false
+        ? 'NO - Dichiarazione integrata sotto'
+        : 'Non specificato';
 
   const fields: Array<{ label: string; value: string; accent?: boolean }> = [
     { label: 'AZIENDA DEL GRUPPO', value: companyMeta?.label || tradeIn.company },
@@ -351,7 +371,7 @@ export async function downloadTradeInCertificatePdf(
     },
     { label: 'CHILOMETRAGGIO', value: `${formatItalianNumber(tradeIn.mileageKm, 0)} km` },
     { label: 'ALIMENTAZIONE E CAMBIO', value: tradeIn.fuelAndGearbox },
-    { label: 'REGIME FISCALE IVA', value: tradeIn.vatRegime },
+    { label: 'REGIME FISCALE IVA', value: tradeIn.vatRegime, accent: true },
     {
       label: 'INTESTATARIO PERMUTA',
       value:
@@ -361,7 +381,24 @@ export async function downloadTradeInCertificatePdf(
     },
     {
       label: 'PNEUMATICI / DOPPIA CHIAVE',
-      value: `Stato gomme ${tradeIn.tireConditionPercent}% | Doppia chiave: ${tradeIn.hasSpareKey ? 'SI' : 'NO'}`,
+      value: `Gomme ${tradeIn.tireConditionPercent}% | Doppia chiave: ${tradeIn.hasSpareKey ? 'SI' : 'NO'}`,
+    },
+    {
+      label: 'VETTURA DA RIVENDERE A',
+      value: tradeIn.resaleChannel || '-',
+    },
+    {
+      label: 'DATA RIENTRO PREVISTO',
+      value: tradeIn.expectedReturnDate ? formatItalianDate(tradeIn.expectedReturnDate) : '-',
+    },
+    {
+      label: 'VETTURA ALLUVIONATA',
+      value: floodedLabel,
+      accent: tradeIn.isFloodedVehicle === true,
+    },
+    {
+      label: 'RITIRO & VERIFICA OFFICINA',
+      value: logisticAndWorkshopParts.join(' | '),
     },
     { label: 'CARATTERISTICHE SPECIALI', value: specFlags || 'Ritiro ordinario standard' },
     { label: 'DOSSIER FOTOGRAFICO', value: `${tradeIn.photoCount} / 9 foto allegate` },
@@ -371,167 +408,244 @@ export async function downloadTradeInCertificatePdf(
   for (let i = 0; i < fields.length; i += 2) {
     const left = fields[i];
     const right = fields[i + 1];
-    const rowH = 9.0;
+    const rowH = 7.2;
 
     if (Math.floor(i / 2) % 2 === 1) {
       doc.setFillColor(248, 250, 252);
       doc.rect(margin, y, contentWidth, rowH, 'F');
     }
     doc.setDrawColor(203, 213, 225);
-    doc.setLineWidth(0.25);
+    doc.setLineWidth(0.22);
     doc.rect(margin, y, colW, rowH, 'S');
     doc.rect(margin + colW, y, colW, rowH, 'S');
 
     doc.setTextColor(100, 116, 139);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.1);
-    doc.text(safePdfText(left.label), margin + 2.8, y + 3.2);
+    doc.setFontSize(5.5);
+    doc.text(safePdfText(left.label), margin + 2.5, y + 2.6);
     doc.setTextColor(left.accent ? 176 : 11, left.accent ? 0 : 31, left.accent ? 20 : 66);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.text(safePdfText(left.value).slice(0, 50), margin + 2.8, y + 7.2);
+    doc.setFontSize(7.4);
+    doc.text(safePdfText(left.value).slice(0, 52), margin + 2.5, y + 5.8);
 
     if (right) {
       doc.setTextColor(100, 116, 139);
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(6.1);
-      doc.text(safePdfText(right.label), margin + colW + 2.8, y + 3.2);
+      doc.setFontSize(5.5);
+      doc.text(safePdfText(right.label), margin + colW + 2.5, y + 2.6);
       doc.setTextColor(right.accent ? 176 : 11, right.accent ? 0 : 31, right.accent ? 20 : 66);
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8);
-      doc.text(safePdfText(right.value).slice(0, 50), margin + colW + 2.8, y + 7.2);
+      doc.setFontSize(7.4);
+      doc.text(safePdfText(right.value).slice(0, 52), margin + colW + 2.5, y + 5.8);
     }
     y += rowH;
   }
 
-  y += 3;
+  y += 2.4;
 
-  // Section 2: Damage Map + Damage List (2 columns)
+  // Section 2: Damage Map + Damage List (2 compact columns)
   doc.setFillColor(11, 31, 66);
-  doc.rect(margin, y, contentWidth, 6.2, 'F');
+  doc.rect(margin, y, contentWidth, 5.4, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.6);
+  doc.setFontSize(7.2);
   doc.text(
     `02. STATO CARROZZERIA E MAPPA DANNI (${tradeIn.damageMarkers.length} SEGNALAZIONI)`,
-    margin + 3.5,
-    y + 4.3
+    margin + 3.2,
+    y + 3.8
   );
-  y += 7.8;
+  y += 6.4;
 
-  const mapW = 74;
-  const mapH = 38;
+  const mapW = 68;
+  const mapH = 30.5;
   drawVectorDamageMap(doc, tradeIn, margin, y, mapW, mapH);
 
   // Right side: Damage list + condition notes
-  const rightX = margin + mapW + 4.5;
-  const rightW = contentWidth - mapW - 4.5;
+  const rightX = margin + mapW + 4;
+  const rightW = contentWidth - mapW - 4;
   doc.setFillColor(255, 255, 255);
   doc.setDrawColor(203, 213, 225);
-  doc.setLineWidth(0.3);
-  doc.roundedRect(rightX, y, rightW, mapH, 2, 2, 'FD');
+  doc.setLineWidth(0.28);
+  doc.roundedRect(rightX, y, rightW, mapH, 1.8, 1.8, 'FD');
 
   doc.setTextColor(11, 31, 66);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.1);
-  doc.text("ELENCO DANNI E NOTE STATO D'USO", rightX + 3, y + 4.6);
+  doc.setFontSize(6.6);
+  doc.text("ELENCO DANNI E NOTE STATO D'USO", rightX + 2.8, y + 4.1);
 
-  let textY = y + 8.6;
+  let textY = y + 7.6;
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.9);
+  doc.setFontSize(6.5);
   doc.setTextColor(51, 65, 85);
 
   if (tradeIn.damageMarkers.length === 0) {
-    doc.text('Nessun danno estetico marcato sulla sagoma veicolo.', rightX + 3, textY);
-    textY += 4.2;
+    doc.text('Nessun danno estetico marcato sulla sagoma veicolo.', rightX + 2.8, textY);
+    textY += 3.6;
   } else {
-    const shown = tradeIn.damageMarkers.slice(0, 5);
+    const shown = tradeIn.damageMarkers.slice(0, 4);
     shown.forEach((m, idx) => {
       doc.text(
         `${idx + 1}. [${safePdfText(m.type)}] ${safePdfText(m.zone)}`,
-        rightX + 3,
+        rightX + 2.8,
         textY
       );
-      textY += 3.5;
+      textY += 3.2;
     });
-    if (tradeIn.damageMarkers.length > 5) {
+    if (tradeIn.damageMarkers.length > 4) {
       doc.setFont('helvetica', 'italic');
-      doc.text(`+ altri ${tradeIn.damageMarkers.length - 5} punti segnalati`, rightX + 3, textY);
+      doc.text(`+ altri ${tradeIn.damageMarkers.length - 4} punti segnalati`, rightX + 2.8, textY);
       doc.setFont('helvetica', 'normal');
-      textY += 3.5;
+      textY += 3.2;
     }
   }
 
   if (tradeIn.conditionNotes) {
     const noteText = `Note perizia: ${safePdfText(tradeIn.conditionNotes)}`;
-    const wrapped = doc.splitTextToSize(noteText, rightW - 6).slice(0, 3);
+    const wrapped = doc.splitTextToSize(noteText, rightW - 5.6).slice(0, 2);
     doc.setTextColor(15, 23, 42);
-    doc.text(wrapped, rightX + 3, Math.min(y + mapH - 9.5, textY + 1));
+    doc.text(wrapped, rightX + 2.8, Math.min(y + mapH - 6.8, textY + 0.8));
   }
 
-  y += mapH + 3.5;
+  y += mapH + 2.2;
 
-  // Section 3: Manager Notes (Responsabile Usato)
+  // Manager Notes Strip (compact)
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(16, 185, 129);
-  doc.setLineWidth(0.45);
+  doc.setLineWidth(0.4);
   const managerNotesText =
     tradeIn.managerNotes.trim() ||
     'Valutazione confermata dal Responsabile Usato subordinata alla conformita del veicolo al momento del ritiro.';
   const managerLines = doc
-    .splitTextToSize(safePdfText(managerNotesText), contentWidth - 7)
-    .slice(0, 3);
-  const managerBoxH = Math.max(14, 7.5 + managerLines.length * 3.5);
-  doc.roundedRect(margin, y, contentWidth, managerBoxH, 2, 2, 'FD');
+    .splitTextToSize(safePdfText(managerNotesText), contentWidth - 6)
+    .slice(0, 2);
+  const managerBoxH = Math.max(10.5, 5.6 + managerLines.length * 3.0);
+  doc.roundedRect(margin, y, contentWidth, managerBoxH, 1.8, 1.8, 'FD');
 
   doc.setTextColor(6, 95, 70);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.1);
-  doc.text('NOTE E CONDIZIONI DI RITIRO — RESPONSABILE USATO', margin + 3.5, y + 4.8);
+  doc.setFontSize(6.5);
+  doc.text('NOTE E CONDIZIONI DI RITIRO - RESPONSABILE USATO', margin + 3, y + 3.9);
 
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.6);
-  doc.text(managerLines, margin + 3.5, y + 9.2);
+  doc.setFontSize(6.9);
+  doc.text(managerLines, margin + 3, y + 7.6);
 
-  y += managerBoxH + 3.5;
+  y += managerBoxH + 2.4;
 
-  // Section 4: Legal Acceptance Declaration + Paper Handwritten Signature + Official Seal (Guaranteed on Page 1)
+  // Section 3: Integrated Declarations (VAT Regime + Non-Flooded Vehicle when NO)
+  const includeNonFloodedDeclaration = tradeIn.isFloodedVehicle === false;
+  const vatMeta = TRADE_IN_VAT_DECLARATION_META[tradeIn.vatRegime];
+
   doc.setFillColor(11, 31, 66);
-  doc.rect(margin, y, contentWidth, 6.2, 'F');
+  doc.rect(margin, y, contentWidth, 5.4, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.6);
-  doc.text('03. DICHIARAZIONE DI ACCETTAZIONE DEL CLIENTE E CERTIFICAZIONE', margin + 3.5, y + 4.3);
-  y += 7.5;
+  doc.setFontSize(7.2);
+  doc.text(
+    includeNonFloodedDeclaration
+      ? '03. DICHIARAZIONI ALLEGATE: REGIME FISCALE IVA E VEICOLO NON ALLUVIONATO'
+      : '03. DICHIARAZIONE ALLEGATA: REGIME FISCALE IVA',
+    margin + 3.2,
+    y + 3.8
+  );
+  y += 6.4;
 
-  // Acceptance legal text box
+  // 3A. VAT Regime Declaration Box
+  const vatDeclText = safePdfText(
+    `${vatMeta.declarationText} Veicolo oggetto di dichiarazione: ${tradeIn.tradeInBrandModel} - Targa ${tradeIn.licensePlate.toUpperCase()}.`
+  );
+  const vatLines = doc.splitTextToSize(vatDeclText, contentWidth - 6.5).slice(0, 4);
+  const vatBoxH = Math.max(13.5, 6.2 + vatLines.length * 2.8);
+
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(148, 163, 184);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(margin, y, contentWidth, vatBoxH, 1.8, 1.8, 'FD');
+
+  doc.setTextColor(11, 31, 66);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.5);
+  doc.text(safePdfText(`[X] ALLEGATO A - DICHIARAZIONE IVA: ${vatMeta.boxLabel}`), margin + 3, y + 4.1);
+
+  doc.setTextColor(30, 41, 59);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.4);
+  doc.text(vatLines, margin + 3, y + 7.5);
+  y += vatBoxH + 1.8;
+
+  // 3B. Non-Flooded Vehicle Declaration Box (ONLY when isFloodedVehicle === false)
+  if (includeNonFloodedDeclaration) {
+    const nonFloodedText = safePdfText(
+      `Il sottoscritto cedente dichiara sotto la propria personale responsabilita che il veicolo ${tradeIn.tradeInBrandModel} targato ${tradeIn.licensePlate.toUpperCase()} NON e mai stato coinvolto in eventi alluvionali, esondazioni, allagamenti o immersioni in acqua e non presenta danni occulti o pregressi derivanti da acqua o umidita a organi meccanici, impianti elettrici/elettronici, interni o parti strutturali, manlevando la Concessionaria e assumendosi ogni responsabilita in caso di dichiarazione non veritiera.`
+    );
+    const floodLines = doc.splitTextToSize(nonFloodedText, contentWidth - 6.5).slice(0, 4);
+    const floodBoxH = Math.max(13.5, 6.2 + floodLines.length * 2.8);
+
+    doc.setFillColor(236, 253, 245);
+    doc.setDrawColor(16, 185, 129);
+    doc.setLineWidth(0.32);
+    doc.roundedRect(margin, y, contentWidth, floodBoxH, 1.8, 1.8, 'FD');
+
+    doc.setTextColor(6, 95, 70);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.5);
+    doc.text(
+      '[X] ALLEGATO B - DICHIARAZIONE DI VEICOLO NON ALLUVIONATO (SCELTA: NO)',
+      margin + 3,
+      y + 4.1
+    );
+
+    doc.setTextColor(30, 41, 59);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.4);
+    doc.text(floodLines, margin + 3, y + 7.5);
+    y += floodBoxH + 2.0;
+  }
+
+  // Section 4: Unified Legal Acceptance + Single Handwritten Customer Signature + Official Seal
+  doc.setFillColor(11, 31, 66);
+  doc.rect(margin, y, contentWidth, 5.4, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.text(
+    '04. ACCETTAZIONE UNIFICATA E FIRMA UNICA DEL CLIENTE (CERTIFICATO + DICHIARAZIONI)',
+    margin + 3.2,
+    y + 3.8
+  );
+  y += 6.4;
+
+  const signedAttachmentsList = includeNonFloodedDeclaration
+    ? `(1) il presente Certificato di Valutazione e Perizia Permuta (Cod. ${tradeIn.certificateCode}) con valore certificato e condizioni di ritiro; (2) l'Allegato A - Dichiarazione Regime Fiscale IVA (${tradeIn.vatRegime}); (3) l'Allegato B - Dichiarazione di Veicolo Non Alluvionato`
+    : `(1) il presente Certificato di Valutazione e Perizia Permuta (Cod. ${tradeIn.certificateCode}) con valore certificato e condizioni di ritiro; (2) l'Allegato A - Dichiarazione Regime Fiscale IVA (${tradeIn.vatRegime})`;
+
   const acceptanceText =
-    "Il sottoscritto cliente dichiara che i dati tecnici, il chilometraggio, le condizioni d'uso e gli eventuali danni segnalati nella mappa carrozzeria corrispondono allo stato reale del veicolo ceduto in permuta, e dichiara di accettare integralmente il valore di permuta certificato sopra indicato e le relative condizioni di ritiro, impegnandosi a consegnare la vettura nelle medesime condizioni e dotazioni (salvo rivalutazione in caso di difformita, sinistri sopravvenuti o percorrenza eccedente al ritiro).";
-  const acceptanceLines = doc.splitTextToSize(safePdfText(acceptanceText), contentWidth - 7);
-  const acceptanceBoxH = Math.max(16, 4.5 + acceptanceLines.length * 3.15);
+    `Con l'unica firma autografa apposta in calce, il Cliente conferma la veridicita dei dati tecnici, del chilometraggio e dei danni indicati e sottoscrive integralmente, per presa visione e accettazione: ${signedAttachmentsList}, impegnandosi a consegnare il veicolo nelle medesime condizioni e dotazioni alla data prevista (salvo rivalutazione in caso di difformita, sinistri sopravvenuti o percorrenza eccedente).`;
+  const acceptanceLines = doc.splitTextToSize(safePdfText(acceptanceText), contentWidth - 6.5).slice(0, 4);
+  const acceptanceBoxH = Math.max(12.5, 3.8 + acceptanceLines.length * 2.85);
 
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(203, 213, 225);
-  doc.setLineWidth(0.3);
-  doc.roundedRect(margin, y, contentWidth, acceptanceBoxH, 2, 2, 'FD');
+  doc.setLineWidth(0.28);
+  doc.roundedRect(margin, y, contentWidth, acceptanceBoxH, 1.8, 1.8, 'FD');
   doc.setTextColor(30, 41, 59);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7);
-  doc.text(acceptanceLines, margin + 3.5, y + 4.5);
+  doc.setFontSize(6.4);
+  doc.text(acceptanceLines, margin + 3, y + 3.9);
 
-  y += acceptanceBoxH + 3;
+  y += acceptanceBoxH + 2.2;
 
-  // Signatures Row (Left: Customer Handwritten Signature | Right: Official Certification Seal)
+  // Signatures Row (Left: Unified Single Handwritten Customer Signature | Right: Official Certification Seal)
   const sigBoxGap = 5;
   const sigBoxW = (contentWidth - sigBoxGap) / 2;
-  const maxAvailableBottom = 279.5;
-  const sigBoxH = Math.max(33, Math.min(40, maxAvailableBottom - y));
+  const maxAvailableBottom = 281.5;
+  const sigBoxH = Math.max(29, Math.min(36, maxAvailableBottom - y));
 
   const isDifferentOwner =
     tradeIn.tradeInOwner.trim().toLowerCase() !== tradeIn.customerName.trim().toLowerCase();
 
-  // Left: Paper Handwritten Customer Signature for Acceptance
+  // Left: Paper Handwritten Customer Signature (Single Unified Signature)
   doc.setFillColor(255, 255, 255);
   doc.setDrawColor(148, 163, 184);
   doc.setLineWidth(0.4);
@@ -539,35 +653,41 @@ export async function downloadTradeInCertificatePdf(
 
   doc.setTextColor(11, 31, 66);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.1);
-  doc.text('FIRMA CLIENTE PER PRESA VISIONE E ACCETTAZIONE', margin + 3.5, y + 5.2);
+  doc.setFontSize(6.6);
+  doc.text('FIRMA UNICA CLIENTE (CERTIFICATO + ALLEGATI)', margin + 3.2, y + 4.6);
 
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(51, 65, 85);
-  doc.setFontSize(7.1);
-  doc.text(`Cliente: ${safePdfText(tradeIn.customerName).slice(0, 44)}`, margin + 3.5, y + 9.8);
+  doc.setFontSize(6.8);
+  doc.text(`Cliente: ${safePdfText(tradeIn.customerName).slice(0, 44)}`, margin + 3.2, y + 8.8);
   if (isDifferentOwner) {
     doc.text(
       `Intest. permuta: ${safePdfText(tradeIn.tradeInOwner).slice(0, 38)}`,
-      margin + 3.5,
-      y + 13.6
+      margin + 3.2,
+      y + 12.2
     );
   }
 
   doc.setTextColor(71, 85, 105);
-  doc.setFontSize(7);
-  doc.text('Luogo e Data: ______________________________', margin + 3.5, y + (isDifferentOwner ? 18.2 : 15.8));
+  doc.setFontSize(6.7);
+  doc.text(
+    'Luogo e Data: ______________________________',
+    margin + 3.2,
+    y + (isDifferentOwner ? 16.0 : 13.8)
+  );
 
   doc.setDrawColor(100, 116, 139);
   doc.setLineWidth(0.35);
-  doc.line(margin + 5, y + sigBoxH - 6.8, margin + sigBoxW - 5, y + sigBoxH - 6.8);
+  doc.line(margin + 5, y + sigBoxH - 5.8, margin + sigBoxW - 5, y + sigBoxH - 5.8);
   doc.setTextColor(100, 116, 139);
   doc.setFont('helvetica', 'italic');
-  doc.setFontSize(6.6);
+  doc.setFontSize(6.2);
   doc.text(
-    'Firma autografa leggibile del Cliente (per accettazione)',
+    includeNonFloodedDeclaration
+      ? 'Firma autografa unica (Certificato + IVA + Non Alluvionata)'
+      : 'Firma autografa unica (Certificato + Dichiarazione IVA)',
     margin + sigBoxW / 2,
-    y + sigBoxH - 2.8,
+    y + sigBoxH - 2.3,
     { align: 'center' }
   );
 
@@ -580,35 +700,35 @@ export async function downloadTradeInCertificatePdf(
 
   doc.setTextColor(6, 95, 70);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.1);
+  doc.setFontSize(6.6);
   doc.text(
     isNuova4m
       ? 'CERTIFICAZIONE UFFICIALE NUOVA 4M S.R.L.'
       : 'CERTIFICAZIONE UFFICIALE RESPONSABILE USATO',
-    rightSigX + 3.5,
-    y + 5.2
+    rightSigX + 3.2,
+    y + 4.6
   );
 
   doc.setTextColor(11, 31, 66);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.8);
-  doc.text(safePdfText(tradeIn.certifiedByName || 'Responsabile Usato'), rightSigX + 3.5, y + 11.4);
+  doc.setFontSize(8.4);
+  doc.text(safePdfText(tradeIn.certifiedByName || 'Responsabile Usato'), rightSigX + 3.2, y + 9.8);
 
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(51, 65, 85);
-  doc.setFontSize(7.3);
-  doc.text(`Valore certificato: ${formatEuro(tradeIn.certifiedValue)}`, rightSigX + 3.5, y + 16.4);
-  doc.text(`Data/Ora rilascio: ${formatDateTime(tradeIn.certifiedAt)}`, rightSigX + 3.5, y + 20.8);
+  doc.setFontSize(6.9);
+  doc.text(`Valore certificato: ${formatEuro(tradeIn.certifiedValue)}`, rightSigX + 3.2, y + 14.2);
+  doc.text(`Data/Ora rilascio: ${formatDateTime(tradeIn.certifiedAt)}`, rightSigX + 3.2, y + 18.0);
 
   doc.setFillColor(11, 31, 66);
-  doc.roundedRect(rightSigX + 3.5, y + sigBoxH - 9.2, sigBoxW - 7, 6.2, 1.5, 1.5, 'F');
+  doc.roundedRect(rightSigX + 3.2, y + sigBoxH - 8.2, sigBoxW - 6.4, 5.8, 1.5, 1.5, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('courier', 'bold');
-  doc.setFontSize(8);
+  doc.setFontSize(7.6);
   doc.text(
     `CODICE VALIDATO: ${safePdfText(tradeIn.certificateCode)}`,
     rightSigX + sigBoxW / 2,
-    y + sigBoxH - 5,
+    y + sigBoxH - 4.3,
     { align: 'center' }
   );
 

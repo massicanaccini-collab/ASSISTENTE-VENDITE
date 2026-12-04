@@ -13,10 +13,14 @@ import {
   NUOVA_4M_BACKUP_CERTIFIER_EMAIL,
   NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
   TRADE_IN_COMPANIES,
-  TRADE_IN_FUEL_GEARBOX_PRESETS,
+  TRADE_IN_FUEL_OPTIONS,
+  TRADE_IN_GEARBOX_OPTIONS,
   TRADE_IN_PHOTO_SLOTS,
   TRADE_IN_PURCHASE_TYPES,
+  TRADE_IN_RESALE_CHANNELS,
+  TRADE_IN_VAT_DECLARATION_META,
   TRADE_IN_VAT_REGIMES,
+  TRADE_IN_WORKSHOP_TEST_THRESHOLD,
 } from '../../constants/packages';
 import {
   buildTradeInWhatsAppUrl,
@@ -30,6 +34,7 @@ import type {
   TradeInDoc,
   TradeInPhotoSlotKey,
   TradeInPurchaseType,
+  TradeInResaleChannel,
   TradeInVatRegime,
   TradeInWhatsAppConfigDoc,
   UserProfileDoc,
@@ -58,8 +63,14 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
   const [licensePlate, setLicensePlate] = useState('');
   const [registrationDate, setRegistrationDate] = useState('');
   const [mileageKm, setMileageKm] = useState('');
-  const [fuelAndGearbox, setFuelAndGearbox] = useState(TRADE_IN_FUEL_GEARBOX_PRESETS[0]);
+  const [fuelType, setFuelType] = useState(TRADE_IN_FUEL_OPTIONS[0]);
+  const [gearboxType, setGearboxType] = useState(TRADE_IN_GEARBOX_OPTIONS[0]);
   const [vatRegime, setVatRegime] = useState<TradeInVatRegime>('IVA del Margine');
+  const [resaleChannel, setResaleChannel] = useState<TradeInResaleChannel | ''>('');
+  const [expectedReturnDate, setExpectedReturnDate] = useState('');
+  const [requiresTowTruck, setRequiresTowTruck] = useState(false);
+  const [testedByWorkshopManager, setTestedByWorkshopManager] = useState(false);
+  const [isFloodedVehicle, setIsFloodedVehicle] = useState<boolean | null>(null);
   const [isDifferentTradeInOwner, setIsDifferentTradeInOwner] = useState(false);
   const [tradeInOwner, setTradeInOwner] = useState('');
   const [tireConditionPercent, setTireConditionPercent] = useState(60);
@@ -78,11 +89,17 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
   const [createdDoc, setCreatedDoc] = useState<TradeInDoc | null>(null);
 
   const uploadedPhotoCount = Object.keys(photos).length;
+  const parsedProposedValue = isForScrapping
+    ? 0
+    : Number.parseInt(proposedValue.replace(/\D+/g, ''), 10) || 0;
+  const showWorkshopTestOption =
+    !isForScrapping && parsedProposedValue >= TRADE_IN_WORKSHOP_TEST_THRESHOLD;
 
   const handleToggleScrapping = (checked: boolean) => {
     setIsForScrapping(checked);
     if (checked) {
       setProposedValue('0');
+      setTestedByWorkshopManager(false);
     }
   };
 
@@ -144,6 +161,18 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
       setError("Inserisci il nominativo dell'intestatario della permuta.");
       return;
     }
+    if (!resaleChannel) {
+      setError('Seleziona obbligatoriamente se la vettura è da rivendere a Commerciante o Privato.');
+      return;
+    }
+    if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(expectedReturnDate)) {
+      setError('Seleziona obbligatoriamente la Data rientro previsto.');
+      return;
+    }
+    if (isFloodedVehicle === null) {
+      setError('Indica obbligatoriamente se la vettura è alluvionata (Sì o No).');
+      return;
+    }
 
     const resolvedTradeInOwner = isDifferentTradeInOwner
       ? tradeInOwner.trim()
@@ -162,8 +191,13 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
         licensePlate: cleanPlate,
         registrationDate,
         mileageKm: kmNum,
-        fuelAndGearbox: fuelAndGearbox.trim(),
+        fuelAndGearbox: `${fuelType} · ${gearboxType}`,
         vatRegime,
+        resaleChannel,
+        expectedReturnDate,
+        requiresTowTruck,
+        testedByWorkshopManager: showWorkshopTestOption ? testedByWorkshopManager : false,
+        isFloodedVehicle,
         isVgfReturn,
         isForScrapping,
         tireConditionPercent,
@@ -467,20 +501,38 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                 <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
                   Alimentazione e Cambio *
                 </label>
-                <input
-                  type="text"
-                  required
-                  maxLength={100}
-                  list="tradein-fuel-presets"
-                  value={fuelAndGearbox}
-                  onChange={(e) => setFuelAndGearbox(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
-                />
-                <datalist id="tradein-fuel-presets">
-                  {TRADE_IN_FUEL_GEARBOX_PRESETS.map((opt) => (
-                    <option key={opt} value={opt} />
-                  ))}
-                </datalist>
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    aria-label="Alimentazione"
+                    value={fuelType}
+                    onChange={(e) => {
+                      const nextFuel = e.target.value;
+                      setFuelType(nextFuel);
+                      if (nextFuel === 'Elettrica') {
+                        setGearboxType('Automatico');
+                      }
+                    }}
+                    className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900"
+                  >
+                    {TRADE_IN_FUEL_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Cambio"
+                    value={gearboxType}
+                    onChange={(e) => setGearboxType(e.target.value)}
+                    className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900"
+                  >
+                    {TRADE_IN_GEARBOX_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div>
@@ -549,7 +601,14 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                     max={10000000}
                     disabled={isForScrapping}
                     value={isForScrapping ? '0' : proposedValue}
-                    onChange={(e) => setProposedValue(e.target.value)}
+                    onChange={(e) => {
+                      const nextVal = e.target.value;
+                      setProposedValue(nextVal);
+                      const nextNum = Number.parseInt(nextVal.replace(/\D+/g, ''), 10) || 0;
+                      if (nextNum < TRADE_IN_WORKSHOP_TEST_THRESHOLD) {
+                        setTestedByWorkshopManager(false);
+                      }
+                    }}
                     placeholder="Es. 12500"
                     className="w-full px-3 py-2 text-sm font-mono font-bold tabular-nums bg-white border border-slate-300 rounded-lg disabled:bg-slate-100 disabled:text-slate-500"
                   />
@@ -560,7 +619,111 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                   </p>
                 )}
               </div>
+
+              {/* Destinazione Rivendita (vincolante) */}
+              <div>
+                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                  Vettura da rivendere a *
+                </label>
+                <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-lg border border-slate-200">
+                  {TRADE_IN_RESALE_CHANNELS.map((channel) => (
+                    <button
+                      key={channel}
+                      type="button"
+                      onClick={() => setResaleChannel(channel)}
+                      className={`py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                        resaleChannel === channel
+                          ? 'bg-[#0B1F42] text-white shadow-xs'
+                          : 'text-slate-600 hover:text-[#0B1F42]'
+                      }`}
+                    >
+                      {channel}
+                    </button>
+                  ))}
+                </div>
+                {!resaleChannel && (
+                  <p className="text-[10px] text-amber-700 mt-1 font-medium">
+                    Scelta obbligatoria (Commerciante o Privato)
+                  </p>
+                )}
+              </div>
+
+              {/* Data rientro previsto (vincolante) */}
+              <div>
+                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                  Data Rientro Previsto *
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={expectedReturnDate}
+                  onChange={(e) => setExpectedReturnDate(e.target.value)}
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              {/* Vettura Alluvionata Sì / No (vincolante) */}
+              <div>
+                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                  Vettura Alluvionata *
+                </label>
+                <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-lg border border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setIsFloodedVehicle(false)}
+                    className={`py-1.5 text-xs font-bold rounded-md transition-colors cursor-pointer ${
+                      isFloodedVehicle === false
+                        ? 'bg-emerald-700 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-[#0B1F42]'
+                    }`}
+                  >
+                    No
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsFloodedVehicle(true)}
+                    className={`py-1.5 text-xs font-bold rounded-md transition-colors cursor-pointer ${
+                      isFloodedVehicle === true
+                        ? 'bg-[#B00014] text-white shadow-xs'
+                        : 'text-slate-600 hover:text-[#B00014]'
+                    }`}
+                  >
+                    Sì
+                  </button>
+                </div>
+                {isFloodedVehicle === false ? (
+                  <p className="text-[10px] text-emerald-700 mt-1 font-medium">
+                    Verrà inclusa la dichiarazione di veicolo non alluvionato sul PDF.
+                  </p>
+                ) : isFloodedVehicle === true ? (
+                  <p className="text-[10px] text-[#B00014] mt-1 font-medium">
+                    Segnalata come vettura alluvionata (nessuna dichiarazione di esenzione).
+                  </p>
+                ) : (
+                  <p className="text-[10px] text-amber-700 mt-1 font-medium">
+                    Seleziona obbligatoriamente Sì o No
+                  </p>
+                )}
+              </div>
             </div>
+
+            {/* Conditional Workshop Manager Test Flag (value >= € 9.500) */}
+            {showWorkshopTestOption && (
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-3">
+                <label className="inline-flex items-center gap-2.5 text-xs font-bold text-amber-950 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={testedByWorkshopManager}
+                    onChange={(e) => setTestedByWorkshopManager(e.target.checked)}
+                    className="w-4 h-4 rounded border-amber-400 text-[#0B1F42]"
+                  />
+                  <span>Vettura provata da resp.Officina</span>
+                </label>
+                <span className="text-[11px] font-semibold text-amber-900">
+                  Verifica richiesta per permute con valore &ge; € 9.500
+                </span>
+              </div>
+            )}
 
             {/* Tire slider + Boolean Flags */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
@@ -596,6 +759,16 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                 <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
                   <input
                     type="checkbox"
+                    checked={requiresTowTruck}
+                    onChange={(e) => setRequiresTowTruck(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-300 text-[#0B1F42]"
+                  />
+                  <span>Eventuale ritiro con carroattrezzi</span>
+                </label>
+
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
                     checked={isVgfReturn}
                     onChange={(e) => setIsVgfReturn(e.target.checked)}
                     className="w-4 h-4 rounded border-slate-300 text-[#0B1F42]"
@@ -613,6 +786,25 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                   <span>Destinata a Rottamazione</span>
                 </label>
               </div>
+            </div>
+
+            {/* Live Preview of Declarations printed on the unified PDF */}
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1">
+              <div className="font-bold text-[#0B1F42]">
+                Dichiarazioni integrate nel Certificato PDF (firma unica cliente):
+              </div>
+              <p>
+                <strong className="text-[#0B1F42]">1. Regime IVA ({vatRegime}):</strong>{' '}
+                {TRADE_IN_VAT_DECLARATION_META[vatRegime].boxLabel}
+              </p>
+              {isFloodedVehicle === false && (
+                <p>
+                  <strong className="text-emerald-800">
+                    2. Dichiarazione Veicolo Non Alluvionato:
+                  </strong>{' '}
+                  inclusa automaticamente sul foglio unico di firma.
+                </p>
+              )}
             </div>
           </section>
 

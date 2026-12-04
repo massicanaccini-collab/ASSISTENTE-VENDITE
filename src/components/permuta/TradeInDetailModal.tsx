@@ -18,6 +18,7 @@ import {
   NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
   TRADE_IN_COMPANIES,
   TRADE_IN_PHOTO_SLOTS,
+  TRADE_IN_WORKSHOP_TEST_THRESHOLD,
 } from '../../constants/packages';
 import {
   buildTradeInWhatsAppUrl,
@@ -108,6 +109,9 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
   // Certification state (Resp. Usato ONLY)
   const [certValueInput, setCertValueInput] = useState<string>(String(tradeIn.proposedValue ?? 0));
   const [managerNotesInput, setManagerNotesInput] = useState<string>(tradeIn.managerNotes || '');
+  const [testedByWorkshopInput, setTestedByWorkshopInput] = useState<boolean>(
+    Boolean(tradeIn.testedByWorkshopManager)
+  );
   const [confirmCertStep, setConfirmCertStep] = useState(false);
 
   // Freeze state (Titolare ONLY)
@@ -173,6 +177,8 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
         managerNotes: managerNotesInput,
         certifiedByUid: userProfile.uid,
         certifiedByName: userProfile.displayName,
+        testedByWorkshopManager:
+          val >= TRADE_IN_WORKSHOP_TEST_THRESHOLD ? testedByWorkshopInput : false,
       });
       setConfirmCertStep(false);
       setFeedback({
@@ -404,6 +410,17 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
 
               {canPrintCertificate && (
                 <div className="space-y-2">
+                  <div className="text-[11px] text-slate-600 leading-snug">
+                    Include in pagina unica con firma unica cliente:{' '}
+                    <strong className="text-[#0B1F42]">Dichiarazione IVA ({tradeIn.vatRegime})</strong>
+                    {tradeIn.isFloodedVehicle === false && (
+                      <>
+                        {' '}
+                        + <strong className="text-emerald-800">Dichiarazione Non Alluvionata</strong>
+                      </>
+                    )}
+                    .
+                  </div>
                   {tradeIn.photoCount > 0 && (
                     <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
                       <input
@@ -480,6 +497,24 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
                       />
                     </div>
                   </div>
+
+                  {(Number.parseInt(certValueInput.replace(/\D+/g, ''), 10) || 0) >=
+                    TRADE_IN_WORKSHOP_TEST_THRESHOLD && (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-2">
+                      <label className="inline-flex items-center gap-2 text-xs font-bold text-amber-950 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={testedByWorkshopInput}
+                          onChange={(e) => setTestedByWorkshopInput(e.target.checked)}
+                          className="w-4 h-4 rounded border-amber-400 text-[#0B1F42]"
+                        />
+                        <span>Vettura provata da resp.Officina</span>
+                      </label>
+                      <span className="text-[11px] font-semibold text-amber-900">
+                        Valore &ge; € 9.500
+                      </span>
+                    </div>
+                  )}
 
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                     {confirmCertStep ? (
@@ -688,6 +723,54 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
                   {tradeIn.hasSpareKey ? 'Presente' : 'Assente'}
                 </div>
               </div>
+              <div>
+                <div className="text-slate-500">Vettura da Rivendere a</div>
+                <div className="font-semibold text-[#0B1F42] mt-0.5">
+                  {tradeIn.resaleChannel || '—'}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">Data Rientro Previsto</div>
+                <div className="font-semibold text-[#0B1F42] mt-0.5 tabular-nums">
+                  {tradeIn.expectedReturnDate ? formatItalianDate(tradeIn.expectedReturnDate) : '—'}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">Vettura Alluvionata</div>
+                <div className="font-semibold mt-0.5">
+                  {tradeIn.isFloodedVehicle === true ? (
+                    <span className="text-[#B00014] font-bold">Sì (veicolo alluvionato)</span>
+                  ) : tradeIn.isFloodedVehicle === false ? (
+                    <span className="text-emerald-700 font-bold">
+                      No (dichiarazione inclusa nel PDF)
+                    </span>
+                  ) : (
+                    <span className="text-slate-500">—</span>
+                  )}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">Ritiro con Carroattrezzi</div>
+                <div className="font-semibold text-[#0B1F42] mt-0.5">
+                  {tradeIn.requiresTowTruck ? 'Sì — Richiesto' : 'No'}
+                </div>
+              </div>
+              {((tradeIn.certifiedValue ?? tradeIn.proposedValue) >=
+                TRADE_IN_WORKSHOP_TEST_THRESHOLD ||
+                tradeIn.testedByWorkshopManager) && (
+                <div>
+                  <div className="text-slate-500">Prova Officina (&ge; € 9.500)</div>
+                  <div className="font-semibold mt-0.5">
+                    {tradeIn.testedByWorkshopManager ? (
+                      <span className="text-emerald-700 font-bold">
+                        Vettura provata da resp.Officina (Sì)
+                      </span>
+                    ) : (
+                      <span className="text-amber-700 font-bold">Non ancora spuntata</span>
+                    )}
+                  </div>
+                </div>
+              )}
               <div>
                 <div className="text-slate-500">Flags Operativi</div>
                 <div className="font-semibold text-[#0B1F42] mt-0.5">

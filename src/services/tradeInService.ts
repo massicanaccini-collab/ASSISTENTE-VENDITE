@@ -25,6 +25,7 @@ import type {
   TradeInPhotoDoc,
   TradeInPhotoSlotKey,
   TradeInPurchaseType,
+  TradeInResaleChannel,
   TradeInVatRegime,
   TradeInWhatsAppConfigDoc,
   UserProfileDoc,
@@ -247,6 +248,11 @@ export interface CreateTradeInInput {
   mileageKm: number;
   fuelAndGearbox: string;
   vatRegime: TradeInVatRegime;
+  resaleChannel: TradeInResaleChannel;
+  expectedReturnDate: string; // YYYY-MM-DD
+  requiresTowTruck: boolean;
+  testedByWorkshopManager: boolean;
+  isFloodedVehicle: boolean;
   isVgfReturn: boolean;
   isForScrapping: boolean;
   tireConditionPercent: number;
@@ -327,6 +333,11 @@ export async function createTradeInWithPhotos(input: CreateTradeInInput): Promis
     mileageKm: cleanMileage,
     fuelAndGearbox: input.fuelAndGearbox.trim().slice(0, 100),
     vatRegime: input.vatRegime,
+    resaleChannel: input.resaleChannel,
+    expectedReturnDate: input.expectedReturnDate.trim().slice(0, 10),
+    requiresTowTruck: Boolean(input.requiresTowTruck),
+    testedByWorkshopManager: Boolean(input.testedByWorkshopManager),
+    isFloodedVehicle: Boolean(input.isFloodedVehicle),
     isVgfReturn: Boolean(input.isVgfReturn),
     isForScrapping: Boolean(input.isForScrapping),
     tireConditionPercent: cleanTires,
@@ -385,23 +396,30 @@ export async function certifyTradeIn(params: {
   managerNotes: string;
   certifiedByUid: string;
   certifiedByName: string;
+  testedByWorkshopManager?: boolean;
 }): Promise<string> {
   const path = `tradeIns/${params.tradeInId}`;
   const certificateCode = generateCertificateCode();
   const cleanValue = Math.max(0, Math.min(10000000, Math.round(Number(params.certifiedValue) || 0)));
 
+  const updatePayload: Record<string, unknown> = {
+    status: 'CERTIFICATO',
+    certifiedValue: cleanValue,
+    managerNotes: params.managerNotes.trim().slice(0, 1500),
+    certificateCode,
+    certifiedAt: serverTimestamp(),
+    certifiedByUid: params.certifiedByUid.trim().slice(0, 128),
+    certifiedByName: params.certifiedByName.trim().slice(0, 120),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (typeof params.testedByWorkshopManager === 'boolean') {
+    updatePayload.testedByWorkshopManager = params.testedByWorkshopManager;
+  }
+
   try {
     const ref = doc(db, 'tradeIns', params.tradeInId);
-    await updateDoc(ref, {
-      status: 'CERTIFICATO',
-      certifiedValue: cleanValue,
-      managerNotes: params.managerNotes.trim().slice(0, 1500),
-      certificateCode,
-      certifiedAt: serverTimestamp(),
-      certifiedByUid: params.certifiedByUid.trim().slice(0, 128),
-      certifiedByName: params.certifiedByName.trim().slice(0, 120),
-      updatedAt: serverTimestamp(),
-    });
+    await updateDoc(ref, updatePayload);
     return certificateCode;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -605,6 +623,13 @@ export function buildTradeInWhatsAppUrl(
     `Targa: ${tradeIn.licensePlate} | Imm.: ${tradeIn.registrationDate}`,
     `Km: ${formatItalianNumber(tradeIn.mileageKm, 0)} km | ${tradeIn.fuelAndGearbox}`,
     `Regime IVA: ${tradeIn.vatRegime}${tradeIn.isVgfReturn ? ' | Rientro VGF' : ''}${tradeIn.isForScrapping ? ' | ROTTAMAZIONE' : ''}`,
+    ...(tradeIn.resaleChannel ? [`Destinazione rivendita: ${tradeIn.resaleChannel}`] : []),
+    ...(tradeIn.expectedReturnDate ? [`Data rientro previsto: ${tradeIn.expectedReturnDate}`] : []),
+    ...(tradeIn.requiresTowTruck ? [`Ritiro con carroattrezzi: SI`] : []),
+    ...(typeof tradeIn.isFloodedVehicle === 'boolean'
+      ? [`Vettura alluvionata: ${tradeIn.isFloodedVehicle ? 'SI' : 'NO'}`]
+      : []),
+    ...(tradeIn.testedByWorkshopManager ? [`Vettura provata da resp. Officina: SI`] : []),
     `Pneumatici: ${tradeIn.tireConditionPercent}% | Doppia chiave: ${tradeIn.hasSpareKey ? 'Sì' : 'No'}`,
     `Danni segnalati: ${tradeIn.damageMarkers.length} | Foto allegate: ${tradeIn.photoCount}/9`,
     `Valore proposto: ${formatEuro(tradeIn.proposedValue)}`,

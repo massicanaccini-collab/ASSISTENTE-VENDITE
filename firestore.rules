@@ -1433,6 +1433,11 @@ service cloud.firestore {
         'mileageKm',
         'fuelAndGearbox',
         'vatRegime',
+        'resaleChannel',
+        'expectedReturnDate',
+        'requiresTowTruck',
+        'testedByWorkshopManager',
+        'isFloodedVehicle',
         'isVgfReturn',
         'isForScrapping',
         'tireConditionPercent',
@@ -1493,6 +1498,11 @@ service cloud.firestore {
         && data.mileageKm is int && data.mileageKm >= 0 && data.mileageKm <= 2000000
         && data.fuelAndGearbox is string && data.fuelAndGearbox.size() >= 1 && data.fuelAndGearbox.size() <= 100
         && data.vatRegime in ['IVA del Margine', 'IVA 22%', 'IVA Detr. 40%']
+        && (!('resaleChannel' in data) || data.resaleChannel in ['Commerciante', 'Privato'])
+        && (!('expectedReturnDate' in data) || (data.expectedReturnDate is string && data.expectedReturnDate.size() == 10 && data.expectedReturnDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && (!('requiresTowTruck' in data) || data.requiresTowTruck is bool)
+        && (!('testedByWorkshopManager' in data) || data.testedByWorkshopManager is bool)
+        && (!('isFloodedVehicle' in data) || data.isFloodedVehicle is bool)
         && data.isVgfReturn is bool
         && data.isForScrapping is bool
         && data.tireConditionPercent is int && data.tireConditionPercent >= 0 && data.tireConditionPercent <= 100
@@ -1524,6 +1534,11 @@ service cloud.firestore {
       return isValidTradeInBase(data, tradeInId)
         && data.sellerUid == request.auth.uid
         && data.status == 'IN ATTESA'
+        && ('resaleChannel' in data) && data.resaleChannel in ['Commerciante', 'Privato']
+        && ('expectedReturnDate' in data) && data.expectedReturnDate is string && data.expectedReturnDate.size() == 10 && data.expectedReturnDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && ('requiresTowTruck' in data) && data.requiresTowTruck is bool
+        && ('testedByWorkshopManager' in data) && data.testedByWorkshopManager is bool
+        && ('isFloodedVehicle' in data) && data.isFloodedVehicle is bool
         && data.certifiedValue == null
         && data.certificateCode == null
         && data.certifiedAt == null
@@ -1622,6 +1637,7 @@ service cloud.firestore {
               'status',
               'certifiedValue',
               'managerNotes',
+              'testedByWorkshopManager',
               'certificateCode',
               'certifiedAt',
               'certifiedByUid',

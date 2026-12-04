@@ -549,28 +549,100 @@ function drawVehicleCard(doc: jsPDF, startY: number, sectionNum: string, data: F
   drawFieldCell(doc, padX, y, 26, 'Marca', brandLabel, { highlight: true });
   drawFieldCell(doc, padX + 28, y, 24, 'Tipologia', data.veicoloTipo, { highlight: true });
 
+  const hasMvs = Boolean((data.veicoloCodiceMvs || '').trim());
+  const hasTelaio = Boolean((data.veicoloTelaio || '').trim());
+
   if (data.veicoloTipo === 'NUOVO') {
-    const hasMvs = Boolean(data.veicoloCodiceMvs.trim());
+    if (hasMvs && hasTelaio) {
+      drawFieldCell(
+        doc,
+        padX + 55,
+        y,
+        56,
+        'Modello e Versione',
+        data.veicoloModelloVersione.toUpperCase(),
+        { highlight: true }
+      );
+      drawFieldCell(doc, padX + 113, y, 27, 'Codice MVS', data.veicoloCodiceMvs.toUpperCase(), {
+        mono: true,
+      });
+      drawFieldCell(
+        doc,
+        padX + 142,
+        y,
+        34,
+        'Telaio',
+        (data.veicoloTelaio || '').toUpperCase(),
+        { mono: true }
+      );
+    } else if (hasMvs || hasTelaio) {
+      drawFieldCell(
+        doc,
+        padX + 55,
+        y,
+        80,
+        'Modello e Versione',
+        data.veicoloModelloVersione.toUpperCase(),
+        { highlight: true }
+      );
+      drawFieldCell(
+        doc,
+        padX + 138,
+        y,
+        38,
+        hasTelaio ? 'Telaio' : 'Codice MVS',
+        (hasTelaio ? data.veicoloTelaio || '' : data.veicoloCodiceMvs).toUpperCase(),
+        { mono: true }
+      );
+    } else {
+      drawFieldCell(
+        doc,
+        padX + 55,
+        y,
+        120,
+        'Modello e Versione',
+        data.veicoloModelloVersione.toUpperCase(),
+        { highlight: true }
+      );
+    }
+  } else {
     drawFieldCell(
       doc,
       padX + 55,
       y,
-      hasMvs ? 82 : 120,
+      hasTelaio ? 50 : 72,
       'Modello e Versione',
       data.veicoloModelloVersione.toUpperCase(),
       { highlight: true }
     );
-    if (hasMvs) {
-      drawFieldCell(doc, padX + 140, y, 36, 'Codice MVS', data.veicoloCodiceMvs.toUpperCase(), {
-        mono: true,
-      });
+    drawFieldCell(
+      doc,
+      padX + (hasTelaio ? 107 : 130),
+      y,
+      20,
+      'Targa',
+      data.veicoloTarga.toUpperCase(),
+      { mono: true }
+    );
+    drawFieldCell(
+      doc,
+      padX + (hasTelaio ? 129 : 154),
+      y,
+      20,
+      'Data Imm.',
+      formatDateIt(data.veicoloDataImm)
+    );
+    if (hasTelaio) {
+      drawFieldCell(
+        doc,
+        padX + 151,
+        y,
+        25,
+        'Telaio',
+        (data.veicoloTelaio || '').toUpperCase(),
+        { mono: true, size: 7.4 }
+      );
     }
-  } else {
-    drawFieldCell(doc, padX + 55, y, 72, 'Modello e Versione', data.veicoloModelloVersione.toUpperCase(), {
-      highlight: true,
-    });
-    drawFieldCell(doc, padX + 130, y, 22, 'Targa', data.veicoloTarga.toUpperCase(), { mono: true });
-    drawFieldCell(doc, padX + 154, y, 22, 'Data Imm.', formatDateIt(data.veicoloDataImm));
   }
 
   return startY + cardH + 4.2;

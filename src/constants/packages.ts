@@ -9,6 +9,7 @@ import type {
   TradeInDamageType,
   TradeInPhotoSlotKey,
   TradeInPurchaseType,
+  TradeInResaleChannel,
   TradeInVatRegime,
   UsedAgeTier,
   UsedInsurancePackage,
@@ -965,6 +966,34 @@ export const TRADE_IN_VAT_REGIMES: TradeInVatRegime[] = [
   'IVA Detr. 40%',
 ];
 
+export const TRADE_IN_RESALE_CHANNELS: TradeInResaleChannel[] = ['Commerciante', 'Privato'];
+
+export const TRADE_IN_WORKSHOP_TEST_THRESHOLD = 9500;
+
+export const TRADE_IN_VAT_DECLARATION_META: Record<
+  TradeInVatRegime,
+  {
+    boxLabel: string;
+    declarationText: string;
+  }
+> = {
+  'IVA del Margine': {
+    boxLabel: 'CESSIONE IN REGIME DEL MARGINE (ART. 36 D.L. 41/1995 — PRIVATO / IVA INDETRAIBILE)',
+    declarationText:
+      "Il sottoscritto cedente dichiara di essere soggetto privato consumatore, oppure soggetto passivo IVA che all'atto dell'acquisto del veicolo non ha operato alcuna detrazione dell'imposta (art. 10 n. 27-quinquies D.P.R. 633/1972 / acquisto in regime del margine); la cessione in permuta rientra pertanto nel Regime Speciale dei Beni Usati (art. 36 D.L. 41/1995).",
+  },
+  'IVA 22%': {
+    boxLabel: 'CESSIONE SOGGETTA AD IVA ORDINARIA AL 22% (IVA ESPOSTA 100%)',
+    declarationText:
+      "Il sottoscritto cedente dichiara di essere soggetto passivo IVA, di aver integralmente detratto l'IVA (100%) all'atto dell'acquisto del veicolo in permuta e di impegnarsi ad emettere regolare fattura di vendita con applicazione dell'IVA ordinaria al 22% sull'intero corrispettivo pattuito.",
+  },
+  'IVA Detr. 40%': {
+    boxLabel: 'CESSIONE CON IVA PARZIALMENTE DETRATTA AL 40% (ART. 13 C. 5 D.P.R. 633/1972)',
+    declarationText:
+      "Il sottoscritto cedente dichiara di essere soggetto passivo IVA e di aver detratto l'imposta all'atto dell'acquisto del veicolo nella misura parziale del 40% (art. 19-bis1 D.P.R. 633/1972); la cessione sara pertanto fatturata con base imponibile pari al 40% del corrispettivo soggetta ad IVA 22% e residuo 60% escluso da IVA ex art. 13, comma 5, D.P.R. 633/1972.",
+  },
+};
+
 export const TRADE_IN_DAMAGE_TYPES: Array<{
   value: TradeInDamageType;
   label: string;
@@ -991,6 +1020,19 @@ export const TRADE_IN_PHOTO_SLOTS: Array<{
   { key: 'chilometri', label: 'Chilometri', hint: 'Quadro strumenti acceso' },
   { key: 'libretto', label: 'Libretto', hint: 'Carta di circolazione' },
 ];
+
+export const TRADE_IN_FUEL_OPTIONS: string[] = [
+  'Benzina',
+  'Diesel',
+  'Mild Hybrid',
+  'Full Hybrid',
+  'Plug-in Hybrid',
+  'Elettrica',
+  'GPL',
+  'Metano',
+];
+
+export const TRADE_IN_GEARBOX_OPTIONS: string[] = ['Manuale', 'Automatico'];
 
 export const TRADE_IN_FUEL_GEARBOX_PRESETS: string[] = [
   'Benzina · Manuale',

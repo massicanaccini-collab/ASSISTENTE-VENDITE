@@ -551,6 +551,7 @@ export interface FinancingIstruttoriaData {
   veicoloTipo: IstruttoriaVehicleType;
   veicoloModelloVersione: string;
   veicoloCodiceMvs: string;
+  veicoloTelaio?: string;
   veicoloTarga: string;
   veicoloDataImm: string; // YYYY-MM-DD
 
@@ -888,6 +889,8 @@ export type TradeInPurchaseType = 'Nuovo' | 'Km Zero' | 'Usato';
 
 export type TradeInVatRegime = 'IVA del Margine' | 'IVA 22%' | 'IVA Detr. 40%';
 
+export type TradeInResaleChannel = 'Commerciante' | 'Privato';
+
 export type TradeInDamageType = 'Ammaccatura' | 'Graffio' | 'Danno';
 
 export type TradeInPhotoSlotKey =
@@ -927,6 +930,11 @@ export interface TradeInDoc {
   mileageKm: number;
   fuelAndGearbox: string;
   vatRegime: TradeInVatRegime;
+  resaleChannel?: TradeInResaleChannel;
+  expectedReturnDate?: string; // YYYY-MM-DD
+  requiresTowTruck?: boolean;
+  testedByWorkshopManager?: boolean;
+  isFloodedVehicle?: boolean;
   isVgfReturn: boolean;
   isForScrapping: boolean;
   tireConditionPercent: number;
