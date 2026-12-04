@@ -1730,7 +1730,13 @@ service cloud.firestore {
         allow create: if isSignedIn()
           && isValidTradeInId(tradeInId)
           && isValidTradeInPhotoDoc(incoming(), slotKey)
-          && getAfter(/databases/$(database)/documents/tradeIns/$(tradeInId)).data.sellerUid == request.auth.uid;
+          && (
+            (
+              exists(/databases/$(database)/documents/tradeIns/$(tradeInId))
+              && get(/databases/$(database)/documents/tradeIns/$(tradeInId)).data.sellerUid == request.auth.uid
+            )
+            || getAfter(/databases/$(database)/documents/tradeIns/$(tradeInId)).data.sellerUid == request.auth.uid
+          );
 
         allow update: if false;
         allow delete: if isSignedIn()

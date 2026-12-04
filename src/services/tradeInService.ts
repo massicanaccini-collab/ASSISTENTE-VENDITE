@@ -408,14 +408,20 @@ export async function certifyTradeIn(params: {
   const certificateCode = generateCertificateCode();
   const cleanValue = Math.max(0, Math.min(10000000, Math.round(Number(params.certifiedValue) || 0)));
 
+  const safeCertifierUid = (auth.currentUser?.uid || params.certifiedByUid || '').trim().slice(0, 128);
+  const safeCertifierName =
+    (params.certifiedByName || auth.currentUser?.displayName || auth.currentUser?.email || 'Responsabile')
+      .trim()
+      .slice(0, 120) || 'Responsabile';
+
   const updatePayload: Record<string, unknown> = {
     status: 'CERTIFICATO',
     certifiedValue: cleanValue,
     managerNotes: params.managerNotes.trim().slice(0, 1500),
     certificateCode,
     certifiedAt: serverTimestamp(),
-    certifiedByUid: params.certifiedByUid.trim().slice(0, 128),
-    certifiedByName: params.certifiedByName.trim().slice(0, 120),
+    certifiedByUid: safeCertifierUid,
+    certifiedByName: safeCertifierName,
     updatedAt: serverTimestamp(),
   };
 
@@ -442,13 +448,17 @@ export async function toggleFreezeTradeIn(params: {
   frozenByName: string;
 }): Promise<void> {
   const path = `tradeIns/${params.tradeInId}`;
+  const safeFrozenByName =
+    (params.frozenByName || auth.currentUser?.displayName || auth.currentUser?.email || 'Direzione')
+      .trim()
+      .slice(0, 120) || 'Direzione';
   try {
     const ref = doc(db, 'tradeIns', params.tradeInId);
     await updateDoc(ref, {
       isFrozen: params.isFrozen,
       frozenNote: params.isFrozen ? params.frozenNote.trim().slice(0, 500) : '',
       frozenAt: params.isFrozen ? serverTimestamp() : null,
-      frozenByName: params.isFrozen ? params.frozenByName.trim().slice(0, 120) : '',
+      frozenByName: params.isFrozen ? safeFrozenByName : '',
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
