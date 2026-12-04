@@ -550,7 +550,16 @@ service cloud.firestore {
 
     function isValidPendingSignature(sig) {
       return sig is map
-        && sig.size() == 10
+        && sig.keys().hasAll([
+          'stato', 'validazioneFlag', 'modalitaFirma', 'firmaSvgPath',
+          'codiceFirma', 'responsabileUid', 'responsabileNome',
+          'vgfCertificato', 'note', 'dataFirma'
+        ])
+        && sig.keys().hasOnly([
+          'stato', 'validazioneFlag', 'modalitaFirma', 'firmaSvgPath',
+          'codiceFirma', 'responsabileUid', 'responsabileNome',
+          'vgfCertificato', 'note', 'dataFirma'
+        ])
         && sig.stato == 'IN_ATTESA'
         && sig.validazioneFlag == false
         && sig.modalitaFirma == 'NONE'
@@ -567,7 +576,11 @@ service cloud.firestore {
       return isValidPendingSignature(sig)
         || (
           sig is map
-          && sig.size() == 10
+          && sig.keys().hasAll([
+            'stato', 'validazioneFlag', 'modalitaFirma', 'firmaSvgPath',
+            'codiceFirma', 'responsabileUid', 'responsabileNome',
+            'vgfCertificato', 'note', 'dataFirma'
+          ])
           && sig.keys().hasOnly([
             'stato', 'validazioneFlag', 'modalitaFirma', 'firmaSvgPath',
             'codiceFirma', 'responsabileUid', 'responsabileNome',
@@ -730,8 +743,8 @@ service cloud.firestore {
         && d.id == e.id
         && d.protocollo == e.protocollo
         && d.venditoreUid == e.venditoreUid
-        && d.venditoreNome == e.venditoreNome
-        && d.createdAt == e.createdAt
+        && (!('venditoreNome' in e) || d.venditoreNome == e.venditoreNome)
+        && (!('createdAt' in e) || d.createdAt == e.createdAt)
         && d.updatedAt == request.time
         && (
           (
@@ -1527,12 +1540,12 @@ service cloud.firestore {
         && data.tradeInBrandModel is string && data.tradeInBrandModel.size() >= 1 && data.tradeInBrandModel.size() <= 140
         && data.licensePlate is string && data.licensePlate.size() >= 2 && data.licensePlate.size() <= 20
         && data.registrationDate is string && data.registrationDate.size() == 10 && data.registrationDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && data.registrationYear is number && data.registrationYear >= 1950 && data.registrationYear <= 2030
+        && data.registrationYear is number && data.registrationYear >= 1950 && data.registrationYear <= 2035
         && data.mileageKm is number && data.mileageKm >= 0 && data.mileageKm <= 2000000
         && data.fuelAndGearbox is string && data.fuelAndGearbox.size() >= 1 && data.fuelAndGearbox.size() <= 100
         && data.vatRegime in ['IVA del Margine', 'IVA 22%', 'IVA Detr. 40%']
         && (!('resaleChannel' in data) || data.resaleChannel in ['Commerciante', 'Privato'])
-        && (!('expectedReturnDate' in data) || (data.expectedReturnDate is string && data.expectedReturnDate.size() == 10 && data.expectedReturnDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && (!('expectedReturnDate' in data) || data.expectedReturnDate == '' || (data.expectedReturnDate is string && data.expectedReturnDate.size() == 10 && data.expectedReturnDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
         && (!('requiresTowTruck' in data) || data.requiresTowTruck is bool)
         && (!('testedByWorkshopManager' in data) || data.testedByWorkshopManager is bool)
         && (!('isFloodedVehicle' in data) || data.isFloodedVehicle is bool)
@@ -1581,10 +1594,11 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
-    function isValidCertifiedTradeIn(data, tradeInId) {
-      return isValidTradeInBase(data, tradeInId)
-        && data.status == 'CERTIFICATO'
+    function isValidCertifiedTradeInFields(data) {
+      return data.status == 'CERTIFICATO'
         && data.certifiedValue is number && data.certifiedValue >= 0 && data.certifiedValue <= 10000000
+        && data.managerNotes is string && data.managerNotes.size() <= 1500
+        && (!('testedByWorkshopManager' in data) || data.testedByWorkshopManager is bool)
         && data.certificateCode is string
         && data.certificateCode.size() >= 14
         && data.certificateCode.size() <= 24
@@ -1649,18 +1663,17 @@ service cloud.firestore {
 
       allow update: if isSignedIn()
         && isValidTradeInId(tradeInId)
-        && isValidTradeInBase(incoming(), tradeInId)
         && incoming().id == existing().id
         && incoming().sellerUid == existing().sellerUid
-        && incoming().createdAt == existing().createdAt
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
         && incoming().updatedAt == request.time
         && (
           // Action 1: Official Certification — Company-scoped certifier ONLY (blocked if frozen)
           (
             canCertifyTradeInForCompany(existing().company)
             && existing().status == 'IN ATTESA'
-            && existing().isFrozen == false
-            && isValidCertifiedTradeIn(incoming(), tradeInId)
+            && (!('isFrozen' in existing()) || existing().isFrozen == false)
+            && isValidCertifiedTradeInFields(incoming())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'status',
               'certifiedValue',
@@ -1735,7 +1748,10 @@ service cloud.firestore {
               exists(/databases/$(database)/documents/tradeIns/$(tradeInId))
               && get(/databases/$(database)/documents/tradeIns/$(tradeInId)).data.sellerUid == request.auth.uid
             )
-            || getAfter(/databases/$(database)/documents/tradeIns/$(tradeInId)).data.sellerUid == request.auth.uid
+            || (
+              existsAfter(/databases/$(database)/documents/tradeIns/$(tradeInId))
+              && getAfter(/databases/$(database)/documents/tradeIns/$(tradeInId)).data.sellerUid == request.auth.uid
+            )
           );
 
         allow update: if false;

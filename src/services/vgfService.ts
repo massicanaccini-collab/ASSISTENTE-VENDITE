@@ -516,12 +516,15 @@ export async function createVgfRequest(
     Math.max(0, Math.round((vgfProposto / prezzoVendita) * 1000) / 10)
   );
 
+  const { uid: safeActorUid, name: safeActorName } = resolveActorIdentity(actor);
+  const safeSede = (actor.sede || 'Prato').trim().slice(0, 80) || 'Prato';
+
   const payload: VgfRequestDoc = {
     id: requestId,
     protocollo,
-    venditoreUid: actor.uid,
-    venditoreNome: actor.displayName.trim().slice(0, 120),
-    sede: actor.sede.trim().slice(0, 80) || 'Prato',
+    venditoreUid: safeActorUid,
+    venditoreNome: safeActorName,
+    sede: safeSede,
     azienda: input.azienda,
     reviewerUids,
     clienteNome,
@@ -561,19 +564,20 @@ export async function createVgfRequest(
 
   try {
     await setDoc(doc(db, 'vgf_requests', requestId), payload);
-    await appendAuditLog({
-      requestId,
-      actor,
-      azione: 'RICHIESTA_CREATA',
-      vgfValore: vgfProposto,
-      dettagli: `Richiesta ${protocollo} (${input.azienda}) creata per ${clienteNome} (${payload.marca} ${payload.modello}).`,
-      visibleToUids: buildVisibleAuditUids(payload, actor.uid),
-      azienda: input.azienda,
-    });
-    return requestId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `vgf_requests/${requestId}`);
   }
+
+  await appendAuditLog({
+    requestId,
+    actor,
+    azione: 'RICHIESTA_CREATA',
+    vgfValore: vgfProposto,
+    dettagli: `Richiesta ${protocollo} (${input.azienda}) creata per ${clienteNome} (${payload.marca} ${payload.modello}).`,
+    visibleToUids: buildVisibleAuditUids(payload, safeActorUid),
+    azienda: input.azienda,
+  });
+  return requestId;
 }
 
 export async function updateVgfRequestDetails(
@@ -607,6 +611,8 @@ export async function updateVgfRequestDetails(
     Math.max(0, Math.round((vgfProposto / prezzoVendita) * 1000) / 10)
   );
 
+  const { uid: safeActorUid } = resolveActorIdentity(actor);
+
   try {
     await updateDoc(doc(db, 'vgf_requests', existing.id), {
       azienda: input.azienda,
@@ -639,19 +645,19 @@ export async function updateVgfRequestDetails(
       dataCertificazioneFinale: null,
       updatedAt: serverTimestamp(),
     });
-
-    await appendAuditLog({
-      requestId: existing.id,
-      actor,
-      azione: 'RICHIESTA_AGGIORNATA',
-      vgfValore: vgfProposto,
-      dettagli: `Dati pratica aggiornati (${input.azienda}, VGF proposto ${formatEuro(vgfProposto)}). Firme reimpostate in attesa.`,
-      visibleToUids: buildVisibleAuditUids({ venditoreUid: existing.venditoreUid, reviewerUids }, actor.uid),
-      azienda: input.azienda,
-    });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `vgf_requests/${existing.id}`);
   }
+
+  await appendAuditLog({
+    requestId: existing.id,
+    actor,
+    azione: 'RICHIESTA_AGGIORNATA',
+    vgfValore: vgfProposto,
+    dettagli: `Dati pratica aggiornati (${input.azienda}, VGF proposto ${formatEuro(vgfProposto)}). Firme reimpostate in attesa.`,
+    visibleToUids: buildVisibleAuditUids({ venditoreUid: existing.venditoreUid, reviewerUids }, safeActorUid),
+    azienda: input.azienda,
+  });
 }
 
 export async function submitVgfApproval(params: {
@@ -819,31 +825,32 @@ export async function toggleVgfFreeze(params: {
   actor: UserProfileDoc;
 }): Promise<void> {
   const { request, freeze, actor } = params;
+  const { uid: safeActorUid, name: safeActorName } = resolveActorIdentity(actor);
   const reason = params.motivoBlocco.trim().slice(0, 600);
   try {
     await updateDoc(doc(db, 'vgf_requests', request.id), {
       congelato: freeze,
       motivoBlocco: freeze ? reason || 'Blocco amministrativo Direzione' : '',
-      congelatoDaUid: freeze ? actor.uid : '',
-      congelatoDaNome: freeze ? actor.displayName.slice(0, 120) : '',
+      congelatoDaUid: freeze ? safeActorUid : '',
+      congelatoDaNome: freeze ? safeActorName : '',
       congelatoIl: freeze ? serverTimestamp() : null,
       updatedAt: serverTimestamp(),
-    });
-
-    await appendAuditLog({
-      requestId: request.id,
-      actor,
-      azione: freeze ? 'CERTIFICATO_CONGELATO' : 'CERTIFICATO_SCONGELATO',
-      vgfValore: request.vgfFinaleCertificato || request.vgfProposto,
-      dettagli: freeze
-        ? `Certificato congelato da ${actor.displayName}. Motivo: ${reason || 'Blocco Direzione'}.`
-        : `Certificato sbloccato da ${actor.displayName}.`,
-      visibleToUids: buildVisibleAuditUids(request, actor.uid),
-      azienda: request.azienda,
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `vgf_requests/${request.id}`);
   }
+
+  await appendAuditLog({
+    requestId: request.id,
+    actor,
+    azione: freeze ? 'CERTIFICATO_CONGELATO' : 'CERTIFICATO_SCONGELATO',
+    vgfValore: request.vgfFinaleCertificato || request.vgfProposto,
+    dettagli: freeze
+      ? `Certificato congelato da ${safeActorName}. Motivo: ${reason || 'Blocco Direzione'}.`
+      : `Certificato sbloccato da ${safeActorName}.`,
+    visibleToUids: buildVisibleAuditUids(request, safeActorUid),
+    azienda: request.azienda,
+  });
 }
 
 export async function deleteVgfRequest(requestId: string): Promise<void> {

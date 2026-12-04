@@ -273,7 +273,7 @@ export async function createTradeInWithPhotos(input: CreateTradeInInput): Promis
   const regDate = input.registrationDate.trim().slice(0, 10);
   const parsedYear = Number.parseInt(regDate.slice(0, 4), 10);
   const registrationYear =
-    Number.isFinite(parsedYear) && parsedYear >= 1950 && parsedYear <= 2030
+    Number.isFinite(parsedYear) && parsedYear >= 1950 && parsedYear <= 2035
       ? parsedYear
       : new Date().getFullYear();
 
