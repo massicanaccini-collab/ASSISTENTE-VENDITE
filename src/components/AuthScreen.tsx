@@ -134,33 +134,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           </div>
 
           <div className="relative z-10 my-10 lg:my-0 max-w-xl">
-            <div className="text-xs font-bold uppercase tracking-wider text-emerald-400 mb-3">
-              Accesso Unico Aziendale (Single Sign-On)
-            </div>
             <h1 className="font-display text-3xl sm:text-4xl xl:text-[42px] font-extrabold leading-[1.12] tracking-tight text-white">
               Tutti gli strumenti operativi in un’unica piattaforma.
             </h1>
-            <p className="mt-4 text-sm sm:text-base text-slate-300 leading-relaxed">
-              Effettua un solo accesso con il tuo profilo autorizzato per operare su Assistente
-              Vendite, Certificazione Valore VGF e futuri applicativi interni del Gruppo Palmucci.
-            </p>
-
-            <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="bg-white/[0.06] border border-white/10 rounded-xl p-4">
-                <div className="text-xs font-bold text-white">Assistente Vendite</div>
-                <p className="text-xs text-slate-300 mt-1 leading-relaxed">
-                  Listini finanziari Nuovi, Km Zero e Veicoli d’Occasione sempre aggiornati in tempo
-                  reale.
-                </p>
-              </div>
-              <div className="bg-white/[0.06] border border-white/10 rounded-xl p-4">
-                <div className="text-xs font-bold text-white">Certificazione Valore VGF</div>
-                <p className="text-xs text-slate-300 mt-1 leading-relaxed">
-                  Pratiche VGF con doppia firma digitale Responsabile Nuovo e Usato e certificato
-                  ufficiale PDF.
-                </p>
-              </div>
-            </div>
           </div>
 
           <div className="relative z-10 pt-6 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
