@@ -1395,7 +1395,12 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                     <label className={labelCls}>Fonte Quotazione</label>
                     <select
                       disabled={data.rottamazione}
-                      value={data.fonteQuotazione}
+                      value={
+                        data.fonteQuotazione === 'EUROTAX' ||
+                        data.fonteQuotazione === 'QUATTRORUOTE'
+                          ? 'Responsabile Usato'
+                          : data.fonteQuotazione
+                      }
                       onChange={(e) =>
                         updateField('fonteQuotazione', e.target.value as RiepilogoFonteQuotazione)
                       }
@@ -1406,8 +1411,7 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                       <option value="">
                         {data.rottamazione ? 'Rottamazione' : '-- Nessuna permuta --'}
                       </option>
-                      <option value="EUROTAX">EUROTAX</option>
-                      <option value="QUATTRORUOTE">QUATTRORUOTE</option>
+                      <option value="Responsabile Usato">Responsabile Usato</option>
                     </select>
                   </div>
 

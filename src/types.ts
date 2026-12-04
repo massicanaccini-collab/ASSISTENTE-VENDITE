@@ -584,7 +584,11 @@ export type RiepilogoVetturaType = '' | 'NUOVA' | 'KMZERO' | 'USATO';
 
 export type RiepilogoPagamentoType = '' | 'CONTANTI' | 'FINANZIATO';
 
-export type RiepilogoFonteQuotazione = '' | 'EUROTAX' | 'QUATTRORUOTE';
+export type RiepilogoFonteQuotazione =
+  | ''
+  | 'Responsabile Usato'
+  | 'EUROTAX'
+  | 'QUATTRORUOTE';
 
 export type RiepilogoInsideaPackage = string;
 
