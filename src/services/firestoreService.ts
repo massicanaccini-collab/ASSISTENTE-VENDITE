@@ -684,12 +684,15 @@ export function subscribeDealershipSettings(
     (snap) => {
       if (snap.exists()) {
         const remote = snap.data() as Partial<DealershipSettingsDoc>;
+        const rawAvvera = remote.avveraUrl?.trim() || '';
+        const normalizedAvveraUrl =
+          !rawAvvera || /crea\.avverafinanziamenti\.it/i.test(rawAvvera)
+            ? DEFAULT_SETTINGS.avveraUrl
+            : rawAvvera;
         onData({
           ...DEFAULT_SETTINGS,
           ...remote,
-          avveraUrl: remote.avveraUrl?.trim()
-            ? remote.avveraUrl
-            : DEFAULT_SETTINGS.avveraUrl,
+          avveraUrl: normalizedAvveraUrl,
         });
       } else {
         onData(DEFAULT_SETTINGS);

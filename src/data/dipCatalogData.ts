@@ -399,8 +399,8 @@ export const DIP_PROVIDERS_CATALOG: DipProviderConfig[] = [
     insurersSummary: 'Credemvita S.p.A. · Credemassicurazioni S.p.A. · Zurich Insurance / Partner CVT',
     description:
       'Set Informativi e D.I.P. di tutte le coperture assicurative distribuite sui finanziamenti finalizzati auto Avvera (Gruppo Credem): Credito Protetto / Prestito Protetto, polizze CVT Auto (Incendio, Furto, Eventi, Cristalli, Collisione/Kasko) e servizi accessori.',
-    portalUrl: 'https://crea.avverafinanziamenti.it/sales-network-fe/dashboard',
-    portalLabel: 'Portale Crea Avvera',
+    portalUrl: 'https://partner.avverafinanziamenti.it/',
+    portalLabel: 'Portale Partner Avvera',
     trasparenzaUrl: 'https://www.avverafinanziamenti.it/trasparenza',
     trasparenzaLabel: 'Trasparenza Avvera',
     policies: [
@@ -425,7 +425,7 @@ export const DIP_PROVIDERS_CATALOG: DipProviderConfig[] = [
           'Escluse patologie preesistenti e limiti anagrafici all’ingresso/scadenza piano di ammortamento',
         ],
         sellerNotes:
-          'Stampare dal portale Crea Avvera il Modulo di Adesione e il Set Informativo Credemvita/Credemassicurazioni aggiornato prima della firma digitale.',
+          'Stampare dal Portale Partner Avvera il Modulo di Adesione e il Set Informativo Credemvita/Credemassicurazioni aggiornato prima della firma digitale.',
         officialUrl: 'https://www.avverafinanziamenti.it/trasparenza',
         officialUrlLabel: 'Area Trasparenza Avvera',
       },
@@ -495,7 +495,7 @@ export const DIP_PROVIDERS_CATALOG: DipProviderConfig[] = [
           'GAP operante solo previa liquidazione di danno totale o furto totale da parte della copertura principale',
         ],
         sellerNotes:
-          'Tutte le condizioni precontrattuali vengono allegate automaticamente nel plico SECCI / D.I.P. emesso su Crea Avvera.',
+          'Tutte le condizioni precontrattuali vengono allegate automaticamente nel plico SECCI / D.I.P. emesso sul Portale Partner Avvera.',
         officialUrl: 'https://www.avverafinanziamenti.it/trasparenza',
         officialUrlLabel: 'Documentazione Precontrattuale Avvera',
       },

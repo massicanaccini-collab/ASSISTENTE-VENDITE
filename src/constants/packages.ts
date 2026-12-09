@@ -627,7 +627,7 @@ export const DEFAULT_SETTINGS: DealershipSettingsDoc = {
   stellantisUrl: 'https://it-dealer-finance.stellantis.com/',
   deutscheBankUrl: 'https://dbeasy.it',
   insideaUrl: 'https://preventivatore.insidea.it/login',
-  avveraUrl: 'https://crea.avverafinanziamenti.it/sales-network-fe/dashboard',
+  avveraUrl: 'https://partner.avverafinanziamenti.it/',
   insuranceDriveUrl:
     'https://drive.google.com/drive/folders/1Lk4F0paH0tgMyQi8nrxjA1oVP1rlp-lP?usp=drive_link',
 };

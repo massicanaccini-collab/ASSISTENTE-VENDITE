@@ -1155,7 +1155,7 @@ export function resolveFinanziariaForRow(
     return {
       provider: 'avvera',
       label: 'Avvera (Gruppo Credem)',
-      url: settings.avveraUrl || 'https://crea.avverafinanziamenti.it/sales-network-fe/dashboard',
+      url: settings.avveraUrl || 'https://partner.avverafinanziamenti.it/',
       hasInsideaPackage,
       insideaUrl: settings.insideaUrl || 'https://preventivatore.insidea.it/login',
     };
