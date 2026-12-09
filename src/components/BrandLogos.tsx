@@ -16,7 +16,9 @@ export type FinanziariaKey =
   | 'avvera'
   | 'agos'
   | 'compass'
-  | 'findomestic';
+  | 'findomestic'
+  | 'santander'
+  | 'ca-autobank';
 
 interface PalmucciLogoProps {
   variant?: 'dark' | 'light' | 'compact';
@@ -692,6 +694,112 @@ export const FinanziariaLogo: React.FC<FinanziariaLogoProps> = ({ provider, size
           draggable={false}
           className="w-full h-full object-contain"
         />
+      </div>
+    );
+  }
+
+  if (provider === 'santander') {
+    const box =
+      size === 'xs'
+        ? 'h-6 w-24 rounded px-1.5 py-0.5'
+        : size === 'sm'
+          ? 'h-8 w-36 rounded-md px-2 py-0.5'
+          : 'h-10 w-44 rounded-lg px-2.5 py-1';
+    return (
+      <div
+        className={`relative overflow-hidden bg-[#EC0000] border border-[#C80000] flex items-center justify-center shrink-0 select-none ${box}`}
+      >
+        <svg
+          viewBox="0 0 180 36"
+          className="w-full h-full"
+          role="img"
+          aria-label="Santander Consumer Bank"
+        >
+          <path
+            d="M24 25.5c-4.2 0-7.4-2.1-7.4-5.1 0-2 1.3-3.5 3.1-4.6-.4 1.3.2 2.4 1.4 3.3l1.9 1.3c1 .7 1.5 1.4 1.5 2.2 0 .7-.5 1.2-1.3 1.5 1.8-.3 3.2-1.5 3.2-3 0-1.3-.8-2.4-2.4-3.5l-1.9-1.3c-1.5-1-2.2-2.1-2.2-3.4 0-1.3.8-2.4 2.2-3.2-.5 1.2-.1 2.2 1 3l1.7 1.2c1.7 1.2 2.7 2.4 2.7 4.2 0 .9-.3 1.7-.9 2.4 1.6-.7 2.8-2.2 2.8-4 0-2.1-1.3-3.7-3.4-5.1-1-.7-1.5-1.5-1.4-2.5 3.8 1.4 7.7 4.4 7.7 8.4 0 4.8-3.8 8.2-7.3 8.2z"
+            fill="#FFFFFF"
+          />
+          <text
+            x="40"
+            y="22.5"
+            fill="#FFFFFF"
+            fontFamily="Plus Jakarta Sans, sans-serif"
+            fontWeight="800"
+            fontSize="16"
+            letterSpacing="0.2"
+          >
+            Santander
+          </text>
+          <text
+            x="41"
+            y="31"
+            fill="#FEE2E2"
+            fontFamily="Plus Jakarta Sans, sans-serif"
+            fontWeight="600"
+            fontSize="6.5"
+            letterSpacing="0.9"
+          >
+            CONSUMER BANK
+          </text>
+        </svg>
+      </div>
+    );
+  }
+
+  if (provider === 'ca-autobank') {
+    const box =
+      size === 'xs'
+        ? 'h-6 w-24 rounded px-1.5 py-0.5'
+        : size === 'sm'
+          ? 'h-8 w-36 rounded-md px-2 py-0.5'
+          : 'h-10 w-44 rounded-lg px-2.5 py-1';
+    return (
+      <div
+        className={`relative overflow-hidden bg-white border border-slate-200/90 flex items-center justify-center shrink-0 select-none ${box}`}
+      >
+        <svg
+          viewBox="0 0 184 36"
+          className="w-full h-full"
+          role="img"
+          aria-label="CA Auto Bank"
+        >
+          <rect x="6" y="7" width="28" height="22" rx="4" fill="#007D8F" />
+          <text
+            x="20"
+            y="22"
+            textAnchor="middle"
+            fill="#FFFFFF"
+            fontFamily="Plus Jakarta Sans, sans-serif"
+            fontWeight="900"
+            fontSize="12.5"
+            letterSpacing="0.4"
+          >
+            CA
+          </text>
+          <rect x="6" y="25.5" width="28" height="3.5" rx="1.2" fill="#E30613" />
+          <text
+            x="41"
+            y="20.5"
+            fill="#0B1F42"
+            fontFamily="Plus Jakarta Sans, sans-serif"
+            fontWeight="800"
+            fontSize="13.5"
+            letterSpacing="0.3"
+          >
+            AUTO BANK
+          </text>
+          <text
+            x="41.5"
+            y="29.5"
+            fill="#007D8F"
+            fontFamily="Plus Jakarta Sans, sans-serif"
+            fontWeight="700"
+            fontSize="6.3"
+            letterSpacing="0.8"
+          >
+            CRÉDIT AGRICOLE
+          </text>
+        </svg>
       </div>
     );
   }

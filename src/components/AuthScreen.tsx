@@ -11,6 +11,7 @@ import {
 import {
   AlertCircle,
   ArrowRight,
+  BookOpen,
   CheckCircle2,
   Clock,
   Eye,
@@ -31,12 +32,14 @@ interface AuthScreenProps {
   currentUser?: User | null;
   isPendingApproval?: boolean;
   onAuthenticated?: () => void;
+  onOpenPublicManual?: () => void;
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   currentUser,
   isPendingApproval = false,
   onAuthenticated,
+  onOpenPublicManual,
 }) => {
   const [mode, setMode] = useState<AuthMode>('login');
   const [displayName, setDisplayName] = useState('');
@@ -133,10 +136,23 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </p>
           </div>
 
-          <div className="relative z-10 my-10 lg:my-0 max-w-xl">
+          <div className="relative z-10 my-10 lg:my-0 max-w-xl space-y-6">
             <h1 className="font-display text-3xl sm:text-4xl xl:text-[42px] font-extrabold leading-[1.12] tracking-tight text-white">
               Tutti gli strumenti operativi in un’unica piattaforma.
             </h1>
+            {onOpenPublicManual && (
+              <div>
+                <button
+                  type="button"
+                  onClick={onOpenPublicManual}
+                  className="inline-flex items-center gap-2.5 px-4 py-2.5 rounded-lg bg-white/10 hover:bg-white/18 border border-white/20 text-white text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <BookOpen className="w-4 h-4 shrink-0" />
+                  <span>Consulta il Manuale Operativo Online</span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="relative z-10 pt-6 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">

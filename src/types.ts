@@ -26,6 +26,8 @@ export type SuiteModuleView =
   | 'permuta'
   | 'riepilogo_sconti'
   | 'bo_messages'
+  | 'dip_assicurativi'
+  | 'manuale'
   | 'users';
 
 export type DealershipCompanyId = 'palmucci' | 'nuova-4m';
@@ -1103,6 +1105,49 @@ export interface FinancingApplicationDocumentDoc {
   uploadedByName: string;
   createdAt?: unknown;
 }
+
+// ============================================================================
+// D.I.P. Assicurativi (Consultazione Polizze & Archivio PDF Concessionaria)
+// ============================================================================
+
+export type DipProviderId =
+  | 'inside_2_0'
+  | 'stellantis_fs'
+  | 'avvera'
+  | 'deutsche_bank'
+  | 'santander'
+  | 'findomestic'
+  | 'ca_autobank';
+
+export type DipPolicyCategory =
+  | 'CVT'
+  | 'CREDITO_PROTETTO'
+  | 'KASKO_COLLISIONE'
+  | 'SERVIZI_ACCESSORI'
+  | 'SET_COMPLETO';
+
+export type DipSourceType = 'PDF_UPLOAD' | 'EXTERNAL_URL';
+
+export interface DipDocumentDoc {
+  id: string;
+  provider: DipProviderId;
+  category: DipPolicyCategory;
+  title: string;
+  insurer: string;
+  editionLabel: string;
+  notes: string;
+  sourceType: DipSourceType;
+  externalUrl: string;
+  fileName: string;
+  mimeType: '' | 'application/pdf';
+  sizeBytes: number;
+  dataUrl: string;
+  uploadedByUid: string;
+  uploadedByName: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 
 
 

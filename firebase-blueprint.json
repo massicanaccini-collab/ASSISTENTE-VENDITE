@@ -1922,6 +1922,116 @@
         "uploadedByName",
         "createdAt"
       ]
+    },
+    "DipDocument": {
+      "title": "DipDocument",
+      "description": "Documento D.I.P. / Set Informativo assicurativo caricato come PDF o collegamento esterno per i 7 partner finanziari e assicurativi.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^dip_[0-9]{14}_[a-z0-9]{6}$"
+        },
+        "provider": {
+          "type": "string",
+          "enum": [
+            "inside_2_0",
+            "stellantis_fs",
+            "avvera",
+            "deutsche_bank",
+            "santander",
+            "findomestic",
+            "ca_autobank"
+          ]
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "CVT",
+            "CREDITO_PROTETTO",
+            "KASKO_COLLISIONE",
+            "SERVIZI_ACCESSORI",
+            "SET_COMPLETO"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "insurer": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "editionLabel": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["PDF_UPLOAD", "EXTERNAL_URL"]
+        },
+        "externalUrl": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "fileName": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["", "application/pdf"]
+        },
+        "sizeBytes": {
+          "type": "integer"
+        },
+        "dataUrl": {
+          "type": "string",
+          "maxLength": 850000
+        },
+        "uploadedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "uploadedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "provider",
+        "category",
+        "title",
+        "insurer",
+        "editionLabel",
+        "notes",
+        "sourceType",
+        "externalUrl",
+        "fileName",
+        "mimeType",
+        "sizeBytes",
+        "dataUrl",
+        "uploadedByUid",
+        "uploadedByName",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -2000,6 +2110,10 @@
     "/financing_applications/{applicationId}/documents/{docId}": {
       "schema": { "$ref": "#/entities/FinancingApplicationDocument" },
       "description": "Documenti scannerizzati caricati nella pratica finanziamento (Anagrafici, Reddito, Altri)."
+    },
+    "/dip_documents/{docId}": {
+      "schema": { "$ref": "#/entities/DipDocument" },
+      "description": "Archivio D.I.P. Assicurativi e Set Informativi PDF/link caricati per consultazione venditori."
     }
   }
 }

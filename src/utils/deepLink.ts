@@ -105,3 +105,66 @@ export function clearPendingCertificationDeepLink(): void {
     // Ignore history API restrictions
   }
 }
+
+/**
+ * Builds a shareable online URL pointing directly to the Operational Manual
+ * (or to a specific chapter when sectionId is provided).
+ */
+export function buildManualShareUrl(sectionId?: string): string {
+  const cleanSection = (sectionId || '').trim();
+  const paramValue = cleanSection || '1';
+  if (typeof window === 'undefined' || !window.location?.origin) {
+    return `?manuale=${encodeURIComponent(paramValue)}`;
+  }
+
+  try {
+    const baseUrl = new URL(window.location.pathname || '/', window.location.origin);
+    baseUrl.search = '';
+    baseUrl.hash = '';
+    baseUrl.searchParams.set('manuale', paramValue);
+    return baseUrl.toString();
+  } catch {
+    return `${window.location.origin}/?manuale=${encodeURIComponent(paramValue)}`;
+  }
+}
+
+/**
+ * Checks whether the current URL requests direct access to the online Operational Manual
+ * via `?manuale=1` or `?manuale=<sectionId>`.
+ */
+export function readManualUrlRequest(): { open: boolean; sectionId: string | null } {
+  if (typeof window === 'undefined') {
+    return { open: false, sectionId: null };
+  }
+
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('manuale')) {
+      return { open: false, sectionId: null };
+    }
+    const raw = (params.get('manuale') || '').trim();
+    if (!raw || raw === '1' || raw.toLowerCase() === 'true') {
+      return { open: true, sectionId: null };
+    }
+    return { open: true, sectionId: raw };
+  } catch {
+    return { open: false, sectionId: null };
+  }
+}
+
+/**
+ * Removes `?manuale=...` from the browser address bar when returning to login or Suite.
+ */
+export function clearManualUrlParam(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('manuale')) {
+      url.searchParams.delete('manuale');
+      window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
+    }
+  } catch {
+    // Ignore history API restrictions
+  }
+}
+

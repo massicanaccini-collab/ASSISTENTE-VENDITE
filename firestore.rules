@@ -2640,5 +2640,89 @@ service cloud.firestore {
           );
       }
     }
+
+    // =========================================================================
+    // D.I.P. Assicurativi (Archivio PDF & Link Set Informativi Concessionaria)
+    // =========================================================================
+    function isValidDipDocId(docId) {
+      return docId is string
+        && docId.size() >= 18
+        && docId.size() <= 64
+        && docId.matches('^dip_[0-9]{14}_[a-z0-9]{6}$');
+    }
+
+    function isValidDipDocumentCreate(d, docId) {
+      return d.keys().hasAll([
+          'id', 'provider', 'category', 'title', 'insurer', 'editionLabel', 'notes',
+          'sourceType', 'externalUrl', 'fileName', 'mimeType', 'sizeBytes', 'dataUrl',
+          'uploadedByUid', 'uploadedByName', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'id', 'provider', 'category', 'title', 'insurer', 'editionLabel', 'notes',
+          'sourceType', 'externalUrl', 'fileName', 'mimeType', 'sizeBytes', 'dataUrl',
+          'uploadedByUid', 'uploadedByName', 'createdAt', 'updatedAt'
+        ])
+        && d.id == docId
+        && d.provider in [
+          'inside_2_0', 'stellantis_fs', 'avvera', 'deutsche_bank',
+          'santander', 'findomestic', 'ca_autobank'
+        ]
+        && d.category in [
+          'CVT', 'CREDITO_PROTETTO', 'KASKO_COLLISIONE', 'SERVIZI_ACCESSORI', 'SET_COMPLETO'
+        ]
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
+        && d.insurer is string && d.insurer.size() <= 120
+        && d.editionLabel is string && d.editionLabel.size() <= 60
+        && d.notes is string && d.notes.size() <= 600
+        && d.sourceType in ['PDF_UPLOAD', 'EXTERNAL_URL']
+        && (
+          (
+            d.sourceType == 'PDF_UPLOAD'
+            && d.externalUrl == ''
+            && d.fileName is string && d.fileName.size() >= 1 && d.fileName.size() <= 180
+            && d.mimeType == 'application/pdf'
+            && d.sizeBytes is int && d.sizeBytes >= 1 && d.sizeBytes <= 600000
+            && d.dataUrl is string && d.dataUrl.size() >= 30 && d.dataUrl.size() <= 850000
+          )
+          || (
+            d.sourceType == 'EXTERNAL_URL'
+            && d.externalUrl is string && d.externalUrl.size() >= 8 && d.externalUrl.size() <= 600
+            && d.externalUrl.matches('^https?://.*$')
+            && d.fileName == ''
+            && d.mimeType == ''
+            && d.sizeBytes == 0
+            && d.dataUrl == ''
+          )
+        )
+        && d.uploadedByUid == request.auth.uid
+        && d.uploadedByName is string && d.uploadedByName.size() >= 1 && d.uploadedByName.size() <= 120
+        && d.createdAt == request.time
+        && d.updatedAt == request.time;
+    }
+
+    match /dip_documents/{docId} {
+      allow get: if isSignedIn()
+        && isValidDipDocId(docId)
+        && isActiveSuiteUser();
+
+      allow list: if isSignedIn()
+        && isActiveSuiteUser()
+        && resource.data.provider in [
+          'inside_2_0', 'stellantis_fs', 'avvera', 'deutsche_bank',
+          'santander', 'findomestic', 'ca_autobank'
+        ];
+
+      allow create: if isSignedIn()
+        && canManageExcelCatalog()
+        && isValidDipDocId(docId)
+        && isValidDipDocumentCreate(incoming(), docId);
+
+      allow update: if false;
+
+      allow delete: if isSignedIn()
+        && canManageExcelCatalog()
+        && isValidDipDocId(docId);
+    }
   }
 }
+

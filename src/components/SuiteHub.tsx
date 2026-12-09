@@ -2,12 +2,14 @@ import React from 'react';
 import {
   ArrowRight,
   Bell,
+  BookOpen,
   Calculator,
   CarFront,
   CheckCheck,
   ClipboardList,
   FileCheck2,
   FileSpreadsheet,
+  FileText,
   Layers,
   Mail,
   ShieldCheck,
@@ -585,6 +587,84 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
               </div>
             </button>
           )}
+          {/* Module 6: D.I.P. Assicurativi (Consultazione Polizze & Set Informativi 7 Partner) */}
+          {Boolean(userProfile.active) && (
+            <button
+              type="button"
+              onClick={() => onSelectModule('dip_assicurativi')}
+              className="group text-left bg-white border border-slate-200/90 hover:border-[#0B1F42] rounded-2xl p-7 shadow-[0_2px_8px_rgba(11,31,66,0.05)] hover:shadow-[0_12px_28px_rgba(11,31,66,0.10)] transition-all duration-200 cursor-pointer flex flex-col justify-between"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-4">
+                  <div className="w-12 h-12 rounded-xl bg-teal-700 text-white flex items-center justify-center shrink-0">
+                    <FileText className="w-6 h-6" />
+                  </div>
+                  <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Modulo 06 · 7 Partner Assicurativi
+                  </span>
+                </div>
+
+                <h3 className="font-display text-xl sm:text-2xl font-extrabold text-[#0B1F42] tracking-tight mt-5">
+                  D.I.P. Assicurativi
+                </h3>
+                <p className="text-xs font-semibold text-teal-700 mt-1">
+                  Inside 2.0 · Stellantis F.S. · Avvera · Deutsche Bank · Santander · Findomestic · CA Auto Bank
+                </p>
+                <p className="text-sm text-slate-600 mt-2.5 leading-relaxed">
+                  Consultazione rapida di tutte le D.I.P., coperture CVT, Credito Protetto, Kasko,
+                  servizi collegati (Unipol Top/Plus/Easy, Bene Assicurazioni, GAP, Identicar) e
+                  archivio PDF ufficiale della concessionaria.
+                </p>
+              </div>
+
+              <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between">
+                <span className="font-display font-bold text-sm text-[#0B1F42] group-hover:text-[#B00014] transition-colors">
+                  Consulta D.I.P. Assicurativi
+                </span>
+                <span className="w-9 h-9 rounded-lg bg-slate-100 group-hover:bg-[#B00014] text-[#0B1F42] group-hover:text-white flex items-center justify-center transition-colors">
+                  <ArrowRight className="w-4 h-4" />
+                </span>
+              </div>
+            </button>
+          )}
+
+          {/* Module 7: Manuale Operativo Online (Consultabile da tutti gli operatori) */}
+          <button
+            type="button"
+            onClick={() => onSelectModule('manuale')}
+            className="group text-left bg-white border border-slate-200/90 hover:border-[#0B1F42] rounded-2xl p-7 shadow-[0_2px_8px_rgba(11,31,66,0.05)] hover:shadow-[0_12px_28px_rgba(11,31,66,0.10)] transition-all duration-200 cursor-pointer flex flex-col justify-between"
+          >
+            <div>
+              <div className="flex items-center justify-between gap-4">
+                <div className="w-12 h-12 rounded-xl bg-slate-800 text-white flex items-center justify-center shrink-0">
+                  <BookOpen className="w-6 h-6" />
+                </div>
+                <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Guida Online · Tutte le Sezioni
+                </span>
+              </div>
+
+              <h3 className="font-display text-xl sm:text-2xl font-extrabold text-[#0B1F42] tracking-tight mt-5">
+                Manuale Operativo Online
+              </h3>
+              <p className="text-xs font-semibold text-[#0B1F42] mt-1">
+                Guide Passo-Passo · Matrici Certificatori · Link Condivisibile &amp; PDF
+              </p>
+              <p className="text-sm text-slate-600 mt-2.5 leading-relaxed">
+                Consultazione rapida delle procedure per tutte le sezioni della Suite, ricerca
+                istantanea per ruolo, link online condivisibile su WhatsApp e stampa completa in PDF.
+              </p>
+            </div>
+
+            <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between">
+              <span className="font-display font-bold text-sm text-[#0B1F42] group-hover:text-[#B00014] transition-colors">
+                Apri Manuale Operativo
+              </span>
+              <span className="w-9 h-9 rounded-lg bg-slate-100 group-hover:bg-[#B00014] text-[#0B1F42] group-hover:text-white flex items-center justify-center transition-colors">
+                <ArrowRight className="w-4 h-4" />
+              </span>
+            </div>
+          </button>
         </div>
 
         {!canUseAssistente &&

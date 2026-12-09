@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Award, Fuel, ShieldCheck } from 'lucide-react';
+import { Award, FileText, Fuel, ShieldCheck } from 'lucide-react';
 import {
   INSURANCE_PACKAGES,
   USED_INSIDEA_INSURANCE_PACKAGES,
@@ -10,9 +10,13 @@ import { FinanziariaLogo } from './BrandLogos';
 
 interface InsuranceLegendProps {
   mode?: DepartmentMode;
+  onOpenDipPage?: () => void;
 }
 
-export const InsuranceLegend: React.FC<InsuranceLegendProps> = ({ mode = 'new' }) => {
+export const InsuranceLegend: React.FC<InsuranceLegendProps> = ({
+  mode = 'new',
+  onOpenDipPage,
+}) => {
   const [selectedNewId, setSelectedNewId] = useState<string>('plat');
   const [selectedUsedId, setSelectedUsedId] = useState<string>('used-plat');
 
@@ -66,14 +70,26 @@ export const InsuranceLegend: React.FC<InsuranceLegendProps> = ({ mode = 'new' }
 
     return (
       <section className="no-print bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_3px_rgba(11,31,66,0.06)] p-6 sm:p-7">
-        <div className="pb-5 border-b border-slate-200/90">
-          <h2 className="font-display text-xl font-extrabold text-[#0B1F42] tracking-tight">
-            Pacchetti Assicurativi · Veicoli d&apos;Occasione
-          </h2>
-          <p className="text-xs text-slate-500 mt-1">
-            Seleziona un pacchetto Stellantis F.S. oppure Avvera · Deutsche Bank · Insidea per
-            verificare le coperture incluse e il premio venditore in buoni benzina previsto.
-          </p>
+        <div className="pb-5 border-b border-slate-200/90 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-display text-xl font-extrabold text-[#0B1F42] tracking-tight">
+              Pacchetti Assicurativi · Veicoli d&apos;Occasione
+            </h2>
+            <p className="text-xs text-slate-500 mt-1">
+              Seleziona un pacchetto Stellantis F.S. oppure Avvera · Deutsche Bank · Insidea per
+              verificare le coperture incluse e il premio venditore in buoni benzina previsto.
+            </p>
+          </div>
+          {onOpenDipPage && (
+            <button
+              type="button"
+              onClick={onOpenDipPage}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1F42] hover:bg-[#B00014] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Consulta D.I.P. Assicurativi (7 Partner)</span>
+            </button>
+          )}
         </div>
 
         <div className="grid lg:grid-cols-12 gap-7 pt-6 items-start">
@@ -262,14 +278,26 @@ export const InsuranceLegend: React.FC<InsuranceLegendProps> = ({ mode = 'new' }
 
   return (
     <section className="no-print bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_3px_rgba(11,31,66,0.06)] p-6 sm:p-7">
-      <div className="pb-5 border-b border-slate-200/90">
-        <h2 className="font-display text-xl font-extrabold text-[#0B1F42] tracking-tight">
-          Pacchetti Assicurativi
-        </h2>
-        <p className="text-xs text-slate-500 mt-1">
-          Seleziona un pacchetto per verificare le coperture incluse e il premio venditore in buoni
-          benzina previsto.
-        </p>
+      <div className="pb-5 border-b border-slate-200/90 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="font-display text-xl font-extrabold text-[#0B1F42] tracking-tight">
+            Pacchetti Assicurativi
+          </h2>
+          <p className="text-xs text-slate-500 mt-1">
+            Seleziona un pacchetto per verificare le coperture incluse e il premio venditore in buoni
+            benzina previsto.
+          </p>
+        </div>
+        {onOpenDipPage && (
+          <button
+            type="button"
+            onClick={onOpenDipPage}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1F42] hover:bg-[#B00014] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>Consulta D.I.P. Assicurativi (7 Partner)</span>
+          </button>
+        )}
       </div>
 
       <div className="grid lg:grid-cols-12 gap-7 pt-6 items-start">

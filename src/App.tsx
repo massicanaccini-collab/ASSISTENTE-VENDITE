@@ -4,7 +4,9 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   ArrowUpRight,
+  BookOpen,
   FileSpreadsheet,
+  FileText,
   Lock,
   LogOut,
   Mail,
@@ -35,7 +37,9 @@ import { SuiteLiveToast, SuiteNotificationCenter } from './components/SuiteNotif
 import { UsedFinancingWorkspace } from './components/UsedFinancingWorkspace';
 import { UserManagementPanel } from './components/UserManagementPanel';
 import { BackOfficeMessagesWorkspace } from './components/backoffice/BackOfficeMessagesWorkspace';
+import { DipAssicurativiWorkspace } from './components/dip/DipAssicurativiWorkspace';
 import { GestioneFinanziamentiWorkspace } from './components/finanziamenti/GestioneFinanziamentiWorkspace';
+import { OperationalManualWorkspace } from './components/manual/OperationalManualWorkspace';
 import { TradeInWorkspace } from './components/permuta/TradeInWorkspace';
 import { RiepilogoScontiWorkspace } from './components/riepilogo/RiepilogoScontiWorkspace';
 import { VgfWorkspace } from './components/vgf/VgfWorkspace';
@@ -84,7 +88,9 @@ import type {
   UserProfileDoc,
 } from './types';
 import {
+  clearManualUrlParam,
   clearPendingCertificationDeepLink,
+  readManualUrlRequest,
   readPendingCertificationDeepLink,
   type CertificationDeepLink,
 } from './utils/deepLink';
@@ -100,8 +106,17 @@ function SuiteMadreShell() {
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
 
+  // Online Operational Manual public/deep-link state (?manuale=1 or ?manuale=<sectionId>)
+  const initialManualRequest = useMemo(() => readManualUrlRequest(), []);
+  const [publicManualOpen, setPublicManualOpen] = useState<boolean>(initialManualRequest.open);
+  const [manualSectionId, setManualSectionId] = useState<string | null>(
+    initialManualRequest.sectionId
+  );
+
   // Suite Madre top-level module router
-  const [activeModule, setActiveModule] = useState<SuiteModuleView>('hub');
+  const [activeModule, setActiveModule] = useState<SuiteModuleView>(() =>
+    initialManualRequest.open ? 'manuale' : 'hub'
+  );
   const [pendingDeepLink, setPendingDeepLink] = useState<CertificationDeepLink | null>(() =>
     readPendingCertificationDeepLink()
   );
@@ -321,7 +336,17 @@ function SuiteMadreShell() {
 
   // 3. Real-time Firestore brands & settings subscription (active for authenticated verified Suite users)
   useEffect(() => {
-    if (!userProfile?.active || !canUseAssistente) return;
+    if (!userProfile?.active) return;
+
+    const unsubSettings = subscribeDealershipSettings((docData) => {
+      setSettings(docData);
+    });
+
+    if (!canUseAssistente) {
+      return () => {
+        unsubSettings();
+      };
+    }
 
     const unsubBrands = subscribeBrands(
       (items) => {
@@ -332,10 +357,6 @@ function SuiteMadreShell() {
         setCloudLoaded(true);
       }
     );
-
-    const unsubSettings = subscribeDealershipSettings((docData) => {
-      setSettings(docData);
-    });
 
     return () => {
       unsubBrands();
@@ -600,6 +621,20 @@ function SuiteMadreShell() {
   // Suite Madre Entry Gates (Mandatory Login -> Active Authorization)
   // ========================================================================
 
+  // Public Online Operational Manual — immediately readable by anyone without login
+  if (publicManualOpen && (!user || !userProfile?.active)) {
+    return (
+      <OperationalManualWorkspace
+        isPublicView
+        initialSectionId={manualSectionId}
+        onExitPublicManual={() => {
+          clearManualUrlParam();
+          setPublicManualOpen(false);
+        }}
+      />
+    );
+  }
+
   if (!authReady || profileLoading) {
     return (
       <div className="min-h-screen bg-[#F3F5F9] flex flex-col items-center justify-center p-6">
@@ -617,7 +652,14 @@ function SuiteMadreShell() {
   }
 
   if (!user) {
-    return <AuthScreen />;
+    return (
+      <AuthScreen
+        onOpenPublicManual={() => {
+          setManualSectionId(null);
+          setPublicManualOpen(true);
+        }}
+      />
+    );
   }
 
   if (profileError) {
@@ -658,7 +700,16 @@ function SuiteMadreShell() {
   }
 
   if (!userProfile || !userProfile.active) {
-    return <AuthScreen currentUser={user} isPendingApproval />;
+    return (
+      <AuthScreen
+        currentUser={user}
+        isPendingApproval
+        onOpenPublicManual={() => {
+          setManualSectionId(null);
+          setPublicManualOpen(true);
+        }}
+      />
+    );
   }
 
   // ========================================================================
@@ -1119,6 +1170,34 @@ function SuiteMadreShell() {
                 )}
               </button>
             )}
+            {Boolean(userProfile.active) && (
+              <button
+                type="button"
+                onClick={() => openModule('dip_assicurativi')}
+                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 inline-flex items-center gap-1.5 ${
+                  activeModule === 'dip_assicurativi'
+                    ? 'text-[#0B1F42] border-[#B00014]'
+                    : 'border-transparent hover:text-[#0B1F42]'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5 text-teal-700" />
+                <span>D.I.P. Assicurativi</span>
+              </button>
+            )}
+            {Boolean(userProfile.active) && (
+              <button
+                type="button"
+                onClick={() => openModule('manuale')}
+                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 inline-flex items-center gap-1.5 ${
+                  activeModule === 'manuale'
+                    ? 'text-[#0B1F42] border-[#B00014]'
+                    : 'border-transparent hover:text-[#0B1F42]'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5 text-[#0B1F42]" />
+                <span>Manuale</span>
+              </button>
+            )}
             {isSuiteAdmin && (
               <button
                 type="button"
@@ -1280,6 +1359,30 @@ function SuiteMadreShell() {
               )}
             </button>
           )}
+          {Boolean(userProfile.active) && (
+            <button
+              type="button"
+              onClick={() => openModule('dip_assicurativi')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
+                activeModule === 'dip_assicurativi' ? 'bg-[#0B1F42] text-white' : 'text-slate-600'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>D.I.P. Assicurativi</span>
+            </button>
+          )}
+          {Boolean(userProfile.active) && (
+            <button
+              type="button"
+              onClick={() => openModule('manuale')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
+                activeModule === 'manuale' ? 'bg-[#0B1F42] text-white' : 'text-slate-600'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Manuale</span>
+            </button>
+          )}
           {isSuiteAdmin && (
             <button
               type="button"
@@ -1358,6 +1461,13 @@ function SuiteMadreShell() {
                     }`}
                   >
                     Quotatori Rapidi
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openModule('dip_assicurativi')}
+                    className="cursor-pointer whitespace-nowrap hover:text-[#0B1F42]"
+                  >
+                    D.I.P. Assicurativi
                   </button>
                   <button
                     type="button"
@@ -1455,6 +1565,33 @@ function SuiteMadreShell() {
         <main className="flex-1 px-4 sm:px-6 py-5">
           <GestioneFinanziamentiWorkspace userProfile={userProfile} />
         </main>
+      ) : activeModule === 'dip_assicurativi' && Boolean(userProfile.active) ? (
+        <main className="flex-1 px-4 sm:px-6 py-5">
+          <DipAssicurativiWorkspace
+            userProfile={userProfile}
+            canManageDip={canManageExcel}
+            insuranceDriveUrl={settings.insuranceDriveUrl}
+          />
+        </main>
+      ) : activeModule === 'manuale' && Boolean(userProfile.active) ? (
+        <main className="flex-1 px-4 sm:px-6 py-6">
+          <OperationalManualWorkspace
+            initialSectionId={manualSectionId}
+            onOpenModule={(targetModule) => {
+              clearManualUrlParam();
+              openModule(targetModule);
+            }}
+            availableModules={{
+              assistente: canUseAssistente,
+              gestione_finanziamenti: Boolean(userProfile.active),
+              vgf: canUseVgf,
+              permuta: canUsePermuta,
+              riepilogo_sconti: canUseRiepilogoSconti,
+              bo_messages: Boolean(userProfile.active),
+              users: isSuiteAdmin,
+            }}
+          />
+        </main>
       ) : activeModule === 'assistente' && canUseAssistente ? (
         !showAssistenteWorkspace ? (
           <main className="flex-1 px-4 sm:px-6 py-4">
@@ -1528,7 +1665,10 @@ function SuiteMadreShell() {
                 />
               ) : assistenteView === 'packages' ? (
                 <div className="space-y-6">
-                  <InsuranceLegend mode={effectiveDepartment} />
+                  <InsuranceLegend
+                    mode={effectiveDepartment}
+                    onOpenDipPage={() => openModule('dip_assicurativi')}
+                  />
                 </div>
               ) : assistenteView === 'quotatori' ? (
                 <section className="no-print bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_3px_rgba(11,31,66,0.06)] p-6 sm:p-7">
