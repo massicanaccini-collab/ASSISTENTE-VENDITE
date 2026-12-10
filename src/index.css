@@ -67,3 +67,30 @@
     color: #000000 !important;
   }
 }
+
+#bo-print-portal {
+  display: none;
+}
+
+@media print {
+  body.bo-printing-custom > *:not(#bo-print-portal) {
+    display: none !important;
+  }
+
+  body.bo-printing-custom #bo-print-portal {
+    display: block !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body.bo-printing-custom #bo-print-portal * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}
+

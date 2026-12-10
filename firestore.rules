@@ -2723,6 +2723,405 @@ service cloud.firestore {
         && canManageExcelCatalog()
         && isValidDipDocId(docId);
     }
+
+    // =========================================================================
+    // Back Office — Registro Vendite, Campagne & Ripianamenti Casa Madre
+    // (Esclusivamente PALMUCCI SPA e NUOVA 4M SRL)
+    // =========================================================================
+    function canReadBackOfficeSaleCompany(company) {
+      return company in ['PALMUCCI SPA', 'NUOVA 4M SRL'] && (
+        isAdmin()
+        || isTitolare()
+        || isRespNuovo()
+        || isRespUsato()
+        || isBackOfficeGeneral()
+        || (company == 'PALMUCCI SPA' && isBackOfficePalmucci())
+        || (company == 'NUOVA 4M SRL' && isBackOfficeNuova4m())
+      );
+    }
+
+    function canWriteBackOfficeSaleCompany(company) {
+      return company in ['PALMUCCI SPA', 'NUOVA 4M SRL'] && (
+        isAdmin()
+        || isBackOfficeGeneral()
+        || (company == 'PALMUCCI SPA' && isBackOfficePalmucci())
+        || (company == 'NUOVA 4M SRL' && isBackOfficeNuova4m())
+      );
+    }
+
+    match /backoffice_sales/{saleId} {
+      function isValidBackOfficeSaleId(id) {
+        return id is string
+          && id.size() >= 18
+          && id.size() <= 64
+          && id.matches('^bos_[0-9]{14}_[a-z0-9]{6}$');
+      }
+
+      function hasEmptyBackOfficeFiFields(d) {
+        return d.fiFinanziaria == ''
+          && d.fiImportoFinanziato == 0
+          && d.fiDurataMesi == 0
+          && d.fiServizi == ''
+          && d.fiRemunerativita == 0
+          && d.fiNote == ''
+          && d.fiUpdatedByUid == ''
+          && d.fiUpdatedByName == ''
+          && (!('fiImportoDaLiquidare' in d) || d.fiImportoDaLiquidare == 0)
+          && (!('fiTipoFinanziamento' in d) || d.fiTipoFinanziamento == '')
+          && (!('fiStruttura' in d) || d.fiStruttura == '')
+          && (!('fiProdotto' in d) || d.fiProdotto == '')
+          && (!('fiTariffa' in d) || d.fiTariffa == '')
+          && (!('fiTasso' in d) || d.fiTasso == 0)
+          && (!('fiRataUnica' in d) || d.fiRataUnica == 0)
+          && (!('fiRataPrimoPeriodo' in d) || d.fiRataPrimoPeriodo == 0)
+          && (!('fiValoreMaxirata' in d) || d.fiValoreMaxirata == 0)
+          && (!('fiValoreVgf' in d) || d.fiValoreVgf == 0)
+          && (!('fiRataSecondoPeriodo' in d) || d.fiRataSecondoPeriodo == 0)
+          && (!('fiCanonePrimoPeriodo' in d) || d.fiCanonePrimoPeriodo == 0)
+          && (!('fiValoreRiscatto' in d) || d.fiValoreRiscatto == 0)
+          && (!('fiDurataPrimoPeriodo' in d) || d.fiDurataPrimoPeriodo == 0)
+          && (!('fiDurataSecondoPeriodo' in d) || d.fiDurataSecondoPeriodo == 0)
+          && (!('fiCapitaleFinanziato' in d) || d.fiCapitaleFinanziato == 0)
+          && (!('fiMonteInteressi' in d) || d.fiMonteInteressi == 0)
+          && (!('fiRistornoSpese' in d) || d.fiRistornoSpese == 0)
+          && (!('fiGettoniExtra' in d) || d.fiGettoniExtra == 0)
+          && (!('fiRemunerazionePercApplicata' in d) || d.fiRemunerazionePercApplicata == 0)
+          && (!('fiBaseCalcoloApplicata' in d) || d.fiBaseCalcoloApplicata == 'AUTO')
+          && (!('fiMoltiplicatoreDurataApplicato' in d) || d.fiMoltiplicatoreDurataApplicato == 0)
+          && (!('fiProvvigioneFinanziamento' in d) || d.fiProvvigioneFinanziamento == 0)
+          && (!('fiTotaleRemunerazione' in d) || d.fiTotaleRemunerazione == 0);
+      }
+
+      function isValidBackOfficeFiAnagraficaFields(d) {
+        return (!('fiFinanziaria' in d) || (d.fiFinanziaria is string && d.fiFinanziaria.size() <= 80))
+          && (!('fiImportoDaLiquidare' in d) || (d.fiImportoDaLiquidare is number && d.fiImportoDaLiquidare >= 0 && d.fiImportoDaLiquidare <= 10000000))
+          && (!('fiTipoFinanziamento' in d) || d.fiTipoFinanziamento in ['', 'CAMPAGNA', 'STANDARD'])
+          && (!('fiStruttura' in d) || d.fiStruttura in ['', 'LINEARE', 'DOPPIO_PERIODO', 'FIDELIZZANTE', 'LEASING', 'NOLEGGIO'])
+          && (!('fiProdotto' in d) || (d.fiProdotto is string && d.fiProdotto.size() <= 80))
+          && (!('fiTariffa' in d) || (d.fiTariffa is string && d.fiTariffa.size() <= 80))
+          && (!('fiTasso' in d) || (d.fiTasso is number && d.fiTasso >= 0 && d.fiTasso <= 100))
+          && (!('fiRataUnica' in d) || (d.fiRataUnica is number && d.fiRataUnica >= 0 && d.fiRataUnica <= 1000000))
+          && (!('fiRataPrimoPeriodo' in d) || (d.fiRataPrimoPeriodo is number && d.fiRataPrimoPeriodo >= 0 && d.fiRataPrimoPeriodo <= 1000000))
+          && (!('fiValoreMaxirata' in d) || (d.fiValoreMaxirata is number && d.fiValoreMaxirata >= 0 && d.fiValoreMaxirata <= 10000000))
+          && (!('fiValoreVgf' in d) || (d.fiValoreVgf is number && d.fiValoreVgf >= 0 && d.fiValoreVgf <= 10000000))
+          && (!('fiRataSecondoPeriodo' in d) || (d.fiRataSecondoPeriodo is number && d.fiRataSecondoPeriodo >= 0 && d.fiRataSecondoPeriodo <= 1000000))
+          && (!('fiCanonePrimoPeriodo' in d) || (d.fiCanonePrimoPeriodo is number && d.fiCanonePrimoPeriodo >= 0 && d.fiCanonePrimoPeriodo <= 1000000))
+          && (!('fiValoreRiscatto' in d) || (d.fiValoreRiscatto is number && d.fiValoreRiscatto >= 0 && d.fiValoreRiscatto <= 10000000))
+          && (!('fiDurataMesi' in d) || (d.fiDurataMesi is number && d.fiDurataMesi >= 0 && d.fiDurataMesi <= 240))
+          && (!('fiDurataPrimoPeriodo' in d) || (d.fiDurataPrimoPeriodo is number && d.fiDurataPrimoPeriodo >= 0 && d.fiDurataPrimoPeriodo <= 240))
+          && (!('fiDurataSecondoPeriodo' in d) || (d.fiDurataSecondoPeriodo is number && d.fiDurataSecondoPeriodo >= 0 && d.fiDurataSecondoPeriodo <= 240))
+          && (!('fiCapitaleFinanziato' in d) || (d.fiCapitaleFinanziato is number && d.fiCapitaleFinanziato >= 0 && d.fiCapitaleFinanziato <= 10000000))
+          && (!('fiMonteInteressi' in d) || (d.fiMonteInteressi is number && d.fiMonteInteressi >= 0 && d.fiMonteInteressi <= 10000000))
+          && (!('fiRistornoSpese' in d) || (d.fiRistornoSpese is number && d.fiRistornoSpese >= 0 && d.fiRistornoSpese <= 1000000))
+          && (!('fiGettoniExtra' in d) || (d.fiGettoniExtra is number && d.fiGettoniExtra >= 0 && d.fiGettoniExtra <= 1000000))
+          && (!('fiRemunerazionePercApplicata' in d) || (d.fiRemunerazionePercApplicata is number && d.fiRemunerazionePercApplicata >= 0 && d.fiRemunerazionePercApplicata <= 100))
+          && (!('fiBaseCalcoloApplicata' in d) || d.fiBaseCalcoloApplicata in ['AUTO', 'CAPITALE_FINANZIATO', 'MONTE_INTERESSI'])
+          && (!('fiMoltiplicatoreDurataApplicato' in d) || (d.fiMoltiplicatoreDurataApplicato is number && d.fiMoltiplicatoreDurataApplicato >= 0 && d.fiMoltiplicatoreDurataApplicato <= 10))
+          && (!('fiProvvigioneFinanziamento' in d) || (d.fiProvvigioneFinanziamento is number && d.fiProvvigioneFinanziamento >= 0 && d.fiProvvigioneFinanziamento <= 10000000))
+          && (!('fiTotaleRemunerazione' in d) || (d.fiTotaleRemunerazione is number && d.fiTotaleRemunerazione >= 0 && d.fiTotaleRemunerazione <= 10000000));
+      }
+
+      function isValidBackOfficeSaleFields(d) {
+        return d.company in ['PALMUCCI SPA', 'NUOVA 4M SRL']
+          && (
+            (d.company == 'PALMUCCI SPA' && d.societa == 'Dott. M. Palmucci S.p.A.')
+            || (d.company == 'NUOVA 4M SRL' && d.societa == 'Nuova 4M S.r.l.')
+          )
+          && d.numeroContratto is string && d.numeroContratto.size() <= 40
+          && d.dataContratto is string && d.dataContratto.size() == 10
+          && d.meseCompetenza is string && d.meseCompetenza.size() == 7
+          && d.canaleVendita in ['NUOVO', 'KM0', 'USATO', 'NOLEGGIO_LT']
+          && (!('usatoInCaricoA' in d) || d.usatoInCaricoA in ['', 'DOTT.M.PALMUCCI SPA', 'PALMUCCI SRL'])
+          && d.statoPratica in ['CONTRATTO', 'IMMATRICOLATA', 'CONSEGNATA', 'FATTURATA', 'ANNULLATA']
+          && d.clienteNome is string && d.clienteNome.size() >= 1 && d.clienteNome.size() <= 140
+          && d.venditoreNome is string && d.venditoreNome.size() >= 1 && d.venditoreNome.size() <= 120
+          && d.marca is string && d.marca.size() >= 1 && d.marca.size() <= 60
+          && d.modello is string && d.modello.size() >= 1 && d.modello.size() <= 120
+          && d.modalitaPagamento in ['CONTANTI', 'FINANZIAMENTO', 'LEASING', 'NOLEGGIO']
+          && d.fatturato is number && d.fatturato >= -10000000 && d.fatturato <= 10000000
+          && (!('tipoMovimento' in d) || d.tipoMovimento in ['NORMALE', 'STORNO_VARIAZIONE', 'STORNO_ANNULLAMENTO', 'VARIAZIONE', 'AUTO_IMMATRICOLAZIONE_KM0', 'AUTO_IMMATRICOLAZIONE_DEMO'])
+          && d.campagne is list && d.campagne.size() <= 12
+          && d.campagneCount is number && d.campagneCount == d.campagne.size()
+          && (!('serviziAccessori' in d) || (d.serviziAccessori is list && d.serviziAccessori.size() <= 20))
+          && d.statoRipianamento in ['NESSUNA', 'DA_GESTIRE', 'IN_ATTESA_CASA_MADRE', 'PARZIALE', 'SALDATO', 'CONTESTATO']
+          && d.noteBackOffice is string && d.noteBackOffice.size() <= 1500
+          && isValidBackOfficeFiAnagraficaFields(d)
+          && d.updatedByUid == request.auth.uid
+          && d.updatedByName is string && d.updatedByName.size() >= 1 && d.updatedByName.size() <= 120
+          && d.updatedAt is timestamp;
+      }
+
+      function isValidBackOfficeSaleCreate(d, id) {
+        return d.keys().hasOnly([
+            'id', 'company', 'societa', 'numeroContratto', 'dataContratto', 'meseCompetenza',
+            'canaleVendita', 'tipoUsato', 'usatoInCaricoA', 'statoPratica',
+            'codiceCliente', 'clienteNome', 'comuneResidenza', 'provinciaResidenza',
+            'clienteTelefono', 'clienteEmail',
+            'venditoreNome', 'hasMediazione', 'salonistaNome', 'sede',
+            'marca', 'codiceMvs', 'modello', 'codiceModello', 'allestimento', 'codiceAllestimento',
+            'disponibilitaVeicolo', 'telaio', 'targa',
+            'dataImmatricolazione', 'numeroCcf', 'dataCcf', 'dataConsegna',
+            'serviziAccessori', 'totaleServiziAccessori', 'totaleMargineServiziAccessori',
+            'modalitaPagamento', 'finanziaria', 'prezzoListino', 'prezzoVendita',
+            'fatturato', 'delta', 'scontoApplicato',
+            'hasPermuta', 'valorePermuta', 'hasRottamazione',
+            'permutaMarca', 'permutaModello', 'permutaTarga', 'permutaDataImmatricolazione',
+            'permutaDestinazione', 'permutaIntestatarioDiverso', 'permutaGradoParentela',
+            'permutaIntestatarioNome',
+            'dataOcf', 'importoFatturaAcquisto',
+            'campagne', 'campagneCount',
+            'totaleCampagneAtteso', 'totaleCampagneIncassato', 'totaleRipianamentoResiduo',
+            'statoRipianamento', 'noteBackOffice',
+            'fiFinanziaria', 'fiImportoDaLiquidare', 'fiTipoFinanziamento', 'fiStruttura',
+            'fiProdotto', 'fiTariffa', 'fiTasso', 'fiRataUnica', 'fiRataPrimoPeriodo',
+            'fiValoreMaxirata', 'fiValoreVgf', 'fiRataSecondoPeriodo', 'fiCanonePrimoPeriodo',
+            'fiValoreRiscatto', 'fiDurataPrimoPeriodo', 'fiDurataSecondoPeriodo',
+            'fiCapitaleFinanziato', 'fiMonteInteressi', 'fiRistornoSpese', 'fiGettoniExtra',
+            'fiRemunerazionePercApplicata', 'fiBaseCalcoloApplicata',
+            'fiMoltiplicatoreDurataApplicato', 'fiProvvigioneFinanziamento', 'fiTotaleRemunerazione',
+            'fiImportoFinanziato', 'fiDurataMesi', 'fiServizi',
+            'fiRemunerativita', 'fiNote', 'fiUpdatedByUid', 'fiUpdatedByName',
+            'tipoMovimento', 'contrattoOrigineId', 'contrattoOrigineNumero',
+            'stornoSaleId', 'stornoNumeroContratto', 'nuovoContrattoNumero', 'motivoStorno',
+            'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
+            'createdAt', 'updatedAt'
+          ])
+          && d.id == id
+          && d.numeroContratto is string && d.numeroContratto.size() >= 6
+          && d.createdByUid == request.auth.uid
+          && d.createdByName is string && d.createdByName.size() >= 1 && d.createdByName.size() <= 120
+          && d.createdAt is timestamp
+          && (
+            isAdmin()
+            || hasEmptyBackOfficeFiFields(d)
+            || ('tipoMovimento' in d && d.tipoMovimento in ['STORNO_VARIAZIONE', 'STORNO_ANNULLAMENTO'])
+          )
+          && isValidBackOfficeSaleFields(d);
+      }
+
+      function isValidBackOfficeSaleUpdate(d, e) {
+        let diff = d.diff(e).affectedKeys();
+        return d.id == e.id
+          && d.company == e.company
+          && d.societa == e.societa
+          && d.createdByUid == e.createdByUid
+          && d.createdByName == e.createdByName
+          && d.createdAt == e.createdAt
+          && diff.hasOnly([
+            'numeroContratto', 'dataContratto', 'meseCompetenza', 'canaleVendita', 'tipoUsato', 'usatoInCaricoA',
+            'statoPratica', 'codiceCliente', 'clienteNome', 'comuneResidenza', 'provinciaResidenza',
+            'clienteTelefono', 'clienteEmail', 'venditoreNome', 'hasMediazione', 'salonistaNome',
+            'sede', 'marca', 'codiceMvs', 'modello', 'codiceModello', 'allestimento', 'codiceAllestimento',
+            'disponibilitaVeicolo', 'telaio', 'targa', 'dataImmatricolazione', 'numeroCcf', 'dataCcf',
+            'dataConsegna', 'serviziAccessori', 'totaleServiziAccessori', 'totaleMargineServiziAccessori',
+            'modalitaPagamento', 'finanziaria', 'prezzoListino', 'prezzoVendita',
+            'fatturato', 'delta', 'scontoApplicato', 'hasPermuta', 'valorePermuta',
+            'hasRottamazione', 'permutaMarca', 'permutaModello', 'permutaTarga',
+            'permutaDataImmatricolazione', 'permutaDestinazione', 'permutaIntestatarioDiverso',
+            'permutaGradoParentela', 'permutaIntestatarioNome', 'dataOcf', 'importoFatturaAcquisto',
+            'campagne', 'campagneCount', 'totaleCampagneAtteso', 'totaleCampagneIncassato',
+            'totaleRipianamentoResiduo', 'statoRipianamento', 'noteBackOffice',
+            'fiFinanziaria', 'fiImportoDaLiquidare', 'fiTipoFinanziamento', 'fiStruttura',
+            'fiProdotto', 'fiTariffa', 'fiTasso', 'fiRataUnica', 'fiRataPrimoPeriodo',
+            'fiValoreMaxirata', 'fiValoreVgf', 'fiRataSecondoPeriodo', 'fiCanonePrimoPeriodo',
+            'fiValoreRiscatto', 'fiDurataPrimoPeriodo', 'fiDurataSecondoPeriodo',
+            'fiCapitaleFinanziato', 'fiMonteInteressi', 'fiRistornoSpese', 'fiGettoniExtra',
+            'fiRemunerazionePercApplicata', 'fiBaseCalcoloApplicata',
+            'fiMoltiplicatoreDurataApplicato', 'fiProvvigioneFinanziamento', 'fiTotaleRemunerazione',
+            'fiImportoFinanziato', 'fiDurataMesi', 'fiServizi',
+            'fiRemunerativita', 'fiNote', 'fiUpdatedByUid', 'fiUpdatedByName',
+            'tipoMovimento', 'contrattoOrigineId', 'contrattoOrigineNumero',
+            'stornoSaleId', 'stornoNumeroContratto', 'nuovoContrattoNumero', 'motivoStorno',
+            'updatedByUid', 'updatedByName', 'updatedAt'
+          ])
+          && (
+            isAdmin()
+            || !diff.hasAny([
+              'fiFinanziaria', 'fiImportoDaLiquidare', 'fiTipoFinanziamento', 'fiStruttura',
+              'fiProdotto', 'fiTariffa', 'fiTasso', 'fiRataUnica', 'fiRataPrimoPeriodo',
+              'fiValoreMaxirata', 'fiValoreVgf', 'fiRataSecondoPeriodo', 'fiCanonePrimoPeriodo',
+              'fiValoreRiscatto', 'fiDurataPrimoPeriodo', 'fiDurataSecondoPeriodo',
+              'fiCapitaleFinanziato', 'fiMonteInteressi', 'fiRistornoSpese', 'fiGettoniExtra',
+              'fiRemunerazionePercApplicata', 'fiBaseCalcoloApplicata',
+              'fiMoltiplicatoreDurataApplicato', 'fiProvvigioneFinanziamento', 'fiTotaleRemunerazione',
+              'fiImportoFinanziato', 'fiDurataMesi', 'fiServizi',
+              'fiRemunerativita', 'fiNote', 'fiUpdatedByUid', 'fiUpdatedByName'
+            ])
+          )
+          && isValidBackOfficeSaleFields(d);
+      }
+
+      allow get: if isSignedIn()
+        && isValidBackOfficeSaleId(saleId)
+        && canReadBackOfficeSaleCompany(existing().company);
+
+      allow list: if isSignedIn()
+        && (
+          (resource.data.company == 'PALMUCCI SPA' && (isAdmin() || isTitolare() || isRespNuovo() || isRespUsato() || isBackOfficeGeneral() || isBackOfficePalmucci()))
+          || (resource.data.company == 'NUOVA 4M SRL' && (isAdmin() || isTitolare() || isRespNuovo() || isRespUsato() || isBackOfficeGeneral() || isBackOfficeNuova4m()))
+        );
+
+      allow create: if isSignedIn()
+        && isValidBackOfficeSaleId(saleId)
+        && canWriteBackOfficeSaleCompany(incoming().company)
+        && isValidBackOfficeSaleCreate(incoming(), saleId);
+
+      allow update: if isSignedIn()
+        && isValidBackOfficeSaleId(saleId)
+        && canWriteBackOfficeSaleCompany(existing().company)
+        && isValidBackOfficeSaleUpdate(incoming(), existing());
+
+      allow delete: if isSignedIn()
+        && isBootstrappedAdmin()
+        && isValidBackOfficeSaleId(saleId);
+    }
+
+    // Atomic monotonic contract number counters (Anno + VN/VD/VO + 2-letter code + 4-digit seq)
+    match /backoffice_sales_counters/{counterId} {
+      function canAccessCounterId(id) {
+        return id is string && (
+          (id.matches('^palmucci_spa_([0-9]{4})?[A-Z]{4}$') && canWriteBackOfficeSaleCompany('PALMUCCI SPA'))
+          || (id.matches('^nuova_4m_srl_([0-9]{4})?[A-Z]{4}$') && canWriteBackOfficeSaleCompany('NUOVA 4M SRL'))
+        );
+      }
+
+      allow get: if isSignedIn()
+        && canAccessCounterId(counterId);
+
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && canAccessCounterId(counterId)
+        && incoming().keys().hasOnly(['id', 'company', 'prefix', 'lastSeq', 'updatedByUid', 'updatedAt'])
+        && incoming().id == counterId
+        && incoming().prefix is string && incoming().prefix.matches('^([0-9]{4})?[A-Z]{4}$')
+        && (
+          (incoming().company == 'PALMUCCI SPA' && counterId == 'palmucci_spa_' + incoming().prefix)
+          || (incoming().company == 'NUOVA 4M SRL' && counterId == 'nuova_4m_srl_' + incoming().prefix)
+        )
+        && incoming().lastSeq is number && incoming().lastSeq == 1
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt is timestamp;
+
+      allow update: if isSignedIn()
+        && canAccessCounterId(counterId)
+        && incoming().id == existing().id
+        && incoming().company == existing().company
+        && incoming().prefix == existing().prefix
+        && incoming().diff(existing()).affectedKeys().hasOnly(['lastSeq', 'updatedByUid', 'updatedAt'])
+        && incoming().lastSeq is number
+        && incoming().lastSeq == existing().lastSeq + 1
+        && incoming().lastSeq <= 999999
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt is timestamp;
+
+      allow delete: if isSignedIn()
+        && isBootstrappedAdmin()
+        && canAccessCounterId(counterId);
+    }
+
+    // Imported catalogs (Venditori, Salonisti, Modelli/Codici, Servizi Accessori) per Back Office company
+    match /backoffice_sales_catalogs/{catalogId} {
+      function isValidBackOfficeCatalogId(id) {
+        return id in ['palmucci_spa', 'nuova_4m_srl'];
+      }
+
+      function canReadBackOfficeCatalogId(id) {
+        return (id == 'palmucci_spa' && canReadBackOfficeSaleCompany('PALMUCCI SPA'))
+          || (id == 'nuova_4m_srl' && canReadBackOfficeSaleCompany('NUOVA 4M SRL'));
+      }
+
+      function canWriteBackOfficeCatalogId(id) {
+        return (id == 'palmucci_spa' && canWriteBackOfficeSaleCompany('PALMUCCI SPA'))
+          || (id == 'nuova_4m_srl' && canWriteBackOfficeSaleCompany('NUOVA 4M SRL'));
+      }
+
+      function isValidBackOfficeCatalogPayload(d, id) {
+        return d.keys().hasOnly(['id', 'company', 'venditori', 'salonisti', 'modelli', 'serviziAccessoriCatalog', 'fiFinanziarie', 'fiTariffe', 'fiStellantisMultipliers', 'updatedByUid', 'updatedByName', 'updatedAt'])
+          && d.id == id
+          && (
+            (id == 'palmucci_spa' && d.company == 'PALMUCCI SPA')
+            || (id == 'nuova_4m_srl' && d.company == 'NUOVA 4M SRL')
+          )
+          && d.venditori is list && d.venditori.size() <= 200
+          && d.salonisti is list && d.salonisti.size() <= 200
+          && d.modelli is list && d.modelli.size() <= 400
+          && (!('serviziAccessoriCatalog' in d) || (d.serviziAccessoriCatalog is list && d.serviziAccessoriCatalog.size() <= 100))
+          && (
+            !('fiFinanziarie' in d)
+            || (
+              d.fiFinanziarie is list
+              && d.fiFinanziarie.size() <= 100
+              && (
+                d.fiFinanziarie.size() == 0
+                || (d.fiFinanziarie[0] is string && d.fiFinanziarie[0].size() >= 1 && d.fiFinanziarie[0].size() <= 80)
+              )
+            )
+          )
+          && (
+            !('fiTariffe' in d)
+            || (
+              d.fiTariffe is list
+              && d.fiTariffe.size() <= 500
+              && (
+                d.fiTariffe.size() == 0
+                || (
+                  d.fiTariffe[0] is map
+                  && 'tariffa' in d.fiTariffe[0]
+                  && d.fiTariffe[0].tariffa is string
+                  && d.fiTariffe[0].tariffa.size() >= 1
+                  && d.fiTariffe[0].tariffa.size() <= 80
+                )
+              )
+            )
+          )
+          && (
+            !('fiStellantisMultipliers' in d)
+            || (
+              d.fiStellantisMultipliers is list
+              && d.fiStellantisMultipliers.size() <= 24
+              && (
+                d.fiStellantisMultipliers.size() == 0
+                || (
+                  d.fiStellantisMultipliers[0] is map
+                  && 'mesi' in d.fiStellantisMultipliers[0]
+                  && d.fiStellantisMultipliers[0].mesi is number
+                  && d.fiStellantisMultipliers[0].mesi >= 1
+                  && d.fiStellantisMultipliers[0].mesi <= 240
+                  && 'moltiplicatore' in d.fiStellantisMultipliers[0]
+                  && d.fiStellantisMultipliers[0].moltiplicatore is number
+                  && d.fiStellantisMultipliers[0].moltiplicatore >= 0
+                  && d.fiStellantisMultipliers[0].moltiplicatore <= 10
+                )
+              )
+            )
+          )
+          && d.updatedByUid == request.auth.uid
+          && d.updatedByName is string && d.updatedByName.size() >= 1 && d.updatedByName.size() <= 120
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isSignedIn()
+        && isValidBackOfficeCatalogId(catalogId)
+        && canReadBackOfficeCatalogId(catalogId);
+
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidBackOfficeCatalogId(catalogId)
+        && canWriteBackOfficeCatalogId(catalogId)
+        && isValidBackOfficeCatalogPayload(incoming(), catalogId)
+        && (isAdmin() || (!('fiFinanziarie' in incoming()) && !('fiTariffe' in incoming()) && !('fiStellantisMultipliers' in incoming())));
+
+      allow update: if isSignedIn()
+        && isValidBackOfficeCatalogId(catalogId)
+        && canWriteBackOfficeCatalogId(catalogId)
+        && isValidBackOfficeCatalogPayload(incoming(), catalogId)
+        && (isAdmin() || !incoming().diff(existing()).affectedKeys().hasAny(['fiFinanziarie', 'fiTariffe', 'fiStellantisMultipliers']));
+
+      allow delete: if false;
+    }
   }
 }
+
 

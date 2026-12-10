@@ -40,6 +40,7 @@ const SECTION_TO_MODULE: Partial<Record<string, { module: SuiteModuleView; label
   'certificazione-permuta': { module: 'permuta', label: 'Apri Certificazione Permuta' },
   'riepiloghi-sconti': { module: 'riepilogo_sconti', label: 'Apri Riepiloghi Sconti' },
   'comunicazioni-backoffice': { module: 'bo_messages', label: 'Apri Comunicazioni Back Office' },
+  'vendite-backoffice': { module: 'bo_sales', label: 'Apri SUITE REPARTO BACK OFFICE' },
   'amministrazione-faq': { module: 'users', label: 'Apri Utenze & Ruoli' },
 };
 

@@ -36,8 +36,18 @@ function generateDipDocId(): string {
 function getTimestampMillis(value: unknown): number {
   if (!value) return 0;
   if (typeof value === 'object' && value !== null && 'toMillis' in value) {
-    const fn = (value as { toMillis?: () => number }).toMillis;
-    if (typeof fn === 'function') return fn();
+    const fn = (value as { toMillis?: unknown }).toMillis;
+    if (typeof fn === 'function') {
+      try {
+        return Number(fn.call(value)) || 0;
+      } catch {
+        return 0;
+      }
+    }
+  }
+  if (typeof value === 'object' && value !== null && 'seconds' in value) {
+    const secs = Number((value as { seconds?: unknown }).seconds);
+    if (Number.isFinite(secs)) return secs * 1000;
   }
   if (value instanceof Date) return value.getTime();
   return 0;

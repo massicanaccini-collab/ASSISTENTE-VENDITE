@@ -1,0 +1,1294 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Car,
+  CheckCircle2,
+  Download,
+  FileCheck2,
+  Plus,
+  Printer,
+  Save,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  printBackOfficeImmatricolatoRegistry,
+  printBackOfficeSingleContract,
+} from '../../services/backOfficePrintService';
+import {
+  BO_CAMPAIGN_TYPE_LABELS,
+  BO_SALE_CHANNEL_LABELS,
+  BO_SALE_COMPANY_META,
+  MAX_CAMPAIGNS_PER_SALE,
+  canEditBackOfficeSaleForCompany,
+  createEmptyCampaignItem,
+  createEmptySalesCatalog,
+  deleteBackOfficeSale,
+  exportBackOfficeSalesToExcel,
+  getAllowedBackOfficeSaleCompanies,
+  getAutoImmatricolazioneLabel,
+  isAutoImmatricolazione,
+  isBackOfficeOwnerAdmin,
+  isContractReversed,
+  isCountedAsImmatricolata,
+  isEligibleForImmatricolatoStats,
+  isSoldKm0Contract,
+  isStornoContract,
+  subscribeBackOfficeSales,
+  subscribeBackOfficeSalesCatalog,
+  updateBackOfficeSale,
+} from '../../services/backOfficeSalesService';
+import type {
+  BackOfficeCampaignType,
+  BackOfficeSaleCampaignItem,
+  BackOfficeSaleCompany,
+  BackOfficeSaleDoc,
+  BackOfficeSaleDraft,
+  BackOfficeSalePracticeStatus,
+  BackOfficeSalesCatalogDoc,
+  UserProfileDoc,
+} from '../../types';
+import { DealershipCompanyLogo } from '../BrandLogos';
+import { BackOfficeManualAutoRegModal } from './BackOfficeManualAutoRegModal';
+
+interface BackOfficeImmatricolatoWorkspaceProps {
+  userProfile: UserProfileDoc;
+}
+
+type RegistrationViewFilter = 'IMMATRICOLATE' | 'KM0_DEMO' | 'IN_ATTESA' | 'TUTTE';
+
+function formatEuro(value: number): string {
+  return new Intl.NumberFormat('it-IT', {
+    style: 'currency',
+    currency: 'EUR',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number.isFinite(value) ? value : 0);
+}
+
+function formatDateIT(isoDate?: string): string {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return '—';
+  const [y, m, d] = isoDate.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+function isSaleImmatricolata(sale: BackOfficeSaleDoc): boolean {
+  return isCountedAsImmatricolata(sale);
+}
+
+function saleDocToDraft(sale: BackOfficeSaleDoc): BackOfficeSaleDraft {
+  return {
+    company: sale.company,
+    numeroContratto: sale.numeroContratto,
+    dataContratto: sale.dataContratto,
+    canaleVendita: sale.canaleVendita,
+    tipoUsato: sale.tipoUsato || '',
+    usatoInCaricoA: sale.usatoInCaricoA || '',
+    statoPratica: sale.statoPratica,
+    codiceCliente: sale.codiceCliente || '',
+    clienteNome: sale.clienteNome,
+    comuneResidenza: sale.comuneResidenza || '',
+    provinciaResidenza: sale.provinciaResidenza || '',
+    clienteTelefono: sale.clienteTelefono || '',
+    clienteEmail: sale.clienteEmail || '',
+    venditoreNome: sale.venditoreNome,
+    hasMediazione: Boolean(sale.hasMediazione),
+    salonistaNome: sale.salonistaNome || '',
+    sede: sale.sede,
+    marca: sale.marca,
+    codiceMvs: sale.codiceMvs || '',
+    modello: sale.modello,
+    codiceModello: sale.codiceModello || '',
+    allestimento: sale.allestimento || '',
+    codiceAllestimento: sale.codiceAllestimento || '',
+    disponibilitaVeicolo:
+      sale.canaleVendita === 'NUOVO' ? sale.disponibilitaVeicolo || 'STOCK' : '',
+    telaio: sale.telaio || '',
+    targa: sale.targa || '',
+    dataImmatricolazione: sale.dataImmatricolazione || '',
+    numeroCcf: sale.numeroCcf || '',
+    dataCcf: sale.dataCcf || '',
+    dataConsegna: '',
+    serviziAccessori: Array.isArray(sale.serviziAccessori)
+      ? sale.serviziAccessori.map((s) => ({ ...s }))
+      : [],
+    modalitaPagamento: sale.modalitaPagamento,
+    finanziaria: sale.finanziaria || '',
+    prezzoListino: sale.prezzoListino,
+    prezzoVendita: sale.prezzoVendita,
+    fatturato: sale.fatturato ?? sale.prezzoVendita,
+    delta: sale.delta ?? 0,
+    scontoApplicato: sale.scontoApplicato,
+    hasPermuta: Boolean(sale.hasPermuta ?? (sale.valorePermuta > 0 || sale.permutaMarca)),
+    valorePermuta: sale.valorePermuta,
+    hasRottamazione: sale.hasRottamazione,
+    permutaMarca: sale.permutaMarca || '',
+    permutaModello: sale.permutaModello || '',
+    permutaTarga: sale.permutaTarga || '',
+    permutaDataImmatricolazione: sale.permutaDataImmatricolazione || '',
+    permutaDestinazione: sale.permutaDestinazione || (sale.hasRottamazione ? 'ROTTAMAZIONE' : ''),
+    permutaIntestatarioDiverso: Boolean(sale.permutaIntestatarioDiverso),
+    permutaGradoParentela: sale.permutaGradoParentela || '',
+    permutaIntestatarioNome: sale.permutaIntestatarioNome || '',
+    dataOcf: sale.dataOcf || '',
+    importoFatturaAcquisto: sale.importoFatturaAcquisto ?? 0,
+    fiFinanziaria: sale.fiFinanziaria || sale.finanziaria || '',
+    fiImportoFinanziato: sale.fiImportoFinanziato ?? 0,
+    fiDurataMesi: sale.fiDurataMesi ?? 0,
+    fiServizi: sale.fiServizi || '',
+    fiRemunerativita: sale.fiRemunerativita ?? 0,
+    fiNote: sale.fiNote || '',
+    fiUpdatedByUid: sale.fiUpdatedByUid || '',
+    fiUpdatedByName: sale.fiUpdatedByName || '',
+    campagne: sale.campagne.map((c) => ({ ...c })),
+    noteBackOffice: sale.noteBackOffice || '',
+  };
+}
+
+export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoWorkspaceProps> = ({
+  userProfile,
+}) => {
+  const allowedCompanies = useMemo(
+    () => getAllowedBackOfficeSaleCompanies(userProfile),
+    [userProfile]
+  );
+  const [activeCompany, setActiveCompany] = useState<BackOfficeSaleCompany>(
+    allowedCompanies[0] || 'PALMUCCI SPA'
+  );
+  const [sales, setSales] = useState<BackOfficeSaleDoc[]>([]);
+  const [catalog, setCatalog] = useState<BackOfficeSalesCatalogDoc>(() =>
+    createEmptySalesCatalog(allowedCompanies[0] || 'PALMUCCI SPA')
+  );
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [manualModalOpen, setManualModalOpen] = useState(false);
+
+  // Contract number recall state
+  const [recallInput, setRecallInput] = useState('');
+  const [recallError, setRecallError] = useState<string | null>(null);
+  const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<BackOfficeSaleDraft | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const recallPanelRef = useRef<HTMLDivElement | null>(null);
+
+  // Table filter state
+  const [viewFilter, setViewFilter] = useState<RegistrationViewFilter>('IMMATRICOLATE');
+  const [monthFilter, setMonthFilter] = useState<string>('ALL');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+
+  useEffect(() => {
+    if (allowedCompanies.length > 0 && !allowedCompanies.includes(activeCompany)) {
+      setActiveCompany(allowedCompanies[0]);
+    }
+  }, [allowedCompanies, activeCompany]);
+
+  useEffect(() => {
+    setLoading(true);
+    setLoadError(null);
+    setSelectedSaleId(null);
+    setDraft(null);
+    setRecallInput('');
+    setRecallError(null);
+    const unsub = subscribeBackOfficeSales(
+      activeCompany,
+      (items) => {
+        setSales(items);
+        setLoading(false);
+      },
+      (err) => {
+        setLoadError(err.message || 'Errore nel caricamento immatricolazioni.');
+        setLoading(false);
+      }
+    );
+    const unsubCatalog = subscribeBackOfficeSalesCatalog(
+      activeCompany,
+      (docData) => setCatalog(docData),
+      () => setCatalog(createEmptySalesCatalog(activeCompany))
+    );
+    return () => {
+      unsub();
+      unsubCatalog();
+    };
+  }, [activeCompany]);
+
+  const canEditActiveCompany = canEditBackOfficeSaleForCompany(userProfile, activeCompany);
+  const isOwnerAdmin = useMemo(() => isBackOfficeOwnerAdmin(userProfile), [userProfile]);
+  const [ownerDeleteTarget, setOwnerDeleteTarget] = useState<BackOfficeSaleDoc | null>(null);
+  const [ownerDeleting, setOwnerDeleting] = useState(false);
+  const companyMeta = BO_SALE_COMPANY_META[activeCompany];
+
+  const handleConfirmOwnerDelete = async () => {
+    if (!ownerDeleteTarget || !isOwnerAdmin) return;
+    setOwnerDeleting(true);
+    setSaveError(null);
+    try {
+      await deleteBackOfficeSale(ownerDeleteTarget.id, ownerDeleteTarget.company, userProfile);
+      if (selectedSaleId === ownerDeleteTarget.id) {
+        setSelectedSaleId(null);
+        setDraft(null);
+      }
+      setFeedbackMsg(
+        `Scrittura ${ownerDeleteTarget.numeroContratto} eliminata definitivamente dal database.`
+      );
+      setOwnerDeleteTarget(null);
+    } catch (err) {
+      setSaveError(
+        err instanceof Error ? err.message : 'Errore durante l’eliminazione definitiva.'
+      );
+      setOwnerDeleteTarget(null);
+    } finally {
+      setOwnerDeleting(false);
+    }
+  };
+
+  // Exclude storni negativi, cancelled/superseded contracts, AND sold KM0 contracts
+  // (sold KM0 vehicles were already registered previously; only manual KM0/Demo auto-registrations count here)
+  const activeSales = useMemo(
+    () => sales.filter((s) => isEligibleForImmatricolatoStats(s)),
+    [sales]
+  );
+
+  const selectedSaleDoc = useMemo(
+    () => activeSales.find((s) => s.id === selectedSaleId) || null,
+    [activeSales, selectedSaleId]
+  );
+  const selectedSaleIsAutoReg = selectedSaleDoc ? isAutoImmatricolazione(selectedSaleDoc) : false;
+
+  // Instant suggestions for contract recall input
+  const recallSuggestions = useMemo(() => {
+    const q = recallInput.trim().toUpperCase();
+    if (!q) return [];
+    return activeSales
+      .filter(
+        (s) =>
+          s.numeroContratto.toUpperCase().includes(q) ||
+          s.clienteNome.toUpperCase().includes(q) ||
+          (s.targa || '').toUpperCase().includes(q) ||
+          (s.telaio || '').toUpperCase().includes(q)
+      )
+      .slice(0, 8);
+  }, [activeSales, recallInput]);
+
+  const handleSelectSaleForRecall = (sale: BackOfficeSaleDoc, shouldScroll = true) => {
+    setSelectedSaleId(sale.id);
+    setDraft(saleDocToDraft(sale));
+    setRecallInput(sale.numeroContratto);
+    setRecallError(null);
+    setSaveError(null);
+    if (shouldScroll) {
+      window.setTimeout(() => {
+        recallPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 40);
+    }
+  };
+
+  const handleRecallByNumber = (e: React.FormEvent) => {
+    e.preventDefault();
+    setRecallError(null);
+    const needle = recallInput.trim().toUpperCase();
+    if (!needle) {
+      setRecallError('Inserisci il numero di contratto da richiamare (es. 2026VNFI0001).');
+      return;
+    }
+
+    const exact = activeSales.find((s) => s.numeroContratto.trim().toUpperCase() === needle);
+    if (exact) {
+      handleSelectSaleForRecall(exact, false);
+      return;
+    }
+
+    const partialMatches = activeSales.filter(
+      (s) =>
+        s.numeroContratto.toUpperCase().includes(needle) ||
+        s.clienteNome.toUpperCase().includes(needle)
+    );
+    if (partialMatches.length === 1) {
+      handleSelectSaleForRecall(partialMatches[0], false);
+      return;
+    }
+    if (partialMatches.length > 1) {
+      setRecallError(
+        `Trovati ${partialMatches.length} contratti corrispondenti a "${needle}": seleziona quello esatto dall'elenco suggerito.`
+      );
+      return;
+    }
+
+    const matchedUsato = sales.find(
+      (s) =>
+        !isStornoContract(s) &&
+        !isContractReversed(s) &&
+        s.canaleVendita === 'USATO' &&
+        s.numeroContratto.trim().toUpperCase() === needle
+    );
+    if (matchedUsato) {
+      setRecallError(
+        `Il contratto ${matchedUsato.numeroContratto} è una vendita Usato: i veicoli Usato non rientrano nel reparto Immatricolato né nelle statistiche immatricolazioni.`
+      );
+      return;
+    }
+
+    const matchedSoldKm0 = sales.find(
+      (s) =>
+        !isStornoContract(s) &&
+        !isContractReversed(s) &&
+        isSoldKm0Contract(s) &&
+        s.numeroContratto.trim().toUpperCase() === needle
+    );
+    if (matchedSoldKm0) {
+      setRecallError(
+        `Il contratto ${matchedSoldKm0.numeroContratto} è una vendita Km Zero: le Km Zero vendute non rientrano nel conteggio e nelle statistiche dell'Immatricolato (veicolo già immatricolato in precedenza).`
+      );
+      return;
+    }
+
+    setRecallError(
+      `Nessun contratto attivo trovato con numero "${needle}" per ${companyMeta.shortLabel}.`
+    );
+  };
+
+  const handleSaveRecalledContract = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedSaleId || !draft || !canEditActiveCompany) return;
+    setSaving(true);
+    setSaveError(null);
+    setFeedbackMsg(null);
+    try {
+      const hasImmData = Boolean(
+        draft.targa.trim() ||
+          draft.numeroCcf.trim() ||
+          draft.dataCcf.trim() ||
+          draft.dataImmatricolazione.trim()
+      );
+      const nextStato: BackOfficeSalePracticeStatus =
+        hasImmData && draft.statoPratica === 'CONTRATTO' ? 'IMMATRICOLATA' : draft.statoPratica;
+
+      const updatedDraft: BackOfficeSaleDraft = {
+        ...draft,
+        dataConsegna: '',
+        statoPratica: nextStato,
+      };
+
+      await updateBackOfficeSale(selectedSaleId, updatedDraft, userProfile, {
+        allowKm0Campaigns: selectedSaleIsAutoReg,
+      });
+      setDraft(updatedDraft);
+      setFeedbackMsg(
+        `Contratto ${updatedDraft.numeroContratto} aggiornato: dati immatricolazione (CCF, Data CCF, Targa, Telaio) salvati.`
+      );
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Errore nel salvataggio immatricolazione.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUpdateRecalledCampaign = (
+    campaignId: string,
+    patch: Partial<BackOfficeSaleCampaignItem>
+  ) => {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        campagne: prev.campagne.map((c) => (c.id === campaignId ? { ...c, ...patch } : c)),
+      };
+    });
+  };
+
+  const handleAddRecalledCampaign = () => {
+    setDraft((prev) => {
+      if (!prev || prev.campagne.length >= MAX_CAMPAIGNS_PER_SALE) return prev;
+      return {
+        ...prev,
+        campagne: [...prev.campagne, createEmptyCampaignItem()],
+      };
+    });
+  };
+
+  const handleRemoveRecalledCampaign = (campaignId: string) => {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        campagne: prev.campagne.filter((c) => c.id !== campaignId),
+      };
+    });
+  };
+
+  const availableMonths = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of activeSales) {
+      const m = s.dataCcf?.slice(0, 7) || s.dataImmatricolazione?.slice(0, 7) || s.meseCompetenza;
+      if (m) set.add(m);
+    }
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [activeSales]);
+
+  const filteredRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return activeSales
+      .filter((s) => {
+        const imm = isSaleImmatricolata(s);
+        const autoReg = isAutoImmatricolazione(s);
+        if (viewFilter === 'IMMATRICOLATE' && !imm) return false;
+        if (viewFilter === 'KM0_DEMO' && !autoReg) return false;
+        if (viewFilter === 'IN_ATTESA' && imm) return false;
+
+        if (monthFilter !== 'ALL') {
+          const refMonth =
+            s.dataCcf?.slice(0, 7) || s.dataImmatricolazione?.slice(0, 7) || s.meseCompetenza;
+          if (refMonth !== monthFilter) return false;
+        }
+
+        if (!q) return true;
+        return [
+          s.numeroContratto,
+          s.codiceCliente,
+          s.clienteNome,
+          s.marca,
+          s.codiceMvs,
+          s.modello,
+          s.targa,
+          s.telaio,
+          s.numeroCcf,
+          s.dataCcf,
+          s.venditoreNome,
+          getAutoImmatricolazioneLabel(s),
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+          .includes(q);
+      })
+      .sort((a, b) => {
+        const da = a.dataCcf || a.dataImmatricolazione || a.dataContratto || '';
+        const dbDate = b.dataCcf || b.dataImmatricolazione || b.dataContratto || '';
+        return dbDate.localeCompare(da);
+      });
+  }, [activeSales, viewFilter, monthFilter, searchQuery]);
+
+  const kpis = useMemo(() => {
+    let immatricolate = 0;
+    let km0Demo = 0;
+    let inAttesa = 0;
+    let conCcf = 0;
+
+    for (const s of activeSales) {
+      if (isSaleImmatricolata(s)) immatricolate += 1;
+      else inAttesa += 1;
+      if (isAutoImmatricolazione(s)) km0Demo += 1;
+      if (s.numeroCcf?.trim() || s.dataCcf?.trim()) conCcf += 1;
+    }
+
+    return { immatricolate, km0Demo, inAttesa, conCcf };
+  }, [activeSales]);
+
+  return (
+    <div className="max-w-[1640px] mx-auto space-y-5">
+      {/* Header & Company Selector */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-sm">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-xs font-medium text-slate-500">
+              1° Gestione Contratti Back Office <span aria-hidden="true">/</span> b) Immatricolato
+              <span aria-hidden="true"> · </span>
+              {canEditActiveCompany ? 'Operatività completa' : 'Solo visione'}
+            </div>
+            <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#0B1F42] tracking-tight">
+              Immatricolato, CCF, Targa &amp; Telaio — {companyMeta.shortLabel}
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-600 max-w-3xl">
+              Richiama un contratto per inserire <strong>CCF</strong>, <strong>Data CCF</strong>,{' '}
+              <strong>Targa</strong> e <strong>Telaio</strong>, oppure inserisci a mano le
+              immatricolazioni mensili <strong>KM0 / Demo</strong> intestate a{' '}
+              <strong>DOTT.M.PALMUCCI SPA</strong>. Le vendite <strong>Km Zero</strong> e{' '}
+              <strong>Usato</strong> sono escluse automaticamente dal conteggio e dalle statistiche
+              immatricolazioni.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {allowedCompanies.length > 1 && (
+              <div className="inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200">
+                {allowedCompanies.map((comp) => (
+                  <button
+                    key={comp}
+                    type="button"
+                    onClick={() => setActiveCompany(comp)}
+                    className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                      activeCompany === comp
+                        ? 'bg-[#0B1F42] text-white shadow-sm'
+                        : 'text-slate-600 hover:text-[#0B1F42]'
+                    }`}
+                  >
+                    <DealershipCompanyLogo
+                      companyId={comp === 'PALMUCCI SPA' ? 'palmucci' : 'nuova-4m'}
+                      size="sm"
+                      className="h-3.5"
+                    />
+                    <span>{BO_SALE_COMPANY_META[comp].shortLabel}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {canEditActiveCompany && (
+              <button
+                type="button"
+                onClick={() => setManualModalOpen(true)}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#B00014] hover:bg-[#8E0010] text-white text-xs font-bold transition-colors shadow-sm cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Inserisci KM0 / Demo</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() =>
+                printBackOfficeImmatricolatoRegistry(
+                  activeCompany,
+                  filteredRows,
+                  `Filtro: ${viewFilter === 'TUTTE' ? 'Tutti' : viewFilter === 'IMMATRICOLATE' ? 'Immatricolati / Targati' : viewFilter === 'KM0_DEMO' ? 'KM0 / Demo Aziendali' : 'Da Immatricolare'}${monthFilter !== 'ALL' ? ` · Mese ${monthFilter}` : ''}${searchQuery.trim() ? ` · Ricerca "${searchQuery.trim()}"` : ''}`,
+                  userProfile.displayName || userProfile.email
+                )
+              }
+              disabled={filteredRows.length === 0}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-300 bg-white hover:border-[#0B1F42] text-xs font-bold text-slate-700 hover:text-[#0B1F42] disabled:opacity-40 transition-colors cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5 text-[#0B1F42]" />
+              <span>Stampa</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => exportBackOfficeSalesToExcel(activeCompany, filteredRows)}
+              disabled={filteredRows.length === 0}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-300 bg-white hover:border-[#0B1F42] text-xs font-bold text-slate-700 hover:text-[#0B1F42] disabled:opacity-40 transition-colors cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Esporta Excel</span>
+            </button>
+          </div>
+        </div>
+
+        {/* 4-Card Registration KPI Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-5 pt-5 border-t border-slate-100">
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+            <div className="text-xs text-slate-500">Veicoli Immatricolati / Targati</div>
+            <div className="font-mono tabular-nums text-2xl font-extrabold text-[#0B1F42] mt-1">
+              {kpis.immatricolate}
+            </div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+            <div className="text-xs text-slate-500">KM0 / Demo Aziendali</div>
+            <div className="font-mono tabular-nums text-2xl font-extrabold text-[#B00014] mt-1">
+              {kpis.km0Demo}
+            </div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+            <div className="text-xs text-slate-500">Contratti da Immatricolare</div>
+            <div className="font-mono tabular-nums text-2xl font-extrabold text-amber-700 mt-1">
+              {kpis.inAttesa}
+            </div>
+          </div>
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+            <div className="text-xs text-slate-500">Pratiche con CCF Registrato</div>
+            <div className="font-mono tabular-nums text-2xl font-extrabold text-emerald-700 mt-1">
+              {kpis.conCcf}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Contract Number Recall Bar */}
+      <section
+        ref={recallPanelRef}
+        className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4"
+      >
+        <form onSubmit={handleRecallByNumber} className="space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+            <div className="flex-1">
+              <label className="block text-xs font-display font-extrabold text-[#0B1F42] mb-1.5">
+                Richiama Contratto per Numero
+              </label>
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={recallInput}
+                  onChange={(e) => {
+                    setRecallInput(e.target.value.toUpperCase());
+                    setRecallError(null);
+                  }}
+                  placeholder="Digita il numero contratto (es. 2026VNFI0001, 2026KMFI0001, 2026DMFI0001) oppure nome cliente..."
+                  className="w-full pl-10 pr-9 py-2.5 rounded-xl border border-slate-300 bg-white font-mono text-sm font-bold uppercase text-[#0B1F42] placeholder:font-sans placeholder:normal-case placeholder:font-normal focus:outline-none focus:border-[#0B1F42]"
+                />
+                {recallInput && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRecallInput('');
+                      setRecallError(null);
+                    }}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#0B1F42] hover:bg-[#132E5E] text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
+            >
+              <FileCheck2 className="w-4 h-4" />
+              <span>Richiama Contratto</span>
+            </button>
+          </div>
+
+          {/* Instant Matching Suggestions */}
+          {recallInput.trim().length > 0 &&
+            recallSuggestions.length > 0 &&
+            (!draft || draft.numeroContratto.toUpperCase() !== recallInput.trim().toUpperCase()) && (
+              <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 bg-slate-50/70 overflow-hidden">
+                {recallSuggestions.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => handleSelectSaleForRecall(s, false)}
+                    className="w-full px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-white transition-colors cursor-pointer text-xs"
+                  >
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="font-mono font-extrabold text-[#0B1F42]">
+                        {s.numeroContratto}
+                      </span>
+                      <span className="text-slate-300">·</span>
+                      <span className="font-semibold text-slate-900">{s.clienteNome}</span>
+                      <span className="text-slate-300">·</span>
+                      <span className="text-slate-600">
+                        {s.marca} {s.modello}
+                      </span>
+                    </div>
+                    <div className="font-mono text-[11px] text-slate-500">
+                      {s.targa ? `Targa ${s.targa}` : 'Da targare'}
+                      {s.numeroCcf ? ` · CCF ${s.numeroCcf}` : ''}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+
+          {recallError && (
+            <div className="bg-red-50 border border-red-200 text-[#B00014] rounded-xl px-4 py-2.5 text-xs font-medium flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{recallError}</span>
+            </div>
+          )}
+        </form>
+
+        {/* Feedback / Error banners */}
+        {feedbackMsg && (
+          <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl px-4 py-3 text-xs font-medium flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{feedbackMsg}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setFeedbackMsg(null)}
+              className="text-emerald-700 hover:text-emerald-950 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {saveError && (
+          <div className="bg-red-50 border border-red-200 text-[#B00014] rounded-xl px-4 py-3 text-xs font-medium flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{saveError}</span>
+          </div>
+        )}
+
+        {/* Active Recalled Contract Registration Form */}
+        {draft && selectedSaleId && (
+          <form
+            onSubmit={handleSaveRecalledContract}
+            className="border border-slate-300 rounded-2xl overflow-hidden bg-white"
+          >
+            {/* Recalled Contract Summary Strip */}
+            <div className="bg-[#0B1F42] text-white px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
+                  <span className="font-mono text-sm font-extrabold text-white">
+                    {draft.numeroContratto}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>Data {formatDateIT(draft.dataContratto)}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{BO_SALE_CHANNEL_LABELS[draft.canaleVendita]}</span>
+                </div>
+                <div className="text-sm font-bold text-white">
+                  {draft.clienteNome}{' '}
+                  <span className="font-normal text-slate-300">
+                    — {draft.marca} {draft.modello}
+                    {draft.allestimento ? ` ${draft.allestimento}` : ''}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-300">
+                  Venditore: <strong className="text-white">{draft.venditoreNome}</strong>
+                  <span aria-hidden="true"> · </span>
+                  Fatturato:{' '}
+                  <strong className="font-mono text-white">{formatEuro(draft.fatturato)}</strong>
+                  <span aria-hidden="true"> · </span>
+                  OCF: <strong className="font-mono text-white">{formatDateIT(draft.dataOcf)}</strong>
+                  {draft.importoFatturaAcquisto > 0
+                    ? ` (${formatEuro(draft.importoFatturaAcquisto)})`
+                    : ''}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    printBackOfficeSingleContract(
+                      draft,
+                      userProfile.displayName || userProfile.email,
+                      '1° Gestione Contratti Back Office · b) Immatricolato'
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-[#0B1F42] hover:bg-slate-100 text-xs font-bold transition-colors cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Stampa Scheda</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedSaleId(null);
+                    setDraft(null);
+                    setSaveError(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Chiudi Riga</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="p-5 space-y-5">
+              {/* Dati Immatricolazione: CCF, DATA CCF, TARGA, TELAIO, DATA IMMATRICOLAZIONE */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-display text-sm font-extrabold text-[#0B1F42]">
+                    Dati Immatricolazione — CCF, Data CCF, Targa e Telaio
+                  </h2>
+                  <span className="text-[11px] text-slate-500">
+                    Compila i campi di targatura e conferma il salvataggio
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#B00014] mb-1">CCF</label>
+                    <input
+                      type="text"
+                      disabled={!canEditActiveCompany}
+                      value={draft.numeroCcf}
+                      onChange={(e) =>
+                        setDraft((p) =>
+                          p ? { ...p, numeroCcf: e.target.value.toUpperCase() } : p
+                        )
+                      }
+                      placeholder="es. CCF-2026/0145"
+                      className="w-full px-3 py-2 rounded-xl border border-[#B00014]/45 bg-white font-mono text-xs font-bold uppercase text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#B00014] mb-1">
+                      DATA CCF
+                    </label>
+                    <input
+                      type="date"
+                      disabled={!canEditActiveCompany}
+                      value={draft.dataCcf}
+                      onChange={(e) =>
+                        setDraft((p) => (p ? { ...p, dataCcf: e.target.value } : p))
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-[#B00014]/45 bg-white text-xs font-semibold text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#0B1F42] mb-1">
+                      TARGA
+                    </label>
+                    <input
+                      type="text"
+                      disabled={!canEditActiveCompany}
+                      value={draft.targa}
+                      onChange={(e) =>
+                        setDraft((p) => (p ? { ...p, targa: e.target.value.toUpperCase() } : p))
+                      }
+                      placeholder="es. GX123AB"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs font-bold uppercase text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#0B1F42] mb-1">
+                      TELAIO
+                    </label>
+                    <input
+                      type="text"
+                      disabled={!canEditActiveCompany}
+                      value={draft.telaio}
+                      onChange={(e) =>
+                        setDraft((p) => (p ? { ...p, telaio: e.target.value.toUpperCase() } : p))
+                      }
+                      placeholder="es. ZFA3120000J123456"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs uppercase text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Data Immatricolazione
+                    </label>
+                    <input
+                      type="date"
+                      disabled={!canEditActiveCompany}
+                      value={draft.dataImmatricolazione}
+                      onChange={(e) =>
+                        setDraft((p) =>
+                          p ? { ...p, dataImmatricolazione: e.target.value } : p
+                        )
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Campagne da Incassare — visibile qui SOLO per Auto-Immatricolazioni KM0 / Demo */}
+              {selectedSaleIsAutoReg && (
+                <div className="pt-4 border-t border-slate-200 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="font-display text-sm font-extrabold text-[#0B1F42]">
+                        Campagne &amp; Premi da Incassare ({draft.campagne.length})
+                      </h3>
+                      <p className="text-[11px] text-slate-500">
+                        Importi previsti per questa {getAutoImmatricolazioneLabel(selectedSaleDoc!)}.
+                        Gli incassi effettivi con documento fiscale si caricano in{' '}
+                        <strong>c) Incasso Campagne e Premi</strong>.
+                      </p>
+                    </div>
+                    {canEditActiveCompany && draft.campagne.length < MAX_CAMPAIGNS_PER_SALE && (
+                      <button
+                        type="button"
+                        onClick={handleAddRecalledCampaign}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#0B1F42] text-[#0B1F42] hover:bg-[#0B1F42] hover:text-white text-xs font-bold transition-colors cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Aggiungi Campagna</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {draft.campagne.length === 0 ? (
+                    <div className="text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl px-4 py-4">
+                      Nessuna campagna prevista inserita.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {draft.campagne.map((c, idx) => (
+                        <div
+                          key={c.id}
+                          className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 items-end"
+                        >
+                          <div>
+                            <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                              #{idx + 1} Tipologia
+                            </label>
+                            <select
+                              disabled={!canEditActiveCompany}
+                              value={c.tipologia}
+                              onChange={(e) =>
+                                handleUpdateRecalledCampaign(c.id, {
+                                  tipologia: e.target.value as BackOfficeCampaignType,
+                                })
+                              }
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-[#0B1F42]"
+                            >
+                              {(
+                                Object.keys(BO_CAMPAIGN_TYPE_LABELS) as BackOfficeCampaignType[]
+                              ).map((tp) => (
+                                <option key={tp} value={tp}>
+                                  {BO_CAMPAIGN_TYPE_LABELS[tp]}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                              Codice Campagna
+                            </label>
+                            <input
+                              type="text"
+                              disabled={!canEditActiveCompany}
+                              value={c.codiceCampagna}
+                              onChange={(e) =>
+                                handleUpdateRecalledCampaign(c.id, {
+                                  codiceCampagna: e.target.value.toUpperCase(),
+                                })
+                              }
+                              placeholder="es. KM0-2026-12"
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs uppercase text-[#0B1F42]"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                              Descrizione
+                            </label>
+                            <input
+                              type="text"
+                              disabled={!canEditActiveCompany}
+                              value={c.descrizione}
+                              onChange={(e) =>
+                                handleUpdateRecalledCampaign(c.id, { descrizione: e.target.value })
+                              }
+                              placeholder="Descrizione campagna"
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-[#0B1F42]"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                              Importo Previsto (€)
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              disabled={!canEditActiveCompany}
+                              value={c.importoAtteso || ''}
+                              onChange={(e) =>
+                                handleUpdateRecalledCampaign(c.id, {
+                                  importoAtteso: parseFloat(e.target.value) || 0,
+                                })
+                              }
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs text-right font-bold text-[#0B1F42]"
+                            />
+                          </div>
+
+                          <div className="flex items-center justify-end">
+                            {canEditActiveCompany && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveRecalledCampaign(c.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-[#B00014] hover:bg-red-50 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Rimuovi</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Save Footer */}
+              {canEditActiveCompany && (
+                <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-end gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedSaleId(null);
+                      setDraft(null);
+                    }}
+                    className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
+                  >
+                    Annulla
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#B00014] hover:bg-[#8E0010] text-white text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer shadow-sm"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>{saving ? 'Salvataggio...' : 'Salva Dati Immatricolazione'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </form>
+        )}
+      </section>
+
+      {loadError && (
+        <div className="bg-red-50 border border-red-200 text-[#B00014] rounded-xl px-4 py-3 text-xs font-medium flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{loadError}</span>
+        </div>
+      )}
+
+      {/* Registry Table */}
+      <section className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+        <div className="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 self-start">
+            {(
+              [
+                ['IMMATRICOLATE', `Immatricolate / Con CCF (${kpis.immatricolate})`],
+                ['KM0_DEMO', `KM0 / Demo Aziendali (${kpis.km0Demo})`],
+                ['IN_ATTESA', `Da immatricolare (${kpis.inAttesa})`],
+                ['TUTTE', `Tutti (${activeSales.length})`],
+              ] as Array<[RegistrationViewFilter, string]>
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setViewFilter(key)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  viewFilter === key
+                    ? 'bg-white text-[#0B1F42] shadow-sm'
+                    : 'text-slate-600 hover:text-[#0B1F42]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <select
+              value={monthFilter}
+              onChange={(e) => setMonthFilter(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-[#0B1F42]"
+            >
+              <option value="ALL">Tutti i mesi</option>
+              {availableMonths.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+
+            <div className="relative min-w-[230px]">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Filtra per contratto, CCF, targa, telaio..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-[#0B1F42]"
+              />
+            </div>
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="p-10 text-center text-xs text-slate-500">
+            Caricamento registro immatricolazioni in corso...
+          </div>
+        ) : filteredRows.length === 0 ? (
+          <div className="p-12 text-center space-y-2">
+            <Car className="w-8 h-8 text-slate-300 mx-auto" />
+            <div className="text-sm font-bold text-[#0B1F42]">
+              Nessun contratto presente nel filtro selezionato
+            </div>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              Usa il campo <strong>Richiama Contratto per Numero</strong> qui sopra oppure seleziona{' '}
+              <strong>Da immatricolare</strong> per inserire CCF, Data CCF, Targa e Telaio.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                  <th className="py-3 px-4">N° Contratto</th>
+                  <th className="py-3 px-4">Cliente &amp; Veicolo</th>
+                  <th className="py-3 px-4">CCF &amp; Data CCF</th>
+                  <th className="py-3 px-4">Targa &amp; Telaio</th>
+                  <th className="py-3 px-4">Data Immatricolazione</th>
+                  <th className="py-3 px-4 text-right">Azione</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredRows.map((sale) => {
+                  const isSelected = sale.id === selectedSaleId;
+                  return (
+                    <tr
+                      key={sale.id}
+                      className={`transition-colors ${
+                        isSelected ? 'bg-blue-50/60' : 'hover:bg-slate-50/80'
+                      }`}
+                    >
+                      <td className="py-3 px-4 align-top">
+                        <div className="font-mono font-extrabold text-[#0B1F42]">
+                          {sale.numeroContratto}
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          {formatDateIT(sale.dataContratto)} ·{' '}
+                          {isAutoImmatricolazione(sale) ? (
+                            <span className="font-bold text-[#B00014]">
+                              {getAutoImmatricolazioneLabel(sale)}
+                            </span>
+                          ) : (
+                            BO_SALE_CHANNEL_LABELS[sale.canaleVendita]
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 align-top">
+                        <div className="font-semibold text-slate-900">{sale.clienteNome}</div>
+                        <div className="text-[11px] text-slate-600 mt-0.5">
+                          {sale.marca} {sale.modello}
+                          {sale.allestimento ? ` ${sale.allestimento}` : ''}
+                          {!isAutoImmatricolazione(sale) && sale.venditoreNome
+                            ? ` · ${sale.venditoreNome}`
+                            : ''}
+                        </div>
+                        {isAutoImmatricolazione(sale) && (sale.totaleCampagneAtteso || 0) > 0 && (
+                          <div className="text-[11px] font-mono text-emerald-700 font-semibold mt-0.5 tabular-nums">
+                            Campagne da incassare: {formatEuro(sale.totaleCampagneAtteso)}
+                            {(sale.totaleRipianamentoResiduo || 0) > 0
+                              ? ` (Res. ${formatEuro(sale.totaleRipianamentoResiduo)})`
+                              : ' (Saldate)'}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 align-top font-mono tabular-nums">
+                        <div className="font-bold text-[#0B1F42]">{sale.numeroCcf || '—'}</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          Data CCF: {formatDateIT(sale.dataCcf)}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 align-top font-mono tabular-nums">
+                        <div className="font-bold text-slate-900">
+                          {sale.targa || 'Da targare'}
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          {sale.telaio || '—'}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 align-top font-mono tabular-nums text-slate-700">
+                        {formatDateIT(sale.dataImmatricolazione)}
+                      </td>
+                      <td className="py-3 px-4 align-top text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              printBackOfficeSingleContract(
+                                sale,
+                                userProfile.displayName || userProfile.email,
+                                '1° Gestione Contratti Back Office · b) Immatricolato'
+                              )
+                            }
+                            title="Stampa scheda contratto"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-[#0B1F42] text-xs font-bold text-slate-600 hover:text-[#0B1F42] transition-colors cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Stampa</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSelectSaleForRecall(sale, true)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-[#0B1F42] text-xs font-bold text-slate-700 hover:text-[#0B1F42] transition-colors cursor-pointer"
+                          >
+                            <FileCheck2 className="w-3.5 h-3.5" />
+                            <span>{canEditActiveCompany ? 'Richiama' : 'Dettaglio'}</span>
+                          </button>
+                          {isOwnerAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => setOwnerDeleteTarget(sale)}
+                              title="Riservato al titolare: elimina definitivamente questa scrittura"
+                              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-red-300 bg-white hover:bg-[#B00014] hover:border-[#B00014] hover:text-white text-xs font-bold text-[#B00014] transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Elimina</span>
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {isOwnerAdmin && ownerDeleteTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-red-200 shadow-2xl w-full max-w-md p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-base font-extrabold text-[#0B1F42]">
+                Elimina Scrittura {ownerDeleteTarget.numeroContratto}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setOwnerDeleteTarget(null)}
+                className="p-1 text-slate-500 hover:text-[#B00014] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-700 leading-relaxed">
+              Confermi la cancellazione definitiva della scrittura{' '}
+              <strong className="font-mono">{ownerDeleteTarget.numeroContratto}</strong> (
+              {ownerDeleteTarget.clienteNome})? Azione riservata esclusivamente al tuo account.
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setOwnerDeleteTarget(null)}
+                className="px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 cursor-pointer"
+              >
+                Annulla
+              </button>
+              <button
+                type="button"
+                disabled={ownerDeleting}
+                onClick={handleConfirmOwnerDelete}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#B00014] hover:bg-red-800 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{ownerDeleting ? 'Eliminazione...' : 'Conferma Eliminazione'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      <BackOfficeManualAutoRegModal
+        open={manualModalOpen}
+        company={activeCompany}
+        catalog={catalog}
+        userProfile={userProfile}
+        onClose={() => setManualModalOpen(false)}
+        onCreated={({ numeroContratto, kind }) => {
+          setViewFilter('IMMATRICOLATE');
+          setFeedbackMsg(
+            `Immatricolazione ${kind === 'DEMO' ? 'Demo' : 'KM0'} (${numeroContratto}) registrata con successo e disponibile anche in Incasso Campagne e Premi.`
+          );
+        }}
+      />
+    </div>
+  );
+};

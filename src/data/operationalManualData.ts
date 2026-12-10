@@ -505,8 +505,50 @@ export const OPERATIONAL_MANUAL_SECTIONS: ManualSection[] = [
     ],
   },
   {
-    id: 'notifiche-whatsapp-mobile',
+    id: 'vendite-backoffice',
     number: '08',
+    title: 'SUITE REPARTO BACK OFFICE — Vendite, Campagne & Ripianamenti',
+    shortTitle: 'Suite Back Office',
+    category: 'Sezione Dedicata · Palmucci S.p.A. & Nuova 4M S.r.l.',
+    audience: ['tutti', 'responsabili', 'back_office', 'admin'],
+    audienceLabel: 'Ref. Back Office & F&I Manager (Operativi) · Resp. Vendite Nuovo/Usato & Titolari (Solo Visione)',
+    summary:
+      'Sezione dedicata collocata in evidenza nella riga superiore della Scrivania Suite per registrare tutte le vendite divise esclusivamente tra Dott. M. Palmucci S.p.A. e Nuova 4M S.r.l., gestire le campagne Casa Madre, monitorare ripianamenti e note di credito ed esportare i prospetti in Excel.',
+    steps: [
+      {
+        title: 'Seleziona l’azienda (Palmucci S.p.A. o Nuova 4M S.r.l.)',
+        actor: 'Ref. Back Office · F&I Manager · Resp. Vendite · Titolari',
+        description:
+          'In cima alla sezione scegli la società operativa. Il Back Office Palmucci accede esclusivamente a Palmucci S.p.A., il Back Office Nuova 4M accede esclusivamente a Nuova 4M S.r.l., mentre Back Office Generale, F&I Manager, Responsabili Vendite (Nuovo/Usato) e Titolari possono consultare entrambe.',
+      },
+      {
+        title: 'Inserisci una nuova vendita e le relative campagne Casa Madre',
+        actor: 'Ref. Back Office / F&I Manager',
+        description:
+          'Clicca su "Registra Vendita", compila i dati di contratto, cliente, veicolo (marca, modello, targa/telaio), venditore, canale (Nuovo, Km0, Usato, Noleggio LT) e riepilogo economico. Nella stessa scheda puoi aggiungere una o più righe di campagna o ripianamento (Casa Madre, Bonus Finanziaria, Incentivo Rottamazione, Premio Obiettivo).',
+      },
+      {
+        title: 'Monitora e incassa i ripianamenti nel registro dedicato',
+        actor: 'Ref. Back Office / F&I Manager',
+        description:
+          'Passa alla scheda "Campagne & Ripianamenti" per visualizzare tutte le pratiche con crediti attesi o da incassare. Quando arriva la nota di credito da Casa Madre, usa il pulsante rapido "Segna Incassata" inserendo il numero di Nota Credito: i totali e il residuo si aggiornano automaticamente.',
+      },
+      {
+        title: 'Esporta i dati mensili in Excel (.xlsx)',
+        actor: 'Tutti gli abilitati alla sezione',
+        description:
+          'Usa i filtri per mese, canale o stato ripianamento e clicca su "Esporta Excel": il file generato contiene due fogli distinti ("Registro Vendite" e "Campagne e Ripianamenti") pronti per il controllo amministrativo.',
+      },
+    ],
+    rules: [
+      'Operatività piena (inserimento, modifica, incasso campagne, eliminazione): Referenti Back Office (per la propria azienda o tutte se Back Office Generale) e F&I Manager.',
+      'Solo visione (consultazione, filtri ed export Excel senza modifica): Responsabile Vendite Nuovo, Responsabile Vendite Usato e Titolari.',
+      'I venditori non vedono né la sezione in Scrivania Suite né i dati nel database cloud.',
+    ],
+  },
+  {
+    id: 'notifiche-whatsapp-mobile',
+    number: '09',
     title: 'Notifiche Live, Solleciti WhatsApp e Certificazione da Telefono',
     shortTitle: 'Notifiche & Mobile',
     category: 'Operatività Trasversale',
@@ -546,7 +588,7 @@ export const OPERATIONAL_MANUAL_SECTIONS: ManualSection[] = [
   },
   {
     id: 'amministrazione-faq',
-    number: '09',
+    number: '10',
     title: 'Gestione Utenze, Ruoli e Risoluzione Problemi (FAQ)',
     shortTitle: 'Admin & FAQ',
     category: 'Amministrazione & Supporto',

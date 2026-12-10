@@ -26,6 +26,7 @@ export type SuiteModuleView =
   | 'permuta'
   | 'riepilogo_sconti'
   | 'bo_messages'
+  | 'bo_sales'
   | 'dip_assicurativi'
   | 'manuale'
   | 'users';
@@ -1147,6 +1148,398 @@ export interface DipDocumentDoc {
   createdAt?: unknown;
   updatedAt?: unknown;
 }
+
+// ============================================================================
+// Back Office — Registro Vendite, Campagne & Ripianamenti Casa Madre
+// (Riservato esclusivamente a PALMUCCI SPA e NUOVA 4M SRL)
+// ============================================================================
+
+export type BackOfficeSaleCompany = 'PALMUCCI SPA' | 'NUOVA 4M SRL';
+
+export type BackOfficeSaleSocieta = 'Dott. M. Palmucci S.p.A.' | 'Nuova 4M S.r.l.';
+
+export type BackOfficeSaleChannel = 'NUOVO' | 'KM0' | 'USATO' | 'NOLEGGIO_LT';
+
+export type BackOfficeUsedType = 'IMPERDIBILI' | 'STOCK_LOCATOR' | 'USATO_IN_PERMUTA';
+
+export type BackOfficeUsedOwnerCompany = 'DOTT.M.PALMUCCI SPA' | 'PALMUCCI SRL';
+
+export type BackOfficeVehicleAvailability = 'STOCK' | 'DA_ORDINARE';
+
+export type BackOfficeTradeInDestination = 'VENDITA' | 'ROTTAMAZIONE';
+
+export type BackOfficeSalePracticeStatus =
+  | 'CONTRATTO'
+  | 'IMMATRICOLATA'
+  | 'CONSEGNATA'
+  | 'FATTURATA'
+  | 'ANNULLATA';
+
+export type BackOfficeSalePaymentMethod =
+  | 'CONTANTI'
+  | 'FINANZIAMENTO'
+  | 'LEASING'
+  | 'NOLEGGIO';
+
+export type BackOfficeCampaignType =
+  | 'CAMPAGNA_CASA_MADRE'
+  | 'RIPIANAMENTO'
+  | 'BONUS_FINANZIARIA'
+  | 'INCENTIVO_ROTTAMAZIONE'
+  | 'EXTRA_CONCESSIONARIA';
+
+export type BackOfficeCampaignStatus =
+  | 'DA_RICHIEDERE'
+  | 'INVIATA_CASA_MADRE'
+  | 'APPROVATA'
+  | 'INCASSATA'
+  | 'PARZIALE'
+  | 'RESPINTA';
+
+export type BackOfficeRipianamentoSummaryStatus =
+  | 'NESSUNA'
+  | 'DA_GESTIRE'
+  | 'IN_ATTESA_CASA_MADRE'
+  | 'PARZIALE'
+  | 'SALDATO'
+  | 'CONTESTATO';
+
+export type BackOfficeContractMovementType =
+  | 'NORMALE'
+  | 'STORNO_VARIAZIONE'
+  | 'STORNO_ANNULLAMENTO'
+  | 'VARIAZIONE'
+  | 'AUTO_IMMATRICOLAZIONE_KM0'
+  | 'AUTO_IMMATRICOLAZIONE_DEMO';
+
+export interface BackOfficeCampaignPaymentItem {
+  id: string;
+  dataIncasso: string; // YYYY-MM-DD o ''
+  importo: number;
+  documentoFiscale: string;
+  note: string;
+}
+
+export interface BackOfficeSaleCampaignItem {
+  id: string;
+  codiceCampagna: string;
+  descrizione: string;
+  tipologia: BackOfficeCampaignType;
+  importoAtteso: number;
+  importoIncassato: number;
+  stato: BackOfficeCampaignStatus;
+  dataInvio: string; // YYYY-MM-DD o ''
+  dataIncasso: string; // YYYY-MM-DD o ''
+  riferimentoNotaCredito: string;
+  note: string;
+  incassi?: BackOfficeCampaignPaymentItem[];
+}
+
+export type BackOfficeAccessoryServiceMode = 'VENDITA' | 'OMAGGIO';
+
+export interface BackOfficeAccessoryServiceItem {
+  id: string;
+  code: string;
+  nome: string;
+  descrizione: string;
+  modalita: BackOfficeAccessoryServiceMode;
+  importo: number;
+  marginePercentuale: number;
+  margineImporto: number;
+}
+
+export interface BackOfficeCatalogAccessoryServiceItem {
+  id: string;
+  nome: string;
+  descrizioneDefault: string;
+  modalitaDefault: BackOfficeAccessoryServiceMode;
+  consentiOmaggio: boolean;
+  marginePercentualeDefault: number;
+}
+
+export interface BackOfficeCatalogModelItem {
+  id: string;
+  marca: string;
+  codiceMvs?: string;
+  modello: string;
+  codiceModello: string;
+  allestimento: string;
+  codiceAllestimento: string;
+}
+
+export type BackOfficeFiTipoFinanziamento = '' | 'CAMPAGNA' | 'STANDARD';
+
+export type BackOfficeFiStruttura =
+  | ''
+  | 'LINEARE'
+  | 'DOPPIO_PERIODO'
+  | 'FIDELIZZANTE'
+  | 'LEASING'
+  | 'NOLEGGIO';
+
+export type BackOfficeFiRemunerazioneBase =
+  | 'AUTO'
+  | 'CAPITALE_FINANZIATO'
+  | 'MONTE_INTERESSI';
+
+export interface BackOfficeFiStellantisMultiplierItem {
+  mesi: number;
+  moltiplicatore: number;
+}
+
+export interface BackOfficeFiAnagraficaDraft {
+  fiFinanziaria: string;
+  fiImportoDaLiquidare: number;
+  fiTipoFinanziamento: BackOfficeFiTipoFinanziamento;
+  fiStruttura: BackOfficeFiStruttura;
+  fiProdotto: string;
+  fiTariffa: string;
+  fiTasso: number;
+  fiRataUnica: number;
+  fiRataPrimoPeriodo: number;
+  fiValoreMaxirata: number;
+  fiValoreVgf: number;
+  fiRataSecondoPeriodo: number;
+  fiCanonePrimoPeriodo: number;
+  fiValoreRiscatto: number;
+  fiDurataMesi: number;
+  fiDurataPrimoPeriodo: number;
+  fiDurataSecondoPeriodo: number;
+  // Remunerazione Finanziamento
+  fiCapitaleFinanziato: number;
+  fiMonteInteressi: number;
+  fiRistornoSpese: number;
+  fiGettoniExtra: number;
+  fiRemunerazionePercApplicata: number;
+  fiBaseCalcoloApplicata: BackOfficeFiRemunerazioneBase;
+  fiMoltiplicatoreDurataApplicato: number;
+  fiProvvigioneFinanziamento: number;
+  fiTotaleRemunerazione: number;
+}
+
+export interface BackOfficeCatalogFiTariffaItem {
+  id: string;
+  tariffa: string;
+  finanziaria?: string;
+  tipoFinanziamento?: BackOfficeFiTipoFinanziamento;
+  struttura?: BackOfficeFiStruttura;
+  prodotto?: string;
+  tasso?: number;
+  remunerazionePerc?: number;
+  baseCalcolo?: BackOfficeFiRemunerazioneBase;
+  meseValidita?: string; // YYYY-MM o '' (sempre valida)
+}
+
+export interface BackOfficeSalesCatalogDoc {
+  id: string; // 'palmucci_spa' | 'nuova_4m_srl'
+  company: BackOfficeSaleCompany;
+  venditori: string[];
+  salonisti: string[];
+  modelli: BackOfficeCatalogModelItem[];
+  serviziAccessoriCatalog: BackOfficeCatalogAccessoryServiceItem[];
+  fiFinanziarie: string[];
+  fiTariffe: BackOfficeCatalogFiTariffaItem[];
+  fiStellantisMultipliers: BackOfficeFiStellantisMultiplierItem[];
+  updatedByUid: string;
+  updatedByName: string;
+  updatedAt?: unknown;
+}
+
+export interface BackOfficeSaleDoc {
+  id: string;
+  company: BackOfficeSaleCompany;
+  societa: BackOfficeSaleSocieta;
+  numeroContratto: string;
+  dataContratto: string; // YYYY-MM-DD
+  meseCompetenza: string; // YYYY-MM
+  canaleVendita: BackOfficeSaleChannel;
+  tipoUsato?: BackOfficeUsedType | '';
+  usatoInCaricoA?: BackOfficeUsedOwnerCompany | '';
+  statoPratica: BackOfficeSalePracticeStatus;
+  // Gestione Storni, Variazioni & Annullamenti
+  tipoMovimento?: BackOfficeContractMovementType;
+  contrattoOrigineId?: string;
+  contrattoOrigineNumero?: string;
+  stornoSaleId?: string;
+  stornoNumeroContratto?: string;
+  nuovoContrattoNumero?: string;
+  motivoStorno?: string;
+  // Anagrafica Cliente
+  codiceCliente?: string;
+  clienteNome: string;
+  comuneResidenza?: string;
+  provinciaResidenza?: string;
+  clienteTelefono?: string;
+  clienteEmail?: string;
+  // Venditore & Mediazione
+  venditoreNome: string;
+  hasMediazione?: boolean;
+  salonistaNome?: string;
+  sede: string;
+  // Veicolo
+  marca: string;
+  codiceMvs?: string;
+  modello: string;
+  codiceModello?: string;
+  allestimento?: string;
+  codiceAllestimento?: string;
+  disponibilitaVeicolo?: BackOfficeVehicleAvailability | '';
+  telaio: string;
+  targa: string;
+  dataImmatricolazione: string; // YYYY-MM-DD o ''
+  numeroCcf?: string; // Codice / Numero CCF
+  dataCcf?: string; // YYYY-MM-DD o ''
+  dataConsegna: string; // YYYY-MM-DD o ''
+  // Servizi Accessori
+  serviziAccessori?: BackOfficeAccessoryServiceItem[];
+  totaleServiziAccessori?: number;
+  totaleMargineServiziAccessori?: number;
+  // Pagamento & Economici
+  modalitaPagamento: BackOfficeSalePaymentMethod;
+  finanziaria: string;
+  prezzoListino: number;
+  prezzoVendita: number;
+  fatturato?: number;
+  delta?: number;
+  scontoApplicato: number;
+  // Permuta / Reso
+  hasPermuta?: boolean;
+  valorePermuta: number;
+  hasRottamazione: boolean;
+  permutaMarca?: string;
+  permutaModello?: string;
+  permutaTarga?: string;
+  permutaDataImmatricolazione?: string; // YYYY-MM-DD o ''
+  permutaDestinazione?: BackOfficeTradeInDestination | '';
+  permutaIntestatarioDiverso?: boolean;
+  permutaGradoParentela?: string;
+  permutaIntestatarioNome?: string;
+  // Sezione OCF & Fattura Acquisto
+  dataOcf?: string; // YYYY-MM-DD o ''
+  importoFatturaAcquisto?: number;
+  // Sezione Riservata F&I Manager (Rateale / Leasing / Noleggio)
+  fiFinanziaria?: string;
+  fiImportoDaLiquidare?: number;
+  fiTipoFinanziamento?: BackOfficeFiTipoFinanziamento;
+  fiStruttura?: BackOfficeFiStruttura;
+  fiProdotto?: string;
+  fiTariffa?: string;
+  fiTasso?: number;
+  fiRataUnica?: number;
+  fiRataPrimoPeriodo?: number;
+  fiValoreMaxirata?: number;
+  fiValoreVgf?: number;
+  fiRataSecondoPeriodo?: number;
+  fiCanonePrimoPeriodo?: number;
+  fiValoreRiscatto?: number;
+  fiDurataPrimoPeriodo?: number;
+  fiDurataSecondoPeriodo?: number;
+  // Remunerazione Finanziamento (F&I Manager)
+  fiCapitaleFinanziato?: number;
+  fiMonteInteressi?: number;
+  fiRistornoSpese?: number;
+  fiGettoniExtra?: number;
+  fiRemunerazionePercApplicata?: number;
+  fiBaseCalcoloApplicata?: BackOfficeFiRemunerazioneBase;
+  fiMoltiplicatoreDurataApplicato?: number;
+  fiProvvigioneFinanziamento?: number;
+  fiTotaleRemunerazione?: number;
+  fiImportoFinanziato?: number;
+  fiDurataMesi?: number;
+  fiServizi?: string;
+  fiRemunerativita?: number;
+  fiNote?: string;
+  fiUpdatedByUid?: string;
+  fiUpdatedByName?: string;
+  // Campagne & Ripianamenti Casa Madre
+  campagne: BackOfficeSaleCampaignItem[];
+  campagneCount: number;
+  totaleCampagneAtteso: number;
+  totaleCampagneIncassato: number;
+  totaleRipianamentoResiduo: number;
+  statoRipianamento: BackOfficeRipianamentoSummaryStatus;
+  noteBackOffice: string;
+  createdByUid: string;
+  createdByName: string;
+  updatedByUid: string;
+  updatedByName: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface BackOfficeSaleDraft {
+  company: BackOfficeSaleCompany;
+  numeroContratto: string;
+  dataContratto: string;
+  canaleVendita: BackOfficeSaleChannel;
+  tipoUsato: BackOfficeUsedType | '';
+  usatoInCaricoA: BackOfficeUsedOwnerCompany | '';
+  statoPratica: BackOfficeSalePracticeStatus;
+  // Anagrafica Cliente
+  codiceCliente: string;
+  clienteNome: string;
+  comuneResidenza: string;
+  provinciaResidenza: string;
+  clienteTelefono: string;
+  clienteEmail: string;
+  // Venditore & Mediazione
+  venditoreNome: string;
+  hasMediazione: boolean;
+  salonistaNome: string;
+  sede: string;
+  // Veicolo
+  marca: string;
+  codiceMvs: string;
+  modello: string;
+  codiceModello: string;
+  allestimento: string;
+  codiceAllestimento: string;
+  disponibilitaVeicolo: BackOfficeVehicleAvailability | '';
+  telaio: string;
+  targa: string;
+  dataImmatricolazione: string;
+  numeroCcf: string;
+  dataCcf: string;
+  dataConsegna: string;
+  // Servizi Accessori
+  serviziAccessori: BackOfficeAccessoryServiceItem[];
+  // Pagamento & Economici
+  modalitaPagamento: BackOfficeSalePaymentMethod;
+  finanziaria: string;
+  prezzoListino: number;
+  prezzoVendita: number;
+  fatturato: number;
+  delta: number;
+  scontoApplicato: number;
+  // Permuta / Reso
+  hasPermuta: boolean;
+  valorePermuta: number;
+  hasRottamazione: boolean;
+  permutaMarca: string;
+  permutaModello: string;
+  permutaTarga: string;
+  permutaDataImmatricolazione: string;
+  permutaDestinazione: BackOfficeTradeInDestination | '';
+  permutaIntestatarioDiverso: boolean;
+  permutaGradoParentela: string;
+  permutaIntestatarioNome: string;
+  // Sezione OCF & Fattura Acquisto
+  dataOcf: string;
+  importoFatturaAcquisto: number;
+  // Sezione Riservata F&I Manager
+  fiFinanziaria: string;
+  fiImportoFinanziato: number;
+  fiDurataMesi: number;
+  fiServizi: string;
+  fiRemunerativita: number;
+  fiNote: string;
+  fiUpdatedByUid: string;
+  fiUpdatedByName: string;
+  // Campagne & Ripianamenti
+  campagne: BackOfficeSaleCampaignItem[];
+  noteBackOffice: string;
+}
+
 
 
 

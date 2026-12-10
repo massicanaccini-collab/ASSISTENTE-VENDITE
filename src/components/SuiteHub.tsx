@@ -21,6 +21,7 @@ import type {
   SuiteNotificationModuleCounts,
 } from '../hooks/useSuiteNotifications';
 import { canUserManageBackOfficeMessages } from '../services/backOfficeMessageService';
+import { canAccessBackOfficeSales } from '../services/backOfficeSalesService';
 import type {
   BackOfficeMessageDoc,
   DiscountSummaryDoc,
@@ -82,6 +83,7 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
   const canUseRiepilogoSconti = Boolean(userProfile.active);
   const canUseBackOfficeMessages = Boolean(userProfile.active);
   const isBackOfficeMessageManager = canUserManageBackOfficeMessages(userProfile);
+  const canUseBackOfficeSales = canAccessBackOfficeSales(userProfile);
 
   const roleMeta = SUITE_ROLE_META[userProfile.role];
   const assistenteScopeLabel =
@@ -672,7 +674,8 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
           !canUseVgf &&
           !canUsePermuta &&
           !canUseRiepilogoSconti &&
-          !canUseBackOfficeMessages && (
+          !canUseBackOfficeMessages &&
+          !canUseBackOfficeSales && (
           <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center">
             <p className="font-display font-bold text-base text-[#0B1F42]">
               Nessun modulo ancora assegnato al tuo profilo

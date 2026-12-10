@@ -12,6 +12,7 @@ import {
   Mail,
   Menu,
   Plus,
+  Receipt,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
@@ -37,6 +38,7 @@ import { SuiteLiveToast, SuiteNotificationCenter } from './components/SuiteNotif
 import { UsedFinancingWorkspace } from './components/UsedFinancingWorkspace';
 import { UserManagementPanel } from './components/UserManagementPanel';
 import { BackOfficeMessagesWorkspace } from './components/backoffice/BackOfficeMessagesWorkspace';
+import { BackOfficeSuiteHub } from './components/backoffice/BackOfficeSuiteHub';
 import { DipAssicurativiWorkspace } from './components/dip/DipAssicurativiWorkspace';
 import { GestioneFinanziamentiWorkspace } from './components/finanziamenti/GestioneFinanziamentiWorkspace';
 import { OperationalManualWorkspace } from './components/manual/OperationalManualWorkspace';
@@ -61,6 +63,7 @@ import {
   isUsedBrandId,
 } from './constants/packages';
 import { auth } from './firebase';
+import { canAccessBackOfficeSales } from './services/backOfficeSalesService';
 import {
   deleteFinancingTableRowAdmin,
   isBootstrappedAdminEmail,
@@ -117,6 +120,7 @@ function SuiteMadreShell() {
   const [activeModule, setActiveModule] = useState<SuiteModuleView>(() =>
     initialManualRequest.open ? 'manuale' : 'hub'
   );
+  const [boSuiteResetSignal, setBoSuiteResetSignal] = useState(0);
   const [pendingDeepLink, setPendingDeepLink] = useState<CertificationDeepLink | null>(() =>
     readPendingCertificationDeepLink()
   );
@@ -247,6 +251,7 @@ function SuiteMadreShell() {
   );
   const canUsePermuta = Boolean(userProfile?.active);
   const canUseRiepilogoSconti = Boolean(userProfile?.active);
+  const canUseBackOfficeSales = canAccessBackOfficeSales(userProfile);
 
   // Resolve incoming WhatsApp certification deep link as soon as the user profile is active
   useEffect(() => {
@@ -1249,6 +1254,32 @@ function SuiteMadreShell() {
           </div>
         </div>
 
+        {/* Discreet Sub-Row Under Top Navigation Titles: SUITE REPARTO BACK OFFICE (Authorized roles only) */}
+        {canUseBackOfficeSales && (
+          <div className="border-t border-slate-100 bg-slate-50/75 px-4 sm:px-6 py-1.5">
+            <div className="max-w-[1920px] mx-auto flex items-center justify-center md:justify-start">
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeModule === 'bo_sales') {
+                    setBoSuiteResetSignal((n) => n + 1);
+                  } else {
+                    openModule('bo_sales');
+                  }
+                }}
+                className={`inline-flex items-center gap-1.5 text-[11px] tracking-wide transition-colors cursor-pointer whitespace-nowrap ${
+                  activeModule === 'bo_sales'
+                    ? 'font-bold text-[#0B1F42] underline underline-offset-4 decoration-[#B00014] decoration-2'
+                    : 'font-semibold text-slate-500 hover:text-[#0B1F42]'
+                }`}
+              >
+                <Receipt className="w-3 h-3 text-slate-400" />
+                <span>SUITE REPARTO BACK OFFICE</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Mobile Suite Module Switcher */}
         <div className="md:hidden border-t border-slate-200 px-3 py-2 bg-[#F8FAFC] flex items-center gap-1.5 overflow-x-auto">
           <button
@@ -1561,6 +1592,13 @@ function SuiteMadreShell() {
         <main className="flex-1 px-4 sm:px-6 py-5">
           <BackOfficeMessagesWorkspace userProfile={userProfile} />
         </main>
+      ) : activeModule === 'bo_sales' && canUseBackOfficeSales ? (
+        <main className="flex-1 px-4 sm:px-6 py-5">
+          <BackOfficeSuiteHub
+            userProfile={userProfile}
+            resetSignal={boSuiteResetSignal}
+          />
+        </main>
       ) : activeModule === 'gestione_finanziamenti' && Boolean(userProfile.active) ? (
         <main className="flex-1 px-4 sm:px-6 py-5">
           <GestioneFinanziamentiWorkspace userProfile={userProfile} />
@@ -1588,6 +1626,7 @@ function SuiteMadreShell() {
               permuta: canUsePermuta,
               riepilogo_sconti: canUseRiepilogoSconti,
               bo_messages: Boolean(userProfile.active),
+              bo_sales: canUseBackOfficeSales,
               users: isSuiteAdmin,
             }}
           />
