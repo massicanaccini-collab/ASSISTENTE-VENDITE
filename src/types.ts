@@ -1178,6 +1178,8 @@ export type BackOfficeUsedType = 'IMPERDIBILI' | 'STOCK_LOCATOR' | 'USATO_IN_PER
 
 export type BackOfficeUsedOwnerCompany = 'DOTT.M.PALMUCCI SPA' | 'PALMUCCI SRL';
 
+export type BackOfficeNuova4mSaleType = 'VENDITA_DIRETTA' | 'DOTT_M_PALMUCCI_SPA';
+
 export type BackOfficeVehicleAvailability = 'STOCK' | 'DA_ORDINARE';
 
 export type BackOfficeTradeInDestination = 'VENDITA' | 'ROTTAMAZIONE';
@@ -1438,6 +1440,7 @@ export interface BackOfficeSaleDoc {
   canaleVendita: BackOfficeSaleChannel;
   tipoUsato?: BackOfficeUsedType | '';
   usatoInCaricoA?: BackOfficeUsedOwnerCompany | '';
+  tipoVendita?: BackOfficeNuova4mSaleType | '';
   statoPratica: BackOfficeSalePracticeStatus;
   // Gestione Storni, Variazioni & Annullamenti
   tipoMovimento?: BackOfficeContractMovementType;
@@ -1574,6 +1577,7 @@ export interface BackOfficeSaleDraft {
   canaleVendita: BackOfficeSaleChannel;
   tipoUsato: BackOfficeUsedType | '';
   usatoInCaricoA: BackOfficeUsedOwnerCompany | '';
+  tipoVendita?: BackOfficeNuova4mSaleType | '';
   statoPratica: BackOfficeSalePracticeStatus;
   // Anagrafica Cliente
   codiceCliente: string;
@@ -1723,6 +1727,43 @@ export interface BackOfficeInsideaPracticeDraft {
   telaio: string;
   polizze: BackOfficeInsideaPolicyLine[];
   note: string;
+}
+
+export type FiVendutoSegmentKey =
+  | 'NUOVO'
+  | 'KM0'
+  | 'IMPERDIBILI'
+  | 'STOCK_LOCATOR'
+  | 'USATO'
+  | 'NOLEGGIO_LT';
+
+export interface BackOfficeFiHistoricalMonthEntry {
+  month: string; // '01'..'12'
+  nuovoPratiche: number;
+  nuovoMargine: number;
+  km0Pratiche: number;
+  km0Margine: number;
+  imperdibiliPratiche: number;
+  imperdibiliMargine: number;
+  stockLocatorPratiche: number;
+  stockLocatorMargine: number;
+  usatoPratiche: number;
+  usatoMargine: number;
+  noleggioLtPratiche: number;
+  noleggioLtMargine: number;
+}
+
+export interface BackOfficeFiHistoricalVendutoDoc {
+  id: string; // 'palmucci_spa_2025' | 'nuova_4m_srl_2025'
+  company: BackOfficeSaleCompany;
+  year: number;
+  sourceMode: 'MANUAL' | 'EXCEL';
+  sourceFileName: string;
+  note: string;
+  months: BackOfficeFiHistoricalMonthEntry[];
+  updatedByUid: string;
+  updatedByName: string;
+  updatedAt?: unknown;
 }
 
 

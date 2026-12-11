@@ -13,6 +13,7 @@ import type { BackOfficeAnalyticsSummary } from './backOfficeAnalyticsService';
 import {
   BO_CAMPAIGN_TYPE_LABELS,
   BO_FI_STRUTTURA_LABELS,
+  BO_NUOVA_4M_SALE_TYPE_LABELS,
   BO_RIPIANAMENTO_SUMMARY_LABELS,
   BO_SALE_CHANNEL_LABELS,
   BO_SALE_COMPANY_META,
@@ -462,12 +463,12 @@ export function printBackOfficeVendutoRegistry(
               ? s.nuovoContrattoNumero
                 ? `VARIATO -> ${s.nuovoContrattoNumero}`
                 : 'ANNULLATO'
-              : `${fmtDateIT(s.dataContratto)} | ${BO_SALE_CHANNEL_LABELS[s.canaleVendita]}${s.canaleVendita === 'USATO' && s.usatoInCaricoA ? ` | ${s.usatoInCaricoA}` : ''}`;
+              : `${fmtDateIT(s.dataContratto)} | ${BO_SALE_CHANNEL_LABELS[s.canaleVendita]}${s.company === 'NUOVA 4M SRL' && s.tipoVendita && s.tipoVendita in BO_NUOVA_4M_SALE_TYPE_LABELS ? ` | ${BO_NUOVA_4M_SALE_TYPE_LABELS[s.tipoVendita]}` : s.company === 'PALMUCCI SPA' && s.canaleVendita === 'USATO' && s.usatoInCaricoA ? ` | ${s.usatoInCaricoA}` : ''}`;
     const fatt = s.fatturato ?? s.prezzoVendita ?? 0;
     const delta = s.delta ?? 0;
     const srvTot = s.totaleServiziAccessori ?? 0;
     const isPalmucciSrlUsed =
-      !storno && !reversed && s.canaleVendita === 'USATO' && s.usatoInCaricoA === 'PALMUCCI SRL';
+      !storno && !reversed && s.company === 'PALMUCCI SPA' && s.canaleVendita === 'USATO' && s.usatoInCaricoA === 'PALMUCCI SRL';
 
     return {
       bg: storno ? ROSE_BG : isPalmucciSrlUsed ? AMBER_BG : undefined,
@@ -695,8 +696,11 @@ export function printBackOfficeSingleContract(
   drawKeyValueSection('02. Dati Veicolo, OCF e Immatricolazione', [
     {
       label: 'Tipologia / Canale',
-      value: `${BO_SALE_CHANNEL_LABELS[sale.canaleVendita]}${sale.tipoUsato ? ` (${sale.tipoUsato})` : ''}`,
+      value: `${BO_SALE_CHANNEL_LABELS[sale.canaleVendita]}${sale.company === 'PALMUCCI SPA' && sale.tipoUsato ? ` (${sale.tipoUsato})` : ''}`,
     },
+    ...(sale.company === 'NUOVA 4M SRL' && sale.tipoVendita && sale.tipoVendita in BO_NUOVA_4M_SALE_TYPE_LABELS
+      ? [{ label: 'Tipo Vendita', value: BO_NUOVA_4M_SALE_TYPE_LABELS[sale.tipoVendita], accent: NAVY }]
+      : []),
     { label: 'Brand / Codice MVS', value: `${sale.marca || '-'}${sale.codiceMvs ? ` | MVS ${sale.codiceMvs}` : ''}` },
     {
       label: 'Modello / Codice Modello',
@@ -706,7 +710,7 @@ export function printBackOfficeSingleContract(
       label: 'Allestimento / Cod. Allestimento',
       value: `${sale.allestimento || '-'}${sale.codiceAllestimento ? ` [${sale.codiceAllestimento}]` : ''}`,
     },
-    ...(sale.canaleVendita === 'USATO' && sale.usatoInCaricoA
+    ...(sale.company === 'PALMUCCI SPA' && sale.canaleVendita === 'USATO' && sale.usatoInCaricoA
       ? [{ label: 'Usato in carico a', value: sale.usatoInCaricoA, accent: NAVY }]
       : []),
     ...(sale.canaleVendita === 'NUOVO'
@@ -1362,13 +1366,20 @@ export function printBackOfficeExecutiveReport(
     },
   ]);
 
-  // 2. Secondary Executive KPI Row (Usato split, Portafoglio, F&I, Campagne)
+  // 2. Secondary Executive KPI Row (Usato, Portafoglio, F&I, Campagne)
+  const isNuova4m = company === 'NUOVA 4M SRL';
   y = drawKpiRow(doc, y, [
-    {
-      label: 'Usato per Carico (SPA / Palmucci SRL)',
-      value: `SPA: ${analytics.usatoPalmucciSpaNetto} | SRL: ${analytics.usatoPalmucciSrlNetto}`,
-      color: NAVY,
-    },
+    isNuova4m
+      ? {
+          label: 'Venduto Usato (escluso da imm.)',
+          value: `${analytics.usatoNetto} vetture`,
+          color: NAVY,
+        }
+      : {
+          label: 'Usato per Carico (SPA / Palmucci SRL)',
+          value: `SPA: ${analytics.usatoPalmucciSpaNetto} | SRL: ${analytics.usatoPalmucciSrlNetto}`,
+          color: NAVY,
+        },
     {
       label: 'Nuovo da Immatricolare / Con CCF',
       value: `${analytics.nuovoDaImmatricolare} | CCF: ${analytics.praticheConCcf}`,
@@ -1455,35 +1466,63 @@ export function printBackOfficeExecutiveReport(
   y = drawPaginatedTable(
     doc,
     y,
-    [
-      { header: 'Venditore', width: 46 },
-      { header: 'Nuovo', width: 15, align: 'right' },
-      { header: 'KM0', width: 15, align: 'right' },
-      { header: 'Usato SPA', width: 18, align: 'right' },
-      { header: 'Usato SRL', width: 18, align: 'right' },
-      { header: 'Totale', width: 17, align: 'right' },
-      { header: 'Fatturato Netto', width: 32, align: 'right' },
-      { header: 'Delta Netto', width: 28, align: 'right' },
-      { header: 'Media Delta', width: 24, align: 'right' },
-      { header: 'Marg. Servizi', width: 26, align: 'right' },
-      { header: 'F&I %', width: 18, align: 'right' },
-      { header: 'Med.', width: 20, align: 'right' },
-    ],
+    isNuova4m
+      ? [
+          { header: 'Venditore', width: 54 },
+          { header: 'Nuovo', width: 17, align: 'right' },
+          { header: 'KM0', width: 17, align: 'right' },
+          { header: 'Usato', width: 22, align: 'right' },
+          { header: 'Totale', width: 19, align: 'right' },
+          { header: 'Fatturato Netto', width: 32, align: 'right' },
+          { header: 'Delta Netto', width: 28, align: 'right' },
+          { header: 'Media Delta', width: 24, align: 'right' },
+          { header: 'Marg. Servizi', width: 26, align: 'right' },
+          { header: 'F&I %', width: 18, align: 'right' },
+          { header: 'Med.', width: 20, align: 'right' },
+        ]
+      : [
+          { header: 'Venditore', width: 46 },
+          { header: 'Nuovo', width: 15, align: 'right' },
+          { header: 'KM0', width: 15, align: 'right' },
+          { header: 'Usato SPA', width: 18, align: 'right' },
+          { header: 'Usato SRL', width: 18, align: 'right' },
+          { header: 'Totale', width: 17, align: 'right' },
+          { header: 'Fatturato Netto', width: 32, align: 'right' },
+          { header: 'Delta Netto', width: 28, align: 'right' },
+          { header: 'Media Delta', width: 24, align: 'right' },
+          { header: 'Marg. Servizi', width: 26, align: 'right' },
+          { header: 'F&I %', width: 18, align: 'right' },
+          { header: 'Med.', width: 20, align: 'right' },
+        ],
     analytics.bySeller.map((v) => ({
-      cells: [
-        { text: v.venditore, bold: true, color: NAVY },
-        { text: String(v.nuovo) },
-        { text: String(v.km0) },
-        { text: String(v.usatoSpa) },
-        { text: String(v.usatoSrl), color: v.usatoSrl > 0 ? [180, 83, 9] : SLATE_MUTED },
-        { text: String(v.totaleVenduto), bold: true, color: NAVY },
-        { text: fmtEuro(v.fatturatoNetto) },
-        { text: fmtEuro(v.deltaNetto), color: v.deltaNetto < 0 ? CRIMSON : EMERALD },
-        { text: fmtEuro(v.mediaDelta) },
-        { text: fmtEuro(v.serviziMargine), color: EMERALD },
-        { text: `${v.penetrazioneFiPct.toFixed(0)}%` },
-        { text: String(v.mediazioni) },
-      ],
+      cells: isNuova4m
+        ? [
+            { text: v.venditore, bold: true, color: NAVY },
+            { text: String(v.nuovo) },
+            { text: String(v.km0) },
+            { text: String(v.usatoTotale) },
+            { text: String(v.totaleVenduto), bold: true, color: NAVY },
+            { text: fmtEuro(v.fatturatoNetto) },
+            { text: fmtEuro(v.deltaNetto), color: v.deltaNetto < 0 ? CRIMSON : EMERALD },
+            { text: fmtEuro(v.mediaDelta) },
+            { text: fmtEuro(v.serviziMargine), color: EMERALD },
+            { text: `${v.penetrazioneFiPct.toFixed(0)}%` },
+            { text: String(v.mediazioni) },
+          ]
+        : [
+            { text: v.venditore, bold: true, color: NAVY },
+            { text: String(v.nuovo) },
+            { text: String(v.km0) },
+            { text: String(v.usatoSpa) },
+            { text: String(v.usatoSrl), color: v.usatoSrl > 0 ? [180, 83, 9] : SLATE_MUTED },
+            { text: String(v.totaleVenduto), bold: true, color: NAVY },
+            { text: fmtEuro(v.fatturatoNetto) },
+            { text: fmtEuro(v.deltaNetto), color: v.deltaNetto < 0 ? CRIMSON : EMERALD },
+            { text: fmtEuro(v.mediaDelta) },
+            { text: fmtEuro(v.serviziMargine), color: EMERALD },
+            { text: `${v.penetrazioneFiPct.toFixed(0)}%` },
+            { text: String(v.mediazioni) },
+          ],
     }))
   );
 

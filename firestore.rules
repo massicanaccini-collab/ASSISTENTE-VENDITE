@@ -2921,6 +2921,7 @@ service cloud.firestore {
           && d.meseCompetenza is string && d.meseCompetenza.size() == 7
           && d.canaleVendita in ['NUOVO', 'KM0', 'USATO', 'NOLEGGIO_LT']
           && d.get('usatoInCaricoA', '') in ['', 'DOTT.M.PALMUCCI SPA', 'PALMUCCI SRL']
+          && d.get('tipoVendita', '') in ['', 'VENDITA_DIRETTA', 'DOTT_M_PALMUCCI_SPA']
           && d.statoPratica in ['CONTRATTO', 'IMMATRICOLATA', 'CONSEGNATA', 'FATTURATA', 'ANNULLATA']
           && d.clienteNome is string && d.clienteNome.size() >= 1 && d.clienteNome.size() <= 140
           && d.venditoreNome is string && d.venditoreNome.size() >= 1 && d.venditoreNome.size() <= 120
@@ -2940,7 +2941,7 @@ service cloud.firestore {
       }
 
       function isValidBackOfficeSaleCreate(d, id) {
-        return d.keys().size() <= 165
+        return d.keys().size() <= 168
           && d.id == id
           && d.numeroContratto is string && d.numeroContratto.size() >= 6
           && d.createdByUid == request.auth.uid
@@ -2976,7 +2977,7 @@ service cloud.firestore {
 
       function isValidBackOfficeSaleUpdate(d, e) {
         let diff = d.diff(e).affectedKeys();
-        return d.keys().size() <= 165
+        return d.keys().size() <= 168
           && !diff.hasAny(['id', 'company', 'societa', 'createdByUid', 'createdByName', 'createdAt'])
           && (
             isAdmin()
@@ -3024,6 +3025,8 @@ service cloud.firestore {
         && isValidBackOfficeSaleId(saleId)
         && (
           canWriteBackOfficeSaleCompany(incoming().company)
+          || (isBootstrappedAdmin() && incoming().company == 'NUOVA 4M SRL')
+          || (isBootstrappedAdmin() && incoming().get('tipoMovimento', '') in ['VARIAZIONE', 'STORNO_VARIAZIONE', 'STORNO_ANNULLAMENTO'])
           || (isAdmin() && incoming().get('tipoMovimento', '') == 'LIQUIDAZIONE_MANUALE_FI')
         )
         && isValidBackOfficeSaleCreate(incoming(), saleId);
@@ -3059,8 +3062,8 @@ service cloud.firestore {
 
       function canAccessCounterId(id) {
         return id is string && (
-          (id.matches('^palmucci_spa_([0-9]{4})?[A-Z]{4}$') && canWriteBackOfficeSaleCompany('PALMUCCI SPA'))
-          || (id.matches('^nuova_4m_srl_([0-9]{4})?[A-Z]{4}$') && canWriteBackOfficeSaleCompany('NUOVA 4M SRL'))
+          (id.matches('^palmucci_spa_([0-9]{4})?[A-Z]{4}$') && (canWriteBackOfficeSaleCompany('PALMUCCI SPA') || isBootstrappedAdmin()))
+          || (id.matches('^nuova_4m_srl_([0-9]{4})?[A-Z]{4}$') && (canWriteBackOfficeSaleCompany('NUOVA 4M SRL') || isBootstrappedAdmin()))
           || ((id.matches('^palmucci_spa_LIQ_[0-9]{4}_[A-Z0-9]{3}$') || id.matches('^nuova_4m_srl_LIQ_[0-9]{4}_[A-Z0-9]{3}$')) && isAdmin())
           || ((id.matches('^palmucci_spa_INS_[0-9]{4}$') || id.matches('^nuova_4m_srl_INS_[0-9]{4}$')) && isAdmin())
         );
@@ -3335,6 +3338,107 @@ service cloud.firestore {
       allow delete: if isSignedIn()
         && isBootstrappedAdmin()
         && isValidInsideaPracticeId(practiceId);
+    }
+
+    // Dati storici annuali Venduto F&I (confronto Anno Precedente per mese e segmento)
+    match /backoffice_fi_historical_venduto/{docId} {
+      function isValidFiHistoricalId(id) {
+        return id is string
+          && id.size() <= 32
+          && id.matches('^(palmucci_spa|nuova_4m_srl)_[0-9]{4}$');
+      }
+
+      function canReadFiHistoricalId(id) {
+        return (id.matches('^palmucci_spa_[0-9]{4}$') && canReadBackOfficeSaleCompany('PALMUCCI SPA'))
+          || (id.matches('^nuova_4m_srl_[0-9]{4}$') && canReadBackOfficeSaleCompany('NUOVA 4M SRL'));
+      }
+
+      function isValidFiHistoricalDoc(d, id) {
+        return d.keys().hasOnly([
+            'id', 'company', 'year', 'sourceMode', 'sourceFileName',
+            'note', 'months', 'updatedByUid', 'updatedByName', 'updatedAt'
+          ])
+          && d.keys().hasAll([
+            'id', 'company', 'year', 'sourceMode', 'sourceFileName',
+            'note', 'months', 'updatedByUid', 'updatedByName', 'updatedAt'
+          ])
+          && d.id == id
+          && (
+            (id.matches('^palmucci_spa_[0-9]{4}$') && d.company == 'PALMUCCI SPA')
+            || (id.matches('^nuova_4m_srl_[0-9]{4}$') && d.company == 'NUOVA 4M SRL')
+          )
+          && d.year is int && d.year >= 2015 && d.year <= 2100
+          && d.sourceMode in ['MANUAL', 'EXCEL']
+          && d.sourceFileName is string && d.sourceFileName.size() <= 160
+          && d.note is string && d.note.size() <= 500
+          && d.months is list && d.months.size() == 12
+          && d.months[0] is map
+          && d.months[0].keys().hasOnly([
+            'month',
+            'nuovoPratiche', 'nuovoMargine',
+            'km0Pratiche', 'km0Margine',
+            'imperdibiliPratiche', 'imperdibiliMargine',
+            'stockLocatorPratiche', 'stockLocatorMargine',
+            'usatoPratiche', 'usatoMargine',
+            'noleggioLtPratiche', 'noleggioLtMargine'
+          ])
+          && d.months[0].keys().hasAll([
+            'month',
+            'nuovoPratiche', 'nuovoMargine',
+            'km0Pratiche', 'km0Margine',
+            'imperdibiliPratiche', 'imperdibiliMargine',
+            'stockLocatorPratiche', 'stockLocatorMargine',
+            'usatoPratiche', 'usatoMargine',
+            'noleggioLtPratiche', 'noleggioLtMargine'
+          ])
+          && d.months[0].month is string && d.months[0].month.matches('^(0[1-9]|1[0-2])$')
+          && d.months[0].nuovoPratiche is number && d.months[0].nuovoPratiche >= 0 && d.months[0].nuovoPratiche <= 100000
+          && d.months[0].nuovoMargine is number && d.months[0].nuovoMargine >= -10000000 && d.months[0].nuovoMargine <= 100000000
+          && d.months[0].km0Pratiche is number && d.months[0].km0Pratiche >= 0 && d.months[0].km0Pratiche <= 100000
+          && d.months[0].km0Margine is number && d.months[0].km0Margine >= -10000000 && d.months[0].km0Margine <= 100000000
+          && d.months[0].imperdibiliPratiche is number && d.months[0].imperdibiliPratiche >= 0 && d.months[0].imperdibiliPratiche <= 100000
+          && d.months[0].imperdibiliMargine is number && d.months[0].imperdibiliMargine >= -10000000 && d.months[0].imperdibiliMargine <= 100000000
+          && d.months[0].stockLocatorPratiche is number && d.months[0].stockLocatorPratiche >= 0 && d.months[0].stockLocatorPratiche <= 100000
+          && d.months[0].stockLocatorMargine is number && d.months[0].stockLocatorMargine >= -10000000 && d.months[0].stockLocatorMargine <= 100000000
+          && d.months[0].usatoPratiche is number && d.months[0].usatoPratiche >= 0 && d.months[0].usatoPratiche <= 100000
+          && d.months[0].usatoMargine is number && d.months[0].usatoMargine >= -10000000 && d.months[0].usatoMargine <= 100000000
+          && d.months[0].noleggioLtPratiche is number && d.months[0].noleggioLtPratiche >= 0 && d.months[0].noleggioLtPratiche <= 100000
+          && d.months[0].noleggioLtMargine is number && d.months[0].noleggioLtMargine >= -10000000 && d.months[0].noleggioLtMargine <= 100000000
+          && d.updatedByUid == request.auth.uid
+          && d.updatedByName is string && d.updatedByName.size() >= 1 && d.updatedByName.size() <= 120
+          && d.updatedAt == request.time;
+      }
+
+      allow get: if isSignedIn()
+        && isValidFiHistoricalId(docId)
+        && canReadFiHistoricalId(docId);
+
+      allow list: if isSignedIn()
+        && (
+          (resource.data.company == 'PALMUCCI SPA' && (isAdmin() || isTitolare() || isDirettoreAmministrativo() || isReferenteBdc() || isRespNuovo() || isRespUsato() || isBackOfficeGeneral() || isBackOfficePalmucci()))
+          || (resource.data.company == 'NUOVA 4M SRL' && (isAdmin() || isTitolare() || isDirettoreAmministrativo() || isReferenteBdc() || isRespNuovo() || isRespUsato() || isBackOfficeGeneral() || isBackOfficeNuova4m()))
+        );
+
+      allow create: if isSignedIn()
+        && isValidFiHistoricalId(docId)
+        && isValidFiHistoricalDoc(incoming(), docId)
+        && isAdmin();
+
+      allow update: if isSignedIn()
+        && isValidFiHistoricalId(docId)
+        && isValidFiHistoricalDoc(incoming(), docId)
+        && incoming().id == existing().id
+        && incoming().company == existing().company
+        && incoming().year == existing().year
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'sourceMode', 'sourceFileName', 'note', 'months',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ])
+        && isAdmin();
+
+      allow delete: if isSignedIn()
+        && isValidFiHistoricalId(docId)
+        && isAdmin();
     }
   }
 }

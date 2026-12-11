@@ -14,11 +14,14 @@ import {
   BO_SALE_COMPANY_META,
   canEditBackOfficeSales,
   getAllowedBackOfficeSaleCompanies,
+  isBackOfficeOwnerAdmin,
   isFiManagerUser,
 } from '../../services/backOfficeSalesService';
 import type { UserProfileDoc } from '../../types';
+import { DealershipCompanyLogo } from '../BrandLogos';
 import { BackOfficeBdcWorkspace } from './BackOfficeBdcWorkspace';
 import { BackOfficeCampaignsCollectionWorkspace } from './BackOfficeCampaignsCollectionWorkspace';
+import { BackOfficeFiReportsWorkspace } from './BackOfficeFiReportsWorkspace';
 import { BackOfficeFiWorkspace } from './BackOfficeFiWorkspace';
 import { BackOfficeImmatricolatoWorkspace } from './BackOfficeImmatricolatoWorkspace';
 import { BackOfficeReportsWorkspace } from './BackOfficeReportsWorkspace';
@@ -33,6 +36,7 @@ export type BackOfficeSuiteSection =
   | 'fi_venduto'
   | 'fi_fatturato'
   | 'fi_insidea'
+  | 'fi_report'
   | 'bdc';
 
 interface BackOfficeSuiteHubProps {
@@ -46,6 +50,8 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
 }) => {
   const isReferenteBdc = userProfile.role === 'referente_bdc';
   const isDirettoreAmministrativo = userProfile.role === 'direttore_amministrativo';
+  const isCompanyScopedBackOffice =
+    userProfile.role === 'back_office_palmucci' || userProfile.role === 'back_office_nuova4m';
 
   const [activeSection, setActiveSection] = useState<BackOfficeSuiteSection>(() => {
     if (isReferenteBdc) return 'bdc';
@@ -58,11 +64,21 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
     if (isReferenteBdc) {
       setActiveSection('bdc');
     } else if (isDirettoreAmministrativo) {
-      setActiveSection('contratti_report');
+      setActiveSection((prev) => (prev === 'fi_report' ? 'fi_report' : 'contratti_report'));
+    } else if (isCompanyScopedBackOffice) {
+      setActiveSection((prev) =>
+        prev === 'hub' ||
+        prev === 'contratti_venduto' ||
+        prev === 'contratti_immatricolato' ||
+        prev === 'contratti_campagne' ||
+        prev === 'contratti_report'
+          ? prev
+          : 'hub'
+      );
     }
-  }, [isReferenteBdc, isDirettoreAmministrativo]);
+  }, [isReferenteBdc, isDirettoreAmministrativo, isCompanyScopedBackOffice]);
 
-  // Return to the 3-platform hub (or locked section) whenever the user re-clicks SUITE REPARTO BACK OFFICE
+  // Return to the platform hub (or locked section) whenever the user re-clicks SUITE REPARTO BACK OFFICE
   useEffect(() => {
     if (resetSignal > 0) {
       if (isReferenteBdc) {
@@ -80,11 +96,53 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
     [userProfile]
   );
   const canEditPlatform1 = useMemo(() => canEditBackOfficeSales(userProfile), [userProfile]);
+  const isOwnerAdmin = useMemo(() => isBackOfficeOwnerAdmin(userProfile), [userProfile]);
   const isFiManager = useMemo(() => isFiManagerUser(userProfile), [userProfile]);
   const roleLabel = SUITE_ROLE_META[userProfile.role]?.label || userProfile.role;
   const companiesText = allowedCompanies
     .map((c) => BO_SALE_COMPANY_META[c].shortLabel)
     .join(' · ');
+  const scopedCompany = isCompanyScopedBackOffice ? allowedCompanies[0] || null : null;
+  const scopedCompanyMeta = scopedCompany ? BO_SALE_COMPANY_META[scopedCompany] : null;
+  const scopedLogoId = scopedCompany === 'NUOVA 4M SRL' ? 'nuova-4m' : 'palmucci';
+
+  const sectionBreadcrumb = useMemo(() => {
+    const platform1Label =
+      isCompanyScopedBackOffice && scopedCompanyMeta
+        ? `1° Gestione Contratti Back Office — ${scopedCompanyMeta.shortLabel}`
+        : '1° Gestione Contratti Back Office';
+    switch (activeSection) {
+      case 'contratti_venduto':
+        return { platform: platform1Label, sub: 'a) Venduto' };
+      case 'contratti_immatricolato':
+        return { platform: platform1Label, sub: 'b) Immatricolato' };
+      case 'contratti_campagne':
+        return {
+          platform: platform1Label,
+          sub: 'c) Incasso Campagne e Premi',
+        };
+      case 'contratti_report':
+        return {
+          platform: platform1Label,
+          sub: 'd) Report & Statistiche',
+        };
+      case 'fi_venduto':
+        return { platform: '2° Gestione Finanziamenti F.&I. Manager', sub: 'a) Venduto' };
+      case 'fi_fatturato':
+        return { platform: '2° Gestione Finanziamenti F.&I. Manager', sub: 'b) Fatturato' };
+      case 'fi_insidea':
+        return { platform: '2° Gestione Finanziamenti F.&I. Manager', sub: 'c) Polizze Insidea' };
+      case 'fi_report':
+        return {
+          platform: '2° Gestione Finanziamenti F.&I. Manager',
+          sub: 'd) Report & Statistiche',
+        };
+      case 'bdc':
+        return { platform: '3° Gestione BDC', sub: null };
+      default:
+        return null;
+    }
+  }, [activeSection, isCompanyScopedBackOffice, scopedCompanyMeta]);
 
   // ---------------------------------------------------------------------------
   // STRICT LOCK 1: Referente BDC -> ONLY 3° Gestione BDC
@@ -116,6 +174,7 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
   // STRICT LOCK 2: Direttore Amministrativo -> ONLY Report & Statistiche (All Departments, Read-Only)
   // ---------------------------------------------------------------------------
   if (isDirettoreAmministrativo) {
+    const isDirFi = activeSection === 'fi_report';
     return (
       <div className="space-y-4">
         <div className="max-w-[1640px] mx-auto bg-white border border-slate-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
@@ -128,47 +187,48 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
               /
             </span>
             <span className="text-xs font-bold text-[#0B1F42]">
-              Report &amp; Statistiche — Tutti i Reparti ({companiesText})
+              Report &amp; Statistiche — {isDirFi ? '2° Finanziamenti F.&I.' : '1° Contratti'} ({companiesText})
             </span>
           </div>
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
-            <Lock className="w-3.5 h-3.5 text-slate-400" />
-            <span>Direttore Amministrativo · Consultazione e Reportistica (sola lettura)</span>
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setActiveSection('contratti_report')}
+                className={`px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  !isDirFi
+                    ? 'bg-[#0B1F42] text-white'
+                    : 'text-slate-600 hover:text-[#0B1F42]'
+                }`}
+              >
+                1° Contratti
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveSection('fi_report')}
+                className={`px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  isDirFi
+                    ? 'bg-[#0B1F42] text-white'
+                    : 'text-slate-600 hover:text-[#0B1F42]'
+                }`}
+              >
+                2° Finanziamenti F.&amp;I.
+              </button>
+            </div>
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+              <Lock className="w-3.5 h-3.5 text-slate-400" />
+              <span>Direttore Amministrativo · Consultazione e Reportistica (sola lettura)</span>
+            </span>
+          </div>
         </div>
-        <BackOfficeReportsWorkspace userProfile={userProfile} />
+        {isDirFi ? (
+          <BackOfficeFiReportsWorkspace userProfile={userProfile} />
+        ) : (
+          <BackOfficeReportsWorkspace userProfile={userProfile} />
+        )}
       </div>
     );
   }
-
-  const sectionBreadcrumb = useMemo(() => {
-    switch (activeSection) {
-      case 'contratti_venduto':
-        return { platform: '1° Gestione Contratti Back Office', sub: 'a) Venduto' };
-      case 'contratti_immatricolato':
-        return { platform: '1° Gestione Contratti Back Office', sub: 'b) Immatricolato' };
-      case 'contratti_campagne':
-        return {
-          platform: '1° Gestione Contratti Back Office',
-          sub: 'c) Incasso Campagne e Premi',
-        };
-      case 'contratti_report':
-        return {
-          platform: '1° Gestione Contratti Back Office',
-          sub: 'd) Report & Statistiche',
-        };
-      case 'fi_venduto':
-        return { platform: '2° Gestione Finanziamenti F.&I. Manager', sub: 'a) Venduto' };
-      case 'fi_fatturato':
-        return { platform: '2° Gestione Finanziamenti F.&I. Manager', sub: 'b) Fatturato' };
-      case 'fi_insidea':
-        return { platform: '2° Gestione Finanziamenti F.&I. Manager', sub: 'c) Polizze Insidea' };
-      case 'bdc':
-        return { platform: '3° Gestione BDC', sub: null };
-      default:
-        return null;
-    }
-  }, [activeSection]);
 
   if (activeSection !== 'hub') {
     const isContratti =
@@ -179,7 +239,8 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
     const isFi =
       activeSection === 'fi_venduto' ||
       activeSection === 'fi_fatturato' ||
-      activeSection === 'fi_insidea';
+      activeSection === 'fi_insidea' ||
+      activeSection === 'fi_report';
 
     return (
       <div className="space-y-4">
@@ -267,11 +328,11 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
             )}
 
             {isFi && (
-              <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg border border-slate-200">
+              <div className="inline-flex flex-wrap items-center p-0.5 bg-slate-100 rounded-lg border border-slate-200">
                 <button
                   type="button"
                   onClick={() => setActiveSection('fi_venduto')}
-                  className={`px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                  className={`px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     activeSection === 'fi_venduto'
                       ? 'bg-[#0B1F42] text-white'
                       : 'text-slate-600 hover:text-[#0B1F42]'
@@ -282,7 +343,7 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveSection('fi_fatturato')}
-                  className={`px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                  className={`px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     activeSection === 'fi_fatturato'
                       ? 'bg-[#0B1F42] text-white'
                       : 'text-slate-600 hover:text-[#0B1F42]'
@@ -293,7 +354,7 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveSection('fi_insidea')}
-                  className={`px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                  className={`px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     activeSection === 'fi_insidea'
                       ? 'bg-[#0B1F42] text-white'
                       : 'text-slate-600 hover:text-[#0B1F42]'
@@ -301,39 +362,59 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
                 >
                   c) Polizze Insidea
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveSection('fi_report')}
+                  className={`px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    activeSection === 'fi_report'
+                      ? 'bg-[#0B1F42] text-white'
+                      : 'text-slate-600 hover:text-[#0B1F42]'
+                  }`}
+                >
+                  d) Report &amp; Statistiche
+                </button>
               </div>
             )}
 
-            {/* Quick cross-platform links */}
-            <div className="hidden xl:flex items-center gap-3 pl-2 ml-1 border-l border-slate-200 text-xs">
-              {!isContratti && (
-                <button
-                  type="button"
-                  onClick={() => setActiveSection('contratti_venduto')}
-                  className="font-semibold text-slate-500 hover:text-[#0B1F42] transition-colors cursor-pointer"
-                >
-                  1° Contratti
-                </button>
-              )}
-              {!isFi && (
-                <button
-                  type="button"
-                  onClick={() => setActiveSection('fi_venduto')}
-                  className="font-semibold text-slate-500 hover:text-[#0B1F42] transition-colors cursor-pointer"
-                >
-                  2° Finanziamenti F.&amp;I.
-                </button>
-              )}
-              {activeSection !== 'bdc' && (
-                <button
-                  type="button"
-                  onClick={() => setActiveSection('bdc')}
-                  className="font-semibold text-slate-500 hover:text-[#0B1F42] transition-colors cursor-pointer"
-                >
-                  3° Gestione BDC
-                </button>
-              )}
-            </div>
+            {/* Quick cross-platform links (hidden for company-scoped Back Office referents) */}
+            {isCompanyScopedBackOffice && scopedCompanyMeta ? (
+              <div className="hidden xl:flex items-center gap-2 pl-2 ml-1 border-l border-slate-200 text-xs">
+                <DealershipCompanyLogo companyId={scopedLogoId} size="sm" className="h-3.5" />
+                <span className="font-bold text-[#0B1F42] whitespace-nowrap">
+                  {scopedCompanyMeta.shortLabel}
+                </span>
+              </div>
+            ) : (
+              <div className="hidden xl:flex items-center gap-3 pl-2 ml-1 border-l border-slate-200 text-xs">
+                {!isContratti && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveSection('contratti_venduto')}
+                    className="font-semibold text-slate-500 hover:text-[#0B1F42] transition-colors cursor-pointer"
+                  >
+                    1° Contratti
+                  </button>
+                )}
+                {!isFi && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveSection('fi_venduto')}
+                    className="font-semibold text-slate-500 hover:text-[#0B1F42] transition-colors cursor-pointer"
+                  >
+                    2° Finanziamenti F.&amp;I.
+                  </button>
+                )}
+                {activeSection !== 'bdc' && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveSection('bdc')}
+                    className="font-semibold text-slate-500 hover:text-[#0B1F42] transition-colors cursor-pointer"
+                  >
+                    3° Gestione BDC
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -350,40 +431,63 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
         {activeSection === 'contratti_report' && (
           <BackOfficeReportsWorkspace userProfile={userProfile} />
         )}
-        {activeSection === 'fi_venduto' && (
+        {!isCompanyScopedBackOffice && activeSection === 'fi_venduto' && (
           <BackOfficeFiWorkspace
             userProfile={userProfile}
             mode="venduto"
             onChangeMode={(m) =>
               setActiveSection(
-                m === 'venduto' ? 'fi_venduto' : m === 'fatturato' ? 'fi_fatturato' : 'fi_insidea'
+                m === 'venduto'
+                  ? 'fi_venduto'
+                  : m === 'fatturato'
+                    ? 'fi_fatturato'
+                    : m === 'insidea'
+                      ? 'fi_insidea'
+                      : 'fi_report'
               )
             }
           />
         )}
-        {activeSection === 'fi_fatturato' && (
+        {!isCompanyScopedBackOffice && activeSection === 'fi_fatturato' && (
           <BackOfficeFiWorkspace
             userProfile={userProfile}
             mode="fatturato"
             onChangeMode={(m) =>
               setActiveSection(
-                m === 'venduto' ? 'fi_venduto' : m === 'fatturato' ? 'fi_fatturato' : 'fi_insidea'
+                m === 'venduto'
+                  ? 'fi_venduto'
+                  : m === 'fatturato'
+                    ? 'fi_fatturato'
+                    : m === 'insidea'
+                      ? 'fi_insidea'
+                      : 'fi_report'
               )
             }
           />
         )}
-        {activeSection === 'fi_insidea' && (
+        {!isCompanyScopedBackOffice && activeSection === 'fi_insidea' && (
           <BackOfficeFiWorkspace
             userProfile={userProfile}
             mode="insidea"
             onChangeMode={(m) =>
               setActiveSection(
-                m === 'venduto' ? 'fi_venduto' : m === 'fatturato' ? 'fi_fatturato' : 'fi_insidea'
+                m === 'venduto'
+                  ? 'fi_venduto'
+                  : m === 'fatturato'
+                    ? 'fi_fatturato'
+                    : m === 'insidea'
+                      ? 'fi_insidea'
+                      : 'fi_report'
               )
             }
           />
         )}
-        {activeSection === 'bdc' && <BackOfficeBdcWorkspace userProfile={userProfile} />}
+        {!isCompanyScopedBackOffice && activeSection === 'fi_report' && (
+          <BackOfficeFiReportsWorkspace userProfile={userProfile} />
+        )}
+        {!isCompanyScopedBackOffice && activeSection === 'bdc' && (
+          <BackOfficeBdcWorkspace userProfile={userProfile} />
+        )}
       </div>
     );
   }
@@ -394,21 +498,27 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
       <section className="bg-gradient-to-br from-[#0B1F42] via-[#132E5E] to-[#1A1033] rounded-2xl p-6 sm:p-8 text-white border border-slate-800 shadow-[0_10px_30px_rgba(11,31,66,0.18)]">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="flex items-start gap-4">
-            <div className="w-13 h-13 rounded-2xl bg-white/12 border border-white/20 flex items-center justify-center shrink-0">
-              <svg
-                viewBox="0 0 36 36"
-                className="w-8 h-8"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-                aria-hidden="true"
-              >
-                <rect x="3" y="4" width="30" height="28" rx="5" fill="#FFFFFF" fillOpacity="0.14" stroke="#FFFFFF" strokeWidth="2" />
-                <path d="M3 12H33" stroke="#FFFFFF" strokeWidth="1.8" />
-                <path d="M13 12V32" stroke="#FFFFFF" strokeWidth="1.8" />
-                <rect x="17" y="16" width="11" height="3.5" rx="1.2" fill="#E11D48" />
-                <rect x="17" y="22.5" width="7.5" height="3" rx="1.2" fill="#38BDF8" />
-              </svg>
-            </div>
+            {isCompanyScopedBackOffice && scopedCompanyMeta ? (
+              <div className="px-3.5 py-2.5 rounded-2xl bg-white border border-white/30 flex items-center justify-center shrink-0 shadow-xs">
+                <DealershipCompanyLogo companyId={scopedLogoId} size="md" />
+              </div>
+            ) : (
+              <div className="w-13 h-13 rounded-2xl bg-white/12 border border-white/20 flex items-center justify-center shrink-0">
+                <svg
+                  viewBox="0 0 36 36"
+                  className="w-8 h-8"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                  aria-hidden="true"
+                >
+                  <rect x="3" y="4" width="30" height="28" rx="5" fill="#FFFFFF" fillOpacity="0.14" stroke="#FFFFFF" strokeWidth="2" />
+                  <path d="M3 12H33" stroke="#FFFFFF" strokeWidth="1.8" />
+                  <path d="M13 12V32" stroke="#FFFFFF" strokeWidth="1.8" />
+                  <rect x="17" y="16" width="11" height="3.5" rx="1.2" fill="#E11D48" />
+                  <rect x="17" y="22.5" width="7.5" height="3" rx="1.2" fill="#38BDF8" />
+                </svg>
+              </div>
+            )}
             <div className="space-y-1.5">
               <div className="text-xs font-medium text-slate-300">
                 {userProfile.displayName} <span aria-hidden="true">·</span> {roleLabel}
@@ -420,31 +530,139 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
                 ) : null}
               </div>
               <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-                Suite Reparto Back Office
+                {isCompanyScopedBackOffice && scopedCompanyMeta
+                  ? `Suite Reparto Back Office — ${scopedCompanyMeta.shortLabel}`
+                  : 'Suite Reparto Back Office'}
               </h1>
               <p className="text-sm text-slate-300 max-w-2xl leading-relaxed">
-                Seleziona la piattaforma operativa dedicata a contratti, immatricolazioni,
-                finanziamenti F.&amp;I. Manager o attività BDC.
+                {isCompanyScopedBackOffice && scopedCompanyMeta
+                  ? `Piattaforma operativa dedicata alla gestione contratti, venduto, immatricolazioni, campagne e reportistica di ${scopedCompanyMeta.societa}.`
+                  : 'Seleziona la piattaforma operativa dedicata a contratti, immatricolazioni, finanziamenti F.&I. Manager o attività BDC.'}
               </p>
             </div>
           </div>
 
           <div className="text-xs text-slate-300 md:text-right shrink-0">
-            <div className="font-semibold text-white">
-              {canEditPlatform1
-                ? '1° Contratti: gestione operativa abilitata'
-                : '1° Contratti: sola consultazione'}
-            </div>
-            <div className="text-slate-300/90 mt-0.5">
-              {isFiManager
-                ? '2° F&I Manager: sezione operativa sbloccata'
-                : '2° F&I Manager: riservata a F&I Manager'}
-            </div>
+            {isCompanyScopedBackOffice && scopedCompanyMeta ? (
+              <>
+                <div className="font-semibold text-white">
+                  Piattaforma dedicata {scopedCompanyMeta.shortLabel}
+                </div>
+                <div className="text-slate-300/90 mt-0.5">
+                  Gestione contratti Back Office abilitata
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="font-semibold text-white">
+                  {canEditPlatform1
+                    ? '1° Contratti: gestione operativa abilitata'
+                    : isOwnerAdmin
+                      ? '1° Contratti: inserimento Nuova 4M e modifica Venduto'
+                      : '1° Contratti: sola consultazione'}
+                </div>
+                <div className="text-slate-300/90 mt-0.5">
+                  {isFiManager
+                    ? '2° F&I Manager: sezione operativa sbloccata'
+                    : '2° F&I Manager: riservata a F&I Manager'}
+                </div>
+              </>
+            )}
           </div>
         </div>
       </section>
 
-      {/* 3 Platforms Grid */}
+      {/* Platforms Grid: Company-scoped Back Office referents see ONLY their company's Platform 1 */}
+      {isCompanyScopedBackOffice && scopedCompanyMeta ? (
+        <section className="max-w-4xl mx-auto">
+          <article className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-7 shadow-xs space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+              <div className="space-y-2.5">
+                <div className="flex items-center gap-2.5">
+                  <span className="font-mono text-xs font-bold text-[#B00014]">
+                    PIATTAFORMA AZIENDALE DEDICATA
+                  </span>
+                  <FileSpreadsheet className="w-4 h-4 text-[#0B1F42]" />
+                </div>
+                <h2 className="font-display text-xl font-extrabold text-[#0B1F42] leading-snug">
+                  1° GESTIONE CONTRATTI BACK OFFICE — {scopedCompanyMeta.societa}
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-2xl">
+                  Inserimento vendite con numerazione contratto automatica, gestione permute, OCF,
+                  targature / CCF, incasso campagne e premi e reportistica dedicata a{' '}
+                  <strong>{scopedCompanyMeta.societa}</strong>.
+                </p>
+              </div>
+              <div className="rounded-xl px-3.5 py-2.5 text-xs font-semibold flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-emerald-900 shrink-0 self-start">
+                <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span>Operatività abilitata ({scopedCompanyMeta.shortLabel})</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-5 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setActiveSection('contratti_venduto')}
+                className="w-full flex items-center justify-between gap-3 px-4 py-4 rounded-xl bg-[#0B1F42] hover:bg-[#132E5E] text-white text-left transition-colors cursor-pointer group"
+              >
+                <div>
+                  <div className="text-xs font-extrabold tracking-wide">a) VENDUTO</div>
+                  <div className="text-[11px] text-slate-300 mt-0.5">
+                    Registro contratti, vendite e campagne {scopedCompanyMeta.shortLabel}
+                  </div>
+                </div>
+                <ArrowRight className="w-4 h-4 shrink-0 text-white/80 group-hover:translate-x-0.5 transition-transform" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveSection('contratti_immatricolato')}
+                className="w-full flex items-center justify-between gap-3 px-4 py-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-white hover:border-[#0B1F42] text-[#0B1F42] text-left transition-colors cursor-pointer group"
+              >
+                <div>
+                  <div className="text-xs font-extrabold tracking-wide">b) IMMATRICOLATO</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Dati immatricolazione: CCF, Data CCF, Targa e Telaio
+                  </div>
+                </div>
+                <ArrowRight className="w-4 h-4 shrink-0 text-slate-400 group-hover:text-[#0B1F42] group-hover:translate-x-0.5 transition-transform" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveSection('contratti_campagne')}
+                className="w-full flex items-center justify-between gap-3 px-4 py-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-white hover:border-[#0B1F42] text-[#0B1F42] text-left transition-colors cursor-pointer group"
+              >
+                <div>
+                  <div className="text-xs font-extrabold tracking-wide">
+                    c) INCASSO CAMPAGNE E PREMI
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Ricerca contratto e incassi multipli di campagne e premi
+                  </div>
+                </div>
+                <ArrowRight className="w-4 h-4 shrink-0 text-slate-400 group-hover:text-[#0B1F42] group-hover:translate-x-0.5 transition-transform" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveSection('contratti_report')}
+                className="w-full flex items-center justify-between gap-3 px-4 py-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-white hover:border-[#0B1F42] text-[#0B1F42] text-left transition-colors cursor-pointer group"
+              >
+                <div>
+                  <div className="text-xs font-extrabold tracking-wide">
+                    d) REPORT &amp; STATISTICHE
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Analisi venduto, immatricolato, brand, venditori e campagne
+                  </div>
+                </div>
+                <ArrowRight className="w-4 h-4 shrink-0 text-slate-400 group-hover:text-[#0B1F42] group-hover:translate-x-0.5 transition-transform" />
+              </button>
+            </div>
+          </article>
+        </section>
+      ) : (
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* 1° GESTIONE CONTRATTI BACK OFFICE */}
         <article className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs flex flex-col justify-between gap-6">
@@ -462,7 +680,7 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
             </p>
             <div
               className={`rounded-xl px-3 py-2 text-[11px] font-semibold flex items-center gap-2 ${
-                canEditPlatform1
+                canEditPlatform1 || isOwnerAdmin
                   ? 'bg-emerald-50 border border-emerald-200 text-emerald-900'
                   : 'bg-slate-50 border border-slate-200 text-slate-600'
               }`}
@@ -471,6 +689,11 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
                 <>
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                   <span>Gestione operativa abilitata ({companiesText})</span>
+                </>
+              ) : isOwnerAdmin ? (
+                <>
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                  <span>Inserimento Venduto Nuova 4M e modifica Venduto abilitati</span>
                 </>
               ) : (
                 <>
@@ -607,6 +830,22 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
               </div>
               <ArrowRight className="w-4 h-4 shrink-0 text-emerald-600 group-hover:text-emerald-800 group-hover:translate-x-0.5 transition-transform" />
             </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveSection('fi_report')}
+              className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-white hover:border-[#0B1F42] text-[#0B1F42] text-left transition-colors cursor-pointer group"
+            >
+              <div>
+                <div className="text-xs font-extrabold tracking-wide">
+                  d) REPORT &amp; STATISTICHE
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5">
+                  Report e statistiche divisi in Venduto e Fatturato F&amp;I
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 shrink-0 text-slate-400 group-hover:text-[#0B1F42] group-hover:translate-x-0.5 transition-transform" />
+            </button>
           </div>
         </article>
 
@@ -643,6 +882,7 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
           </div>
         </article>
       </section>
+      )}
     </div>
   );
 };

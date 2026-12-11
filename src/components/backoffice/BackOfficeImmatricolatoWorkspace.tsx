@@ -83,8 +83,9 @@ function saleDocToDraft(sale: BackOfficeSaleDoc): BackOfficeSaleDraft {
     numeroContratto: sale.numeroContratto,
     dataContratto: sale.dataContratto,
     canaleVendita: sale.canaleVendita,
-    tipoUsato: sale.tipoUsato || '',
-    usatoInCaricoA: sale.usatoInCaricoA || '',
+    tipoUsato: sale.company === 'PALMUCCI SPA' ? sale.tipoUsato || '' : '',
+    usatoInCaricoA: sale.company === 'PALMUCCI SPA' ? sale.usatoInCaricoA || '' : '',
+    tipoVendita: sale.company === 'NUOVA 4M SRL' ? sale.tipoVendita || '' : '',
     statoPratica: sale.statoPratica,
     codiceCliente: sale.codiceCliente || '',
     clienteNome: sale.clienteNome,
@@ -504,7 +505,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
               Richiama un contratto per inserire <strong>CCF</strong>, <strong>Data CCF</strong>,{' '}
               <strong>Targa</strong> e <strong>Telaio</strong>, oppure inserisci a mano le
               immatricolazioni mensili <strong>KM0 / Demo</strong> intestate a{' '}
-              <strong>DOTT.M.PALMUCCI SPA</strong>. Le vendite <strong>Km Zero</strong> e{' '}
+              <strong>{companyMeta.societa}</strong>. Le vendite <strong>Km Zero</strong> e{' '}
               <strong>Usato</strong> sono escluse automaticamente dal conteggio e dalle statistiche
               immatricolazioni.
             </p>

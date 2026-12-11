@@ -2098,6 +2098,10 @@
           "type": "string",
           "enum": ["", "DOTT.M.PALMUCCI SPA", "PALMUCCI SRL"]
         },
+        "tipoVendita": {
+          "type": "string",
+          "enum": ["", "VENDITA_DIRETTA", "DOTT_M_PALMUCCI_SPA"]
+        },
         "statoPratica": {
           "type": "string",
           "enum": ["CONTRATTO", "IMMATRICOLATA", "CONSEGNATA", "FATTURATA", "ANNULLATA"]
@@ -2751,6 +2755,65 @@
         "createdByUid", "createdByName", "updatedByUid", "updatedByName",
         "createdAt", "updatedAt"
       ]
+    },
+    "BackOfficeFiHistoricalVenduto": {
+      "title": "BackOfficeFiHistoricalVenduto",
+      "description": "Dati storici annuali del Venduto F&I (inseriti manualmente o importati da Excel) divisi per mese e segmento (Nuovo, Km Zero, Imperdibili, Stock Locator, Usato, Noleggio LT) per confronto con l'anno precedente.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^(palmucci_spa|nuova_4m_srl)_[0-9]{4}$"
+        },
+        "company": {
+          "type": "string",
+          "enum": ["PALMUCCI SPA", "NUOVA 4M SRL"]
+        },
+        "year": {
+          "type": "integer"
+        },
+        "sourceMode": {
+          "type": "string",
+          "enum": ["MANUAL", "EXCEL"]
+        },
+        "sourceFileName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "months": {
+          "type": "array"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "company",
+        "year",
+        "sourceMode",
+        "sourceFileName",
+        "note",
+        "months",
+        "updatedByUid",
+        "updatedByName",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -2849,6 +2912,10 @@
     "/backoffice_insidea_practices/{practiceId}": {
       "schema": { "$ref": "#/entities/BackOfficeInsideaPractice" },
       "description": "Registro attivazioni, rinnovi Flexy e pratiche manuali Polizze Insidea per Fatturato e Provvigioni Insidea."
+    },
+    "/backoffice_fi_historical_venduto/{docId}": {
+      "schema": { "$ref": "#/entities/BackOfficeFiHistoricalVenduto" },
+      "description": "Archivio storico annuale Venduto F&I per mese e segmento (Nuovo, Km Zero, Imperdibili, Stock Locator, Usato) inserito a mano o importato da Excel per confronto anno su anno."
     }
   }
 }

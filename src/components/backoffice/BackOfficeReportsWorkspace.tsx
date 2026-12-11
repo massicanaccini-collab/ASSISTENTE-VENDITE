@@ -800,33 +800,54 @@ export const BackOfficeReportsWorkspace: React.FC<BackOfficeReportsWorkspaceProp
                       Composizione Venduto Netto
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Ripartizione per canale e società di carico Usato
+                      {activeCompany === 'NUOVA 4M SRL'
+                        ? 'Ripartizione per canale (Nuovo, Km Zero e Usato)'
+                        : 'Ripartizione per canale e società di carico Usato'}
                     </p>
                   </div>
 
                   <div className="space-y-3">
-                    {[
-                      {
-                        label: 'Nuovo',
-                        count: analytics.nuovoNetto,
-                        barClass: 'bg-[#0B1F42]',
-                      },
-                      {
-                        label: 'Km Zero vendute',
-                        count: analytics.km0VenduteNetto,
-                        barClass: 'bg-slate-500',
-                      },
-                      {
-                        label: 'Usato — DOTT.M.PALMUCCI SPA',
-                        count: analytics.usatoPalmucciSpaNetto,
-                        barClass: 'bg-sky-700',
-                      },
-                      {
-                        label: 'Usato — PALMUCCI SRL',
-                        count: analytics.usatoPalmucciSrlNetto,
-                        barClass: 'bg-amber-500',
-                      },
-                    ].map((row) => {
+                    {(activeCompany === 'NUOVA 4M SRL'
+                      ? [
+                          {
+                            label: 'Nuovo',
+                            count: analytics.nuovoNetto,
+                            barClass: 'bg-[#0B1F42]',
+                          },
+                          {
+                            label: 'Km Zero vendute',
+                            count: analytics.km0VenduteNetto,
+                            barClass: 'bg-slate-500',
+                          },
+                          {
+                            label: 'Usato',
+                            count: analytics.usatoNetto,
+                            barClass: 'bg-sky-700',
+                          },
+                        ]
+                      : [
+                          {
+                            label: 'Nuovo',
+                            count: analytics.nuovoNetto,
+                            barClass: 'bg-[#0B1F42]',
+                          },
+                          {
+                            label: 'Km Zero vendute',
+                            count: analytics.km0VenduteNetto,
+                            barClass: 'bg-slate-500',
+                          },
+                          {
+                            label: 'Usato — DOTT.M.PALMUCCI SPA',
+                            count: analytics.usatoPalmucciSpaNetto,
+                            barClass: 'bg-sky-700',
+                          },
+                          {
+                            label: 'Usato — PALMUCCI SRL',
+                            count: analytics.usatoPalmucciSrlNetto,
+                            barClass: 'bg-amber-500',
+                          },
+                        ]
+                    ).map((row) => {
                       const pct =
                         analytics.vendutoNetto > 0
                           ? Math.max(0, (row.count / analytics.vendutoNetto) * 100)
@@ -861,7 +882,7 @@ export const BackOfficeReportsWorkspace: React.FC<BackOfficeReportsWorkspaceProp
                     })}
                   </div>
 
-                  {analytics.usatoNetto > 0 && (
+                  {activeCompany === 'PALMUCCI SPA' && analytics.usatoNetto > 0 && (
                     <div className="pt-3 border-t border-slate-100 space-y-1.5">
                       <div className="text-[11px] font-bold text-slate-500">
                         Dettaglio tipologie Usato
@@ -1206,8 +1227,9 @@ export const BackOfficeReportsWorkspace: React.FC<BackOfficeReportsWorkspaceProp
                       Classifica Venditori — Volumi, Margini, Servizi Accessori &amp; F&amp;I
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Include la distinzione tra Usato in carico a DOTT.M.PALMUCCI SPA e Usato in
-                      carico a PALMUCCI SRL.
+                      {activeCompany === 'NUOVA 4M SRL'
+                        ? 'Ripartizione per canale Nuovo, Km Zero e Usato con margini, servizi accessori e penetrazione F&I.'
+                        : 'Include la distinzione tra Usato in carico a DOTT.M.PALMUCCI SPA e Usato in carico a PALMUCCI SRL.'}
                     </p>
                   </div>
                   <div className="text-xs font-mono text-slate-500 tabular-nums">
@@ -1222,10 +1244,16 @@ export const BackOfficeReportsWorkspace: React.FC<BackOfficeReportsWorkspaceProp
                         <th className="py-3 px-4 whitespace-nowrap">Venditore</th>
                         <th className="py-3 px-3 text-right whitespace-nowrap">Nuovo</th>
                         <th className="py-3 px-3 text-right whitespace-nowrap">KM0</th>
-                        <th className="py-3 px-3 text-right whitespace-nowrap">Usato SPA</th>
-                        <th className="py-3 px-3 text-right whitespace-nowrap text-amber-800">
-                          Usato SRL
-                        </th>
+                        {activeCompany === 'NUOVA 4M SRL' ? (
+                          <th className="py-3 px-3 text-right whitespace-nowrap">Usato</th>
+                        ) : (
+                          <>
+                            <th className="py-3 px-3 text-right whitespace-nowrap">Usato SPA</th>
+                            <th className="py-3 px-3 text-right whitespace-nowrap text-amber-800">
+                              Usato SRL
+                            </th>
+                          </>
+                        )}
                         <th className="py-3 px-3 text-right whitespace-nowrap">Tot. Vend.</th>
                         <th className="py-3 px-4 text-right whitespace-nowrap">Fatturato Netto</th>
                         <th className="py-3 px-4 text-right whitespace-nowrap">Delta Netto</th>
@@ -1247,12 +1275,20 @@ export const BackOfficeReportsWorkspace: React.FC<BackOfficeReportsWorkspaceProp
                           <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700">
                             {v.km0}
                           </td>
-                          <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700">
-                            {v.usatoSpa}
-                          </td>
-                          <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-amber-800 bg-amber-50/50">
-                            {v.usatoSrl}
-                          </td>
+                          {activeCompany === 'NUOVA 4M SRL' ? (
+                            <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700">
+                              {v.usatoTotale}
+                            </td>
+                          ) : (
+                            <>
+                              <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700">
+                                {v.usatoSpa}
+                              </td>
+                              <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-amber-800 bg-amber-50/50">
+                                {v.usatoSrl}
+                              </td>
+                            </>
+                          )}
                           <td className="py-3 px-3 text-right font-mono tabular-nums font-extrabold text-[#0B1F42]">
                             {v.totaleVenduto}
                           </td>
@@ -1437,18 +1473,29 @@ export const BackOfficeReportsWorkspace: React.FC<BackOfficeReportsWorkspaceProp
                         {analytics.km0VenduteNetto}
                       </span>
                     </div>
-                    <div className="py-2.5 flex items-center justify-between">
-                      <span className="text-slate-600">Usato — DOTT.M.PALMUCCI SPA</span>
-                      <span className="font-mono tabular-nums font-bold text-slate-800">
-                        {analytics.usatoPalmucciSpaNetto}
-                      </span>
-                    </div>
-                    <div className="py-2.5 flex items-center justify-between">
-                      <span className="text-amber-800 font-semibold">Usato — PALMUCCI SRL</span>
-                      <span className="font-mono tabular-nums font-bold text-amber-800">
-                        {analytics.usatoPalmucciSrlNetto}
-                      </span>
-                    </div>
+                    {activeCompany === 'PALMUCCI SPA' ? (
+                      <>
+                        <div className="py-2.5 flex items-center justify-between">
+                          <span className="text-slate-600">Usato — DOTT.M.PALMUCCI SPA</span>
+                          <span className="font-mono tabular-nums font-bold text-slate-800">
+                            {analytics.usatoPalmucciSpaNetto}
+                          </span>
+                        </div>
+                        <div className="py-2.5 flex items-center justify-between">
+                          <span className="text-amber-800 font-semibold">Usato — PALMUCCI SRL</span>
+                          <span className="font-mono tabular-nums font-bold text-amber-800">
+                            {analytics.usatoPalmucciSrlNetto}
+                          </span>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="py-2.5 flex items-center justify-between">
+                        <span className="text-slate-600">Usato</span>
+                        <span className="font-mono tabular-nums font-bold text-slate-800">
+                          {analytics.usatoNetto}
+                        </span>
+                      </div>
+                    )}
                     <div className="py-2.5 flex items-center justify-between bg-slate-50 -mx-5 px-5 font-bold">
                       <span className="text-slate-700">Totale Passaggi Esclusi</span>
                       <span className="font-mono tabular-nums text-slate-900">

@@ -70,7 +70,7 @@ import {
 import { BackOfficeInsideaTabView } from './BackOfficeInsideaTabView';
 import { BackOfficeSaleFormModal } from './BackOfficeSaleFormModal';
 
-export type BackOfficeFiSectionMode = 'venduto' | 'fatturato' | 'insidea';
+export type BackOfficeFiSectionMode = 'venduto' | 'fatturato' | 'insidea' | 'report';
 
 interface BackOfficeFiWorkspaceProps {
   userProfile: UserProfileDoc;
@@ -99,11 +99,13 @@ function saleDocToDraft(sale: BackOfficeSaleDoc): BackOfficeSaleDraft {
     numeroContratto: sale.numeroContratto,
     dataContratto: sale.dataContratto,
     canaleVendita: sale.canaleVendita,
-    tipoUsato: sale.tipoUsato || '',
+    tipoUsato: sale.company === 'PALMUCCI SPA' ? sale.tipoUsato || '' : '',
     usatoInCaricoA:
-      sale.canaleVendita === 'USATO'
+      sale.company === 'PALMUCCI SPA' && sale.canaleVendita === 'USATO'
         ? sale.usatoInCaricoA || 'DOTT.M.PALMUCCI SPA'
         : '',
+    tipoVendita:
+      sale.company === 'NUOVA 4M SRL' ? sale.tipoVendita || 'VENDITA_DIRETTA' : '',
     statoPratica: sale.statoPratica,
     codiceCliente: sale.codiceCliente || '',
     clienteNome: sale.clienteNome,
@@ -604,6 +606,17 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
                   </span>
                 )}
               </button>
+              <button
+                type="button"
+                onClick={() => onChangeMode('report')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  mode === 'report'
+                    ? 'bg-white text-[#0B1F42] shadow-sm'
+                    : 'text-slate-600 hover:text-[#0B1F42]'
+                }`}
+              >
+                d) Report &amp; Statistiche
+              </button>
             </div>
 
             {allowedCompanies.length > 1 && (
@@ -657,7 +670,7 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
               </button>
             )}
 
-            {mode !== 'insidea' && (
+            {(mode === 'venduto' || mode === 'fatturato') && (
               <button
                 type="button"
                 onClick={() =>

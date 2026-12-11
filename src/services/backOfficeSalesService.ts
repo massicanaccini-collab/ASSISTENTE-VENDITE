@@ -38,6 +38,7 @@ import type {
   BackOfficeFiStellantisMultiplierItem,
   BackOfficeFiStruttura,
   BackOfficeFiTipoFinanziamento,
+  BackOfficeNuova4mSaleType,
   BackOfficeRipianamentoSummaryStatus,
   BackOfficeSaleCampaignItem,
   BackOfficeSaleChannel,
@@ -164,7 +165,7 @@ export const BO_SALE_COMPANY_META: Record<
     company: 'NUOVA 4M SRL',
     societa: 'Nuova 4M S.r.l.',
     shortLabel: 'Nuova 4M S.r.l.',
-    brands: ['VOLVO', 'MAZDA', 'DR', 'EVO', 'ALTRO'],
+    brands: ['VOLVO', 'MAZDA', 'DR', 'EVO'],
     defaultSede: 'Sede Nuova 4M · Prato',
   },
 };
@@ -212,6 +213,16 @@ export const BO_USED_TYPE_META: Record<
   IMPERDIBILI: { label: 'Imperdibili', code: 'IM' },
   STOCK_LOCATOR: { label: 'Stock Locator', code: 'SL' },
   USATO_IN_PERMUTA: { label: 'Usato in Permuta', code: 'UP' },
+};
+
+export const BO_NUOVA_4M_SALE_TYPE_ORDER: BackOfficeNuova4mSaleType[] = [
+  'VENDITA_DIRETTA',
+  'DOTT_M_PALMUCCI_SPA',
+];
+
+export const BO_NUOVA_4M_SALE_TYPE_LABELS: Record<BackOfficeNuova4mSaleType, string> = {
+  VENDITA_DIRETTA: 'Vendita Diretta',
+  DOTT_M_PALMUCCI_SPA: 'Dott. M. Palmucci S.p.A.',
 };
 
 export const BO_VEHICLE_AVAILABILITY_LABELS: Record<BackOfficeVehicleAvailability, string> = {
@@ -1140,7 +1151,8 @@ export function getContractNumberPrefix(
   canaleVendita: BackOfficeSaleChannel,
   marca: string,
   tipoUsato?: BackOfficeUsedType | '',
-  dataContratto?: string
+  dataContratto?: string,
+  company?: BackOfficeSaleCompany
 ): {
   prefix: string;
   year: string;
@@ -1155,6 +1167,17 @@ export function getContractNumberPrefix(
       : String(new Date().getFullYear());
 
   if (canaleVendita === 'USATO') {
+    if (company === 'NUOVA 4M SRL') {
+      const baseCode = 'VOUS';
+      return {
+        prefix: `${year}${baseCode}`,
+        year,
+        baseCode,
+        channelCode: 'VO',
+        detailCode: 'US',
+        detailLabel: 'Usato',
+      };
+    }
     const validUsedType: BackOfficeUsedType =
       tipoUsato && tipoUsato in BO_USED_TYPE_META ? tipoUsato : 'IMPERDIBILI';
     const meta = BO_USED_TYPE_META[validUsedType];
@@ -1344,6 +1367,38 @@ export function canEditBackOfficeSaleForCompany(
   company: BackOfficeSaleCompany
 ): boolean {
   return canManageBackOfficeContractsPlatform(userProfile, company);
+}
+
+/**
+ * Permesso di inserimento nuovi contratti Venduto:
+ * - Ruolo Back Office abilitato sulla società (Palmucci / Nuova 4M)
+ * - Oppure amministratore proprietario (massi.canaccini@gmail.com) per Nuova 4M S.r.l.
+ */
+export function canCreateBackOfficeVendutoForCompany(
+  userProfile: UserProfileDoc | null | undefined,
+  company: BackOfficeSaleCompany
+): boolean {
+  if (!userProfile || !userProfile.active) return false;
+  return (
+    canManageBackOfficeContractsPlatform(userProfile, company) ||
+    (isBackOfficeOwnerAdmin(userProfile) && company === 'NUOVA 4M SRL')
+  );
+}
+
+/**
+ * Permesso di modifica dei contratti Venduto esistenti:
+ * - Ruolo Back Office abilitato sulla società (Palmucci / Nuova 4M)
+ * - Oppure amministratore proprietario (massi.canaccini@gmail.com)
+ */
+export function canModifyBackOfficeVendutoForCompany(
+  userProfile: UserProfileDoc | null | undefined,
+  company: BackOfficeSaleCompany
+): boolean {
+  if (!userProfile || !userProfile.active) return false;
+  return (
+    canManageBackOfficeContractsPlatform(userProfile, company) ||
+    isBackOfficeOwnerAdmin(userProfile)
+  );
 }
 
 export function canOwnerEditSaleFromFiVenduto(
@@ -3369,9 +3424,22 @@ function buildValidatedPayload(
     throw new Error('Inserisci marca e modello del veicolo.');
   }
 
+  let tipoVendita: BackOfficeNuova4mSaleType | '' = '';
+  if (draft.company === 'NUOVA 4M SRL' && !options?.allowKm0Campaigns) {
+    if (
+      draft.tipoVendita !== 'VENDITA_DIRETTA' &&
+      draft.tipoVendita !== 'DOTT_M_PALMUCCI_SPA'
+    ) {
+      throw new Error(
+        'Per i contratti Nuova 4M S.r.l. seleziona il Tipo Vendita: Vendita Diretta oppure Dott. M. Palmucci S.p.A.'
+      );
+    }
+    tipoVendita = draft.tipoVendita;
+  }
+
   let tipoUsato: BackOfficeUsedType | '' = '';
   let usatoInCaricoA: BackOfficeUsedOwnerCompany | '' = '';
-  if (draft.canaleVendita === 'USATO') {
+  if (draft.canaleVendita === 'USATO' && draft.company === 'PALMUCCI SPA') {
     if (!draft.tipoUsato || !(draft.tipoUsato in BO_USED_TYPE_META)) {
       throw new Error(
         'Per le vendite Usato seleziona la tipologia: Imperdibili, Stock Locator o Usato in Permuta.'
@@ -3440,6 +3508,7 @@ function buildValidatedPayload(
     canaleVendita: draft.canaleVendita,
     tipoUsato,
     usatoInCaricoA,
+    tipoVendita,
     statoPratica: draft.statoPratica || 'CONTRATTO',
     // Anagrafica Cliente
     codiceCliente: draft.codiceCliente.trim().slice(0, 40),
@@ -3555,7 +3624,7 @@ export async function createBackOfficeSale(
   draft: BackOfficeSaleDraft,
   userProfile: UserProfileDoc
 ): Promise<{ id: string; numeroContratto: string }> {
-  if (!canEditBackOfficeSaleForCompany(userProfile, draft.company)) {
+  if (!canCreateBackOfficeVendutoForCompany(userProfile, draft.company)) {
     throw new Error('Non hai i permessi Back Office per registrare vendite per questa società.');
   }
 
@@ -3573,7 +3642,8 @@ export async function createBackOfficeSale(
     base.canaleVendita,
     base.marca,
     base.tipoUsato,
-    base.dataContratto
+    base.dataContratto,
+    base.company
   );
   const counterId = buildCounterDocId(base.company, prefix);
   const counterPath = `${BO_SALES_COUNTERS_COLLECTION}/${counterId}`;
@@ -3852,7 +3922,7 @@ export async function updateBackOfficeSale(
   }
 ): Promise<void> {
   const canEdit =
-    canEditBackOfficeSaleForCompany(userProfile, draft.company) ||
+    canModifyBackOfficeVendutoForCompany(userProfile, draft.company) ||
     Boolean(options?.allowOwnerFiVendutoEdit && isBackOfficeOwnerAdmin(userProfile));
   if (!canEdit) {
     throw new Error('Non hai i permessi Back Office per modificare vendite di questa società.');
@@ -3933,6 +4003,7 @@ export async function quickMarkCampaignSettled(
       canaleVendita: sale.canaleVendita,
       tipoUsato: sale.tipoUsato || '',
       usatoInCaricoA: sale.usatoInCaricoA || '',
+      tipoVendita: sale.tipoVendita || '',
       statoPratica: sale.statoPratica,
       codiceCliente: sale.codiceCliente || '',
       clienteNome: sale.clienteNome,
@@ -4051,6 +4122,7 @@ function buildNegativeStornoPayload(
     canaleVendita: original.canaleVendita,
     tipoUsato: original.tipoUsato || '',
     usatoInCaricoA: original.usatoInCaricoA || '',
+    tipoVendita: original.tipoVendita || '',
     statoPratica: 'ANNULLATA' as BackOfficeSalePracticeStatus,
     tipoMovimento,
     contrattoOrigineId: original.id,
@@ -4144,7 +4216,7 @@ export async function cancelBackOfficeSaleWithStorno(
   dataStorno: string,
   userProfile: UserProfileDoc
 ): Promise<{ stornoId: string; stornoNumeroContratto: string }> {
-  if (!canEditBackOfficeSaleForCompany(userProfile, originalSale.company)) {
+  if (!canModifyBackOfficeVendutoForCompany(userProfile, originalSale.company)) {
     throw new Error('Non hai i permessi Back Office per annullare contratti di questa società.');
   }
   if (isStornoContract(originalSale)) {
@@ -4209,7 +4281,7 @@ export async function varyBackOfficeSaleDifferentMonth(
   newSaleId: string;
   newNumeroContratto: string;
 }> {
-  if (!canEditBackOfficeSaleForCompany(userProfile, originalSale.company)) {
+  if (!canModifyBackOfficeVendutoForCompany(userProfile, originalSale.company)) {
     throw new Error('Non hai i permessi Back Office per variare contratti di questa società.');
   }
   if (isStornoContract(originalSale)) {
@@ -4233,7 +4305,8 @@ export async function varyBackOfficeSaleDifferentMonth(
     base.canaleVendita,
     base.marca,
     base.tipoUsato,
-    base.dataContratto
+    base.dataContratto,
+    base.company
   );
   const counterId = buildCounterDocId(base.company, prefix);
   const counterPath = `${BO_SALES_COUNTERS_COLLECTION}/${counterId}`;
@@ -5187,7 +5260,8 @@ export async function purgeBackOfficeSalesAndCounters(
         sale.canaleVendita,
         sale.marca,
         sale.tipoUsato,
-        sale.dataContratto
+        sale.dataContratto,
+        sale.company
       );
       if (/^([0-9]{4})?[A-Z]{4}$/.test(prefix)) {
         counterIds.add(buildCounterDocId(company, prefix));
@@ -5263,11 +5337,20 @@ export function exportBackOfficeSalesToExcel(
     Mediazione: s.hasMediazione ? 'SI' : 'NO',
     Salonista: s.hasMediazione ? s.salonistaNome || '' : '',
     Tipo: BO_SALE_CHANNEL_LABELS[s.canaleVendita],
-    'Tipo Usato':
-      s.canaleVendita === 'USATO' && s.tipoUsato && s.tipoUsato in BO_USED_TYPE_META
-        ? BO_USED_TYPE_META[s.tipoUsato].label
-        : '',
-    'Usato in carico a': s.canaleVendita === 'USATO' ? s.usatoInCaricoA || '' : '',
+    ...(company === 'NUOVA 4M SRL'
+      ? {
+          'Tipo Vendita':
+            s.tipoVendita && s.tipoVendita in BO_NUOVA_4M_SALE_TYPE_LABELS
+              ? BO_NUOVA_4M_SALE_TYPE_LABELS[s.tipoVendita]
+              : '',
+        }
+      : {
+          'Tipo Usato':
+            s.canaleVendita === 'USATO' && s.tipoUsato && s.tipoUsato in BO_USED_TYPE_META
+              ? BO_USED_TYPE_META[s.tipoUsato].label
+              : '',
+          'Usato in carico a': s.canaleVendita === 'USATO' ? s.usatoInCaricoA || '' : '',
+        }),
     Brand: s.marca,
     'Codice MVS': s.codiceMvs || '',
     Modello: s.modello,

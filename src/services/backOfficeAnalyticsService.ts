@@ -795,7 +795,14 @@ export function exportBackOfficeAnalyticsToExcel(
     { Indicatore: 'Venduto Netto Totale', Valore: analytics.vendutoNetto, Dettaglio: `Storni: ${analytics.storniCount}` },
     { Indicatore: 'Venduto Nuovo', Valore: analytics.nuovoNetto, Dettaglio: '' },
     { Indicatore: 'Venduto Km Zero (escluse da immatricolato)', Valore: analytics.km0VenduteNetto, Dettaglio: '' },
-    { Indicatore: 'Venduto Usato Totale (escluso da immatricolato)', Valore: analytics.usatoNetto, Dettaglio: `SPA: ${analytics.usatoPalmucciSpaNetto} · SRL: ${analytics.usatoPalmucciSrlNetto}` },
+    {
+      Indicatore: 'Venduto Usato Totale (escluso da immatricolato)',
+      Valore: analytics.usatoNetto,
+      Dettaglio:
+        company === 'NUOVA 4M SRL'
+          ? ''
+          : `SPA: ${analytics.usatoPalmucciSpaNetto} · SRL: ${analytics.usatoPalmucciSrlNetto}`,
+    },
     { Indicatore: 'Immatricolato Effettivo Totale', Valore: analytics.immatricolatoTotale, Dettaglio: `Nuovo Clienti: ${analytics.immatricolatoNuovoClienti} · KM0 Az.: ${analytics.immatricolatoKm0Aziendali} · Demo Az.: ${analytics.immatricolatoDemoAziendali}` },
     { Indicatore: 'Nuovo in Portafoglio da Immatricolare', Valore: analytics.nuovoDaImmatricolare, Dettaglio: `Pratiche con CCF: ${analytics.praticheConCcf}` },
     { Indicatore: 'Fatturato Netto (€)', Valore: Number(analytics.fatturatoNetto.toFixed(2)), Dettaglio: '' },
@@ -834,8 +841,12 @@ export function exportBackOfficeAnalyticsToExcel(
       Venditore: v.venditore,
       Nuovo: v.nuovo,
       'Km Zero': v.km0,
-      'Usato Palmucci SPA': v.usatoSpa,
-      'Usato Palmucci SRL': v.usatoSrl,
+      ...(company === 'NUOVA 4M SRL'
+        ? { Usato: v.usatoTotale }
+        : {
+            'Usato Palmucci SPA': v.usatoSpa,
+            'Usato Palmucci SRL': v.usatoSrl,
+          }),
       'Totale Venduto': v.totaleVenduto,
       'Fatturato Netto (€)': Number(v.fatturatoNetto.toFixed(2)),
       'Delta Netto (€)': Number(v.deltaNetto.toFixed(2)),

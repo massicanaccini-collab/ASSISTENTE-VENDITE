@@ -20,6 +20,7 @@ import {
   printBackOfficeVendutoRegistry,
 } from '../../services/backOfficePrintService';
 import {
+  BO_NUOVA_4M_SALE_TYPE_LABELS,
   BO_RIPIANAMENTO_SUMMARY_LABELS,
   BO_SALE_CHANNEL_LABELS,
   BO_SALE_COMPANY_META,
@@ -27,7 +28,9 @@ import {
   BO_USED_TYPE_META,
   BO_VEHICLE_AVAILABILITY_LABELS,
   cancelBackOfficeSaleWithStorno,
+  canCreateBackOfficeVendutoForCompany,
   canEditBackOfficeSaleForCompany,
+  canModifyBackOfficeVendutoForCompany,
   createBackOfficeSale,
   createEmptySalesCatalog,
   deleteBackOfficeSale,
@@ -110,6 +113,7 @@ function createInitialDraft(company: BackOfficeSaleCompany): BackOfficeSaleDraft
     canaleVendita: 'NUOVO',
     tipoUsato: '',
     usatoInCaricoA: '',
+    tipoVendita: company === 'NUOVA 4M SRL' ? 'VENDITA_DIRETTA' : '',
     statoPratica: 'CONTRATTO',
     codiceCliente: '',
     clienteNome: '',
@@ -174,11 +178,13 @@ function saleDocToDraft(sale: BackOfficeSaleDoc): BackOfficeSaleDraft {
     numeroContratto: sale.numeroContratto,
     dataContratto: sale.dataContratto,
     canaleVendita: sale.canaleVendita,
-    tipoUsato: sale.tipoUsato || '',
+    tipoUsato: sale.company === 'PALMUCCI SPA' ? sale.tipoUsato || '' : '',
     usatoInCaricoA:
-      sale.canaleVendita === 'USATO'
+      sale.company === 'PALMUCCI SPA' && sale.canaleVendita === 'USATO'
         ? sale.usatoInCaricoA || 'DOTT.M.PALMUCCI SPA'
         : '',
+    tipoVendita:
+      sale.company === 'NUOVA 4M SRL' ? sale.tipoVendita || 'VENDITA_DIRETTA' : '',
     statoPratica: sale.statoPratica,
     codiceCliente: sale.codiceCliente || '',
     clienteNome: sale.clienteNome,
@@ -359,6 +365,8 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
   }, []);
 
   const canEditActiveCompany = canEditBackOfficeSaleForCompany(userProfile, activeCompany);
+  const canCreateVenduto = canCreateBackOfficeVendutoForCompany(userProfile, activeCompany);
+  const canModifyVenduto = canModifyBackOfficeVendutoForCompany(userProfile, activeCompany);
   const companyMeta = BO_SALE_COMPANY_META[activeCompany];
 
   const availableMonths = useMemo(() => {
@@ -403,6 +411,9 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
         s.telaio,
         s.targa,
         s.usatoInCaricoA,
+        s.tipoVendita && s.tipoVendita in BO_NUOVA_4M_SALE_TYPE_LABELS
+          ? BO_NUOVA_4M_SALE_TYPE_LABELS[s.tipoVendita]
+          : '',
         s.permutaTarga,
         s.sede,
         s.finanziaria,
@@ -676,16 +687,21 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
           <div className="space-y-1">
             <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500">
               1° Gestione Contratti Back Office · a) Venduto · {companyMeta.societa} ·{' '}
-              {canEditActiveCompany ? 'Operatività Piena' : 'Solo Visione'}
+              {canEditActiveCompany
+                ? 'Operatività Piena'
+                : canCreateVenduto
+                  ? 'Inserimento e Modifica Venduto Abilitati'
+                  : isOwnerAdmin
+                    ? 'Modifica Venduto Abilitata'
+                    : 'Solo Visione'}
             </div>
             <h1 className="font-display text-2xl sm:text-[26px] font-extrabold text-[#0B1F42] tracking-tight">
               Registro Contratti Venduto — {companyMeta.shortLabel}
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 max-w-3xl leading-relaxed">
-              Registrazione vendite con numerazione automatica, servizi accessori, OCF, campagne
-              previste e gestione <strong>Variazioni</strong> (modifica diretta nel mese o storno
-              negativo + nuovo contratto su mese diverso) e <strong>Annullamenti</strong> a storno
-              totale.
+              Registrazione vendite con numerazione automatica, servizi accessori, OCF e gestione{' '}
+              <strong>Variazioni</strong> (modifica diretta nel mese o storno negativo + nuovo
+              contratto su mese diverso) e <strong>Annullamenti</strong> a storno totale.
             </p>
           </div>
 
@@ -749,7 +765,7 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
               </button>
             )}
 
-            {canEditActiveCompany && (
+            {canCreateVenduto && (
               <button
                 type="button"
                 onClick={handleOpenCreateModal}
@@ -762,40 +778,59 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
           </div>
         </div>
 
-        {/* Dedicated 2-Company Selector (PALMUCCI SPA & NUOVA 4M SRL ONLY) */}
+        {/* Dedicated Company Selector (only multi-company roles see both; company referents see only their own company) */}
         <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-2.5">
-            {allowedCompanies.map((comp) => {
-              const selected = comp === activeCompany;
-              const logoKey = comp === 'PALMUCCI SPA' ? 'palmucci' : 'nuova-4m';
-              return (
-                <button
-                  key={comp}
-                  type="button"
-                  onClick={() => {
-                    setActiveCompany(comp);
-                    setMonthFilter('ALL');
-                  }}
-                  className={`flex items-center gap-3 px-4 py-2.5 rounded-xl border transition-all cursor-pointer ${
-                    selected
-                      ? 'bg-[#F1F5F9] border-[#0B1F42] ring-1 ring-[#0B1F42]/20'
-                      : 'bg-white border-slate-200 hover:border-slate-300 opacity-75 hover:opacity-100'
-                  }`}
-                >
-                  <DealershipCompanyLogo companyId={logoKey} size="sm" />
-                  <div className="text-left">
-                    <div className="font-display text-xs font-extrabold text-[#0B1F42] whitespace-nowrap">
-                      {BO_SALE_COMPANY_META[comp].societa}
+            {allowedCompanies.length > 1 ? (
+              allowedCompanies.map((comp) => {
+                const selected = comp === activeCompany;
+                const logoKey = comp === 'PALMUCCI SPA' ? 'palmucci' : 'nuova-4m';
+                return (
+                  <button
+                    key={comp}
+                    type="button"
+                    onClick={() => {
+                      setActiveCompany(comp);
+                      setMonthFilter('ALL');
+                    }}
+                    className={`flex items-center gap-3 px-4 py-2.5 rounded-xl border transition-all cursor-pointer ${
+                      selected
+                        ? 'bg-[#F1F5F9] border-[#0B1F42] ring-1 ring-[#0B1F42]/20'
+                        : 'bg-white border-slate-200 hover:border-slate-300 opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    <DealershipCompanyLogo companyId={logoKey} size="sm" />
+                    <div className="text-left">
+                      <div className="font-display text-xs font-extrabold text-[#0B1F42] whitespace-nowrap">
+                        {BO_SALE_COMPANY_META[comp].societa}
+                      </div>
+                      <div className="text-[11px] text-slate-500 whitespace-nowrap">
+                        {comp === 'PALMUCCI SPA'
+                          ? 'Stellantis · Leapmotor · Mitsubishi · DFSK · FAWCAR'
+                          : 'Volvo · Mazda · DR · EVO'}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-500 whitespace-nowrap">
-                      {comp === 'PALMUCCI SPA'
-                        ? 'Stellantis · Leapmotor · Mitsubishi · DFSK · FAWCAR'
-                        : 'Volvo · Mazda · DR · EVO'}
-                    </div>
+                  </button>
+                );
+              })
+            ) : (
+              <div className="flex items-center gap-3 px-4 py-2.5 rounded-xl border bg-[#F1F5F9] border-[#0B1F42]/25">
+                <DealershipCompanyLogo
+                  companyId={activeCompany === 'PALMUCCI SPA' ? 'palmucci' : 'nuova-4m'}
+                  size="sm"
+                />
+                <div className="text-left">
+                  <div className="font-display text-xs font-extrabold text-[#0B1F42] whitespace-nowrap">
+                    {companyMeta.societa}
                   </div>
-                </button>
-              );
-            })}
+                  <div className="text-[11px] text-slate-500 whitespace-nowrap">
+                    {activeCompany === 'PALMUCCI SPA'
+                      ? 'Stellantis · Leapmotor · Mitsubishi · DFSK · FAWCAR'
+                      : 'Volvo · Mazda · DR · EVO'}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="text-xs text-slate-500 font-medium">
@@ -1033,7 +1068,9 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
                     const serviziMargine = sale.totaleMargineServiziAccessori ?? 0;
 
                     const isPalmucciSrlUsed =
-                      sale.canaleVendita === 'USATO' && sale.usatoInCaricoA === 'PALMUCCI SRL';
+                      sale.company === 'PALMUCCI SPA' &&
+                      sale.canaleVendita === 'USATO' &&
+                      sale.usatoInCaricoA === 'PALMUCCI SRL';
 
                     const rowClass = storno
                       ? 'bg-red-50/80 hover:bg-red-50 border-l-4 border-l-[#B00014] align-top'
@@ -1087,24 +1124,41 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
                           <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
                             {formatDateIT(sale.dataContratto)} ·{' '}
                             {BO_SALE_CHANNEL_LABELS[sale.canaleVendita]}
-                            {sale.canaleVendita === 'USATO' &&
+                            {sale.company === 'PALMUCCI SPA' &&
+                            sale.canaleVendita === 'USATO' &&
                             sale.tipoUsato &&
                             sale.tipoUsato in BO_USED_TYPE_META
                               ? ` (${BO_USED_TYPE_META[sale.tipoUsato].label})`
                               : ''}
                           </div>
 
-                          {sale.canaleVendita === 'USATO' && sale.usatoInCaricoA && (
-                            <div
-                              className={`mt-1 inline-block px-2 py-0.5 rounded text-[10px] font-extrabold tracking-wide uppercase ${
-                                sale.usatoInCaricoA === 'PALMUCCI SRL'
-                                  ? 'bg-amber-200/90 text-amber-950 border border-amber-400'
-                                  : 'bg-slate-100 text-slate-700 border border-slate-200'
-                              }`}
-                            >
-                              In carico: {sale.usatoInCaricoA}
-                            </div>
-                          )}
+                          {sale.company === 'NUOVA 4M SRL' &&
+                            sale.tipoVendita &&
+                            sale.tipoVendita in BO_NUOVA_4M_SALE_TYPE_LABELS && (
+                              <div
+                                className={`mt-1 text-[10px] font-extrabold tracking-wide uppercase ${
+                                  sale.tipoVendita === 'DOTT_M_PALMUCCI_SPA'
+                                    ? 'text-[#B00014]'
+                                    : 'text-[#0B1F42]'
+                                }`}
+                              >
+                                Tipo vendita: {BO_NUOVA_4M_SALE_TYPE_LABELS[sale.tipoVendita]}
+                              </div>
+                            )}
+
+                          {sale.company === 'PALMUCCI SPA' &&
+                            sale.canaleVendita === 'USATO' &&
+                            sale.usatoInCaricoA && (
+                              <div
+                                className={`mt-1 inline-block px-2 py-0.5 rounded text-[10px] font-extrabold tracking-wide uppercase ${
+                                  sale.usatoInCaricoA === 'PALMUCCI SRL'
+                                    ? 'bg-amber-200/90 text-amber-950 border border-amber-400'
+                                    : 'bg-slate-100 text-slate-700 border border-slate-200'
+                                }`}
+                              >
+                                In carico: {sale.usatoInCaricoA}
+                              </div>
+                            )}
 
                           {storno && sale.contrattoOrigineNumero && (
                             <div className="text-[10px] font-mono font-bold text-[#B00014] mt-0.5">
@@ -1299,7 +1353,7 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
                               <Printer className="w-3.5 h-3.5" />
                               <span>Stampa</span>
                             </button>
-                            {canEditActiveCompany && !storno && !reversed ? (
+                            {canModifyVenduto && !storno && !reversed ? (
                               <>
                                 <button
                                   type="button"
@@ -1366,7 +1420,7 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
         editingSaleId={editingSaleId}
         draft={draft}
         setDraft={setDraft}
-        canEdit={canEditActiveCompany && !modalReadOnly}
+        canEdit={(editingSaleId ? canModifyVenduto : canCreateVenduto || canModifyVenduto) && !modalReadOnly}
         userProfile={userProfile}
         catalog={catalog}
         staffList={staffList}
@@ -1387,10 +1441,14 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
         variationSourceMonth={variationSourceSale?.meseCompetenza || ''}
         variationReason={variationReason}
         onChangeVariationReason={setVariationReason}
-        onOpenCatalogImport={(targetTab) => {
-          setCatalogModalTab(targetTab);
-          setCatalogModalOpen(true);
-        }}
+        onOpenCatalogImport={
+          canEditActiveCompany
+            ? (targetTab) => {
+                setCatalogModalTab(targetTab);
+                setCatalogModalOpen(true);
+              }
+            : undefined
+        }
       />
 
       {/* Focused Contract Annullamento Confirmation Modal */}
