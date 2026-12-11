@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   BookmarkPlus,
   Car,
   Check,
@@ -13,7 +14,6 @@ import {
   Sparkles,
   Trash2,
   UserCheck,
-  X,
 } from 'lucide-react';
 import { printBackOfficeSingleContract } from '../../services/backOfficePrintService';
 import {
@@ -434,67 +434,76 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
       : BO_PRIMARY_CHANNELS;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[1px] flex items-center justify-center p-2 sm:p-5">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[94vh] flex flex-col overflow-hidden">
-        {/* Modal Header */}
-        <div
-          className={`px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4 ${
-            isCrossMonthVariation ? 'bg-amber-50/90' : 'bg-slate-50/70'
+    <div className="fixed inset-0 z-50 bg-slate-50 flex flex-col overflow-hidden">
+      <div className="w-full h-full flex flex-col overflow-hidden">
+        {/* Full-Screen Operational Header */}
+        <header
+          className={`px-4 sm:px-8 py-3.5 border-b shrink-0 ${
+            isCrossMonthVariation
+              ? 'bg-amber-950 text-white border-amber-800'
+              : 'bg-[#0B1F42] text-white border-white/10'
           }`}
         >
-          <div>
-            <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500">
-              {companyMeta.societa} ·{' '}
-              {isCrossMonthVariation
-                ? `Variazione da ${variationSourceContractNumber} · Nuovo N° ${contractPreview.prefix}•••• + Storno ST-${variationSourceContractNumber}`
-                : editingSaleId
-                  ? `Contratto ${draft.numeroContratto || 'n.d.'}`
-                  : `Nuovo Contratto · Serie automatica ${contractPreview.prefix}0001+`}
+          <div className="max-w-7xl mx-auto w-full flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Torna indietro</span>
+              </button>
+              <div className="h-7 w-px bg-white/15 hidden sm:block shrink-0" aria-hidden="true" />
+              <div className="min-w-0">
+                <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-300 truncate">
+                  {companyMeta.societa} ·{' '}
+                  {isCrossMonthVariation
+                    ? `Variazione da ${variationSourceContractNumber} · Nuovo N° ${contractPreview.prefix}•••• + Storno ST-${variationSourceContractNumber}`
+                    : editingSaleId
+                      ? `Contratto ${draft.numeroContratto || 'n.d.'}`
+                      : `Nuovo Contratto · Serie automatica ${contractPreview.prefix}0001+`}
+                </div>
+                <h2 className="font-display text-lg sm:text-xl font-extrabold text-white truncate">
+                  {isCrossMonthVariation
+                    ? `Variazione Contratto Mese Diverso (Storno + Nuovo)`
+                    : isSameMonthVariation
+                      ? `Variazione Contratto Stesso Mese — ${draft.numeroContratto}`
+                      : editingSaleId
+                        ? canEdit
+                          ? formMode === 'fi'
+                            ? 'Gestione Pratica Finanziamento F&I'
+                            : 'Gestione Contratto Venduto & Campagne'
+                          : 'Dettaglio Contratto (Solo Visione)'
+                        : 'Inserimento Nuova Vendita Back Office'}
+                </h2>
+              </div>
             </div>
-            <h2 className="font-display text-lg font-extrabold text-[#0B1F42]">
-              {isCrossMonthVariation
-                ? `Variazione Contratto Mese Diverso (Storno + Nuovo)`
-                : isSameMonthVariation
-                  ? `Variazione Contratto Stesso Mese — ${draft.numeroContratto}`
-                  : editingSaleId
-                    ? canEdit
-                      ? formMode === 'fi'
-                        ? 'Gestione Pratica Finanziamento F&I'
-                        : 'Gestione Contratto Venduto & Campagne'
-                      : 'Dettaglio Contratto (Solo Visione)'
-                    : 'Inserimento Nuova Vendita Back Office'}
-            </h2>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  printBackOfficeSingleContract(
+                    draft,
+                    userProfile.displayName || userProfile.email,
+                    formMode === 'fi'
+                      ? '2° Gestione Finanziamenti F.&I. Manager'
+                      : '1° Gestione Contratti Back Office · Scheda Contratto'
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Stampa Scheda</span>
+              </button>
+            </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() =>
-                printBackOfficeSingleContract(
-                  draft,
-                  userProfile.displayName || userProfile.email,
-                  formMode === 'fi'
-                    ? '2° Gestione Finanziamenti F.&I. Manager'
-                    : '1° Gestione Contratti Back Office · Scheda Contratto'
-                )
-              }
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-[#0B1F42] text-xs font-bold text-[#0B1F42] transition-colors cursor-pointer"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Stampa Scheda</span>
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-2 rounded-lg text-slate-500 hover:bg-slate-200/70 hover:text-[#0B1F42] cursor-pointer"
-              aria-label="Chiudi scheda vendita"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
+        </header>
 
-        {/* Modal Form Body */}
-        <form onSubmit={onSubmit} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
+        {/* Full-Screen Form (Scrollable Body + Pinned Footer) */}
+        <form onSubmit={onSubmit} className="flex-1 flex flex-col min-h-0">
+          <div className="flex-1 overflow-y-auto bg-slate-50 px-4 sm:px-8 py-6 sm:py-8">
+            <div className="max-w-7xl mx-auto w-full bg-white border border-slate-200 rounded-xl p-5 sm:p-8 space-y-6">
           {isSameMonthVariation && canEdit && (
             <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 text-xs text-[#0B1F42] leading-relaxed">
               <strong>Variazione nel medesimo mese di registrazione:</strong> il contratto{' '}
@@ -2361,57 +2370,61 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
             />
           </div>
 
-          {/* Modal Sticky Footer Controls */}
-          <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              {editingSaleId && isBackOfficeOwnerAdmin(userProfile) && (
-                confirmDeleteInModal ? (
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-[#B00014]">
-                      Confermi eliminazione definitiva?
-                    </span>
-                    <button
-                      type="button"
-                      disabled={deleting}
-                      onClick={onDelete}
-                      className="px-3 py-1.5 rounded-lg bg-[#B00014] hover:bg-red-800 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
-                    >
-                      {deleting ? 'Elimino...' : 'Sì, elimina'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteInModal(false)}
-                      className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-600 cursor-pointer"
-                    >
-                      Annulla
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDeleteInModal(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-[#B00014] hover:bg-red-50 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Elimina Vendita</span>
-                  </button>
-                )
-              )}
             </div>
+          </div>
 
-            <div className="flex items-center gap-2.5 ml-auto">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:border-[#0B1F42] text-xs font-bold text-slate-700 cursor-pointer"
-              >
-                {canEdit ? 'Annulla' : 'Chiudi'}
-              </button>
+          {/* Sticky Full-Screen Footer Controls */}
+          <footer className="px-4 sm:px-8 py-3.5 bg-white border-t border-slate-200 shrink-0">
+            <div className="max-w-7xl mx-auto w-full flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:border-[#0B1F42] text-xs font-bold text-slate-700 hover:text-[#0B1F42] cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>{canEdit ? 'Annulla e Torna indietro' : 'Torna indietro'}</span>
+                </button>
+                {editingSaleId && isBackOfficeOwnerAdmin(userProfile) && (
+                  confirmDeleteInModal ? (
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-[#B00014]">
+                        Confermi eliminazione definitiva?
+                      </span>
+                      <button
+                        type="button"
+                        disabled={deleting}
+                        onClick={onDelete}
+                        className="px-3 py-1.5 rounded-lg bg-[#B00014] hover:bg-red-800 text-white text-xs font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                      >
+                        {deleting ? 'Elimino...' : 'Sì, elimina'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteInModal(false)}
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-600 cursor-pointer whitespace-nowrap"
+                      >
+                        Annulla
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteInModal(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-[#B00014] hover:bg-red-50 cursor-pointer whitespace-nowrap"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Elimina Vendita</span>
+                    </button>
+                  )
+                )}
+              </div>
+
               {canEdit && (
                 <button
                   type="submit"
                   disabled={saving}
-                  className={`px-5 py-2.5 rounded-xl text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 shadow-xs ${
+                  className={`px-6 py-2.5 rounded-xl text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 shadow-xs whitespace-nowrap shrink-0 ${
                     isCrossMonthVariation
                       ? 'bg-[#B00014] hover:bg-red-800'
                       : 'bg-[#0B1F42] hover:bg-[#B00014]'
@@ -2429,7 +2442,7 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                 </button>
               )}
             </div>
-          </div>
+          </footer>
         </form>
       </div>
     </div>

@@ -30,6 +30,8 @@ const CONTENT_W = PAGE_W - MARGIN_X * 2; // 188mm
 const COL_GAP = 3.5;
 const HALF_W = (CONTENT_W - COL_GAP) / 2; // 92.25mm
 
+export const RIEPILOGO_PRESENTAZIONE_FIXED_COST = 60;
+
 export interface RiepilogoScontiTotals {
   prezzoKmZero: number;
   quotaUsatoRiferimento: number;
@@ -39,6 +41,8 @@ export interface RiepilogoScontiTotals {
   totaleScontiExtra: number;
   totaleScontiConcessionaria: number;
   totaleIncentivi: number;
+  costoMediazione: number;
+  costoPresentazione: number;
   totaleTeorico: number;
   delta: number;
 }
@@ -96,8 +100,19 @@ export function computeRiepilogoScontiTotals(data: RiepilogoScontiData): Riepilo
     0
   );
 
+  const costoMediazione =
+    data.hasMediazione && Number.isFinite(data.mediazioneCosto)
+      ? Math.max(0, Number(data.mediazioneCosto))
+      : 0;
+  const costoPresentazione = data.hasPresentazione ? RIEPILOGO_PRESENTAZIONE_FIXED_COST : 0;
+
   const totaleTeorico =
-    quotaUsatoRiferimento + scontoKm + totaleScontiConcessionaria + totaleIncentivi;
+    quotaUsatoRiferimento +
+    scontoKm +
+    totaleScontiConcessionaria +
+    totaleIncentivi +
+    costoMediazione +
+    costoPresentazione;
   const totaleEffettivo = Number.isFinite(data.totaleEffettivo) ? data.totaleEffettivo : 0;
   const delta = totaleEffettivo - totaleTeorico;
 
@@ -110,6 +125,8 @@ export function computeRiepilogoScontiTotals(data: RiepilogoScontiData): Riepilo
     totaleScontiExtra,
     totaleScontiConcessionaria,
     totaleIncentivi,
+    costoMediazione,
+    costoPresentazione,
     totaleTeorico,
     delta,
   };
@@ -1137,6 +1154,43 @@ export function downloadRiepilogoScontiPdf(
   }
 
   // =========================================================================
+  // MEDIAZIONE & PRESENTAZIONE (se presenti, sommati al Totale Teorico)
+  // =========================================================================
+  if (data.hasMediazione || data.hasPresentazione) {
+    const mpH = 10.2;
+    doc.setFillColor(...AMBER_BG);
+    doc.setDrawColor(245, 158, 11);
+    doc.setLineWidth(0.32);
+    doc.roundedRect(MARGIN_X, y, CONTENT_W, mpH, 1.4, 1.4, 'FD');
+
+    const mpParts: string[] = [];
+    if (data.hasMediazione) {
+      const salonista = (data.mediazioneNomeSalonista || '').trim() || 'Non indicato';
+      mpParts.push(
+        `MEDIAZIONE — Salonista: ${salonista} (${formatEuroSafe(totals.costoMediazione)})`
+      );
+    }
+    if (data.hasPresentazione) {
+      const presentatore = (data.presentazioneNome || '').trim() || 'Non indicato';
+      mpParts.push(
+        `PRESENTAZIONE — Presentatore: ${presentatore} (${formatEuroSafe(totals.costoPresentazione)} auto)`
+      );
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.2);
+    doc.setTextColor(...AMBER_TEXT);
+    doc.text('COSTI AGGIUNTIVI AL TOTALE (MEDIAZIONE / PRESENTAZIONE)', MARGIN_X + 3, y + 4.1);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.1);
+    doc.setTextColor(...INK);
+    doc.text(clampText(doc, safeText(mpParts.join('   |   ')), CONTENT_W - 6), MARGIN_X + 3, y + 8.1);
+
+    y += mpH + 2.2;
+  }
+
+  // =========================================================================
   // CHIUSURA & QUADRATURA ECONOMICA
   // =========================================================================
   const card7H = 26.8;
@@ -1165,10 +1219,13 @@ export function downloadRiepilogoScontiPdf(
     align: 'center',
   });
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(5.5);
+  doc.setFontSize(5.3);
   doc.setTextColor(...SLATE_500);
+  const extraMpSuffix =
+    totals.costoMediazione > 0 || totals.costoPresentazione > 0 ? ' + Med./Pres.' : '';
   doc.text(
-    isNuova ? 'Usato + Sconti Conc. + Incentivi' : 'Usato + Sconto Km0 + Sconti + Incentivi',
+    (isNuova ? 'Usato + Sconti Conc. + Incentivi' : 'Usato + Sconto Km0 + Sconti + Incentivi') +
+      extraMpSuffix,
     MARGIN_X + colW3 / 2,
     y + 17.8,
     { align: 'center' }

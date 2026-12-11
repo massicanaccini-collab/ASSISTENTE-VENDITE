@@ -17,6 +17,7 @@ import {
   isEligibleForCampaignsCollection,
   isEligibleForImmatricolatoStats,
   isFiPaymentMethod,
+  isManualFiLiquidazione,
   isStornoContract,
 } from './backOfficeSalesService';
 
@@ -473,7 +474,7 @@ export function computeBackOfficeAnalytics(
   // 1. PASSATA VENDUTO NETTO (contratti clienti — esclude auto-immatricolazioni)
   // --------------------------------------------------------------------------
   for (const s of sales) {
-    if (isAutoImmatricolazione(s)) continue;
+    if (isAutoImmatricolazione(s) || isManualFiLiquidazione(s)) continue;
     if (!matchesSede(s, filters)) continue;
 
     const saleMonth = s.meseCompetenza || s.dataContratto?.slice(0, 7) || '';

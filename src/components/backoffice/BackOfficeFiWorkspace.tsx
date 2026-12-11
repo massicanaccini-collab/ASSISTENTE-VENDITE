@@ -3,9 +3,11 @@ import {
   AlertTriangle,
   CheckCircle2,
   Edit3,
+  FileCheck2,
   FileSpreadsheet,
   Landmark,
   Lock,
+  Plus,
   Printer,
   Search,
   ShieldCheck,
@@ -13,6 +15,8 @@ import {
   X,
 } from 'lucide-react';
 import {
+  buildFiLiquidazioneArchivioPdfInputFromSale,
+  printBackOfficeFiLiquidazioneArchivioPdf,
   printBackOfficeFiRegistry,
   printBackOfficeSingleContract,
 } from '../../services/backOfficePrintService';
@@ -22,26 +26,39 @@ import {
   BO_SALE_COMPANY_META,
   BO_SALE_PAYMENT_LABELS,
   BO_SALE_PRACTICE_STATUS_LABELS,
+  computeFiMargineNettoPratica,
+  computeFiScadenzaFinanziamento,
   createEmptySalesCatalog,
   deleteBackOfficeSale,
   getAllowedBackOfficeSaleCompanies,
   isBackOfficeOwnerAdmin,
   isContractReversed,
+  isFiFinancingRegistered,
   isFiManagerUser,
   isFiPaymentMethod,
+  isManualFiLiquidazione,
   isStornoContract,
   subscribeBackOfficeSales,
   subscribeBackOfficeSalesCatalog,
+  updateBackOfficeSale,
 } from '../../services/backOfficeSalesService';
+import { subscribeActiveStaffDirectory } from '../../services/vgfService';
 import type {
   BackOfficeSaleCompany,
   BackOfficeSaleDoc,
+  BackOfficeSaleDraft,
   BackOfficeSalesCatalogDoc,
+  StaffDirectoryEntryDoc,
   UserProfileDoc,
 } from '../../types';
 import { DealershipCompanyLogo } from '../BrandLogos';
-import { BackOfficeFiPracticeModal } from './BackOfficeFiPracticeModal';
+import { BackOfficeFiLiquidazioneModal } from './BackOfficeFiLiquidazioneModal';
+import {
+  BackOfficeFiPracticeModal,
+  type ManualLiquidazioneModalConfig,
+} from './BackOfficeFiPracticeModal';
 import { BackOfficeFiTariffeImportModal } from './BackOfficeFiTariffeImportModal';
+import { BackOfficeSaleFormModal } from './BackOfficeSaleFormModal';
 
 export type BackOfficeFiSectionMode = 'venduto' | 'fatturato';
 
@@ -66,14 +83,76 @@ function formatDateIT(isoDate: string): string {
   return `${d}/${m}/${y}`;
 }
 
-function isSaleFatturata(sale: BackOfficeSaleDoc): boolean {
-  return Boolean(
-    sale.statoPratica === 'FATTURATA' ||
-      sale.statoPratica === 'CONSEGNATA' ||
-      sale.statoPratica === 'IMMATRICOLATA' ||
-      sale.targa?.trim() ||
-      sale.dataCcf?.trim()
-  );
+function saleDocToDraft(sale: BackOfficeSaleDoc): BackOfficeSaleDraft {
+  return {
+    company: sale.company,
+    numeroContratto: sale.numeroContratto,
+    dataContratto: sale.dataContratto,
+    canaleVendita: sale.canaleVendita,
+    tipoUsato: sale.tipoUsato || '',
+    usatoInCaricoA:
+      sale.canaleVendita === 'USATO'
+        ? sale.usatoInCaricoA || 'DOTT.M.PALMUCCI SPA'
+        : '',
+    statoPratica: sale.statoPratica,
+    codiceCliente: sale.codiceCliente || '',
+    clienteNome: sale.clienteNome,
+    comuneResidenza: sale.comuneResidenza || '',
+    provinciaResidenza: sale.provinciaResidenza || '',
+    clienteTelefono: sale.clienteTelefono || '',
+    clienteEmail: sale.clienteEmail || '',
+    venditoreNome: sale.venditoreNome,
+    hasMediazione: Boolean(sale.hasMediazione),
+    salonistaNome: sale.salonistaNome || '',
+    sede: sale.sede,
+    marca: sale.marca,
+    codiceMvs: sale.codiceMvs || '',
+    modello: sale.modello,
+    codiceModello: sale.codiceModello || '',
+    allestimento: sale.allestimento || '',
+    codiceAllestimento: sale.codiceAllestimento || '',
+    disponibilitaVeicolo:
+      sale.canaleVendita === 'NUOVO' ? sale.disponibilitaVeicolo || 'STOCK' : '',
+    telaio: sale.telaio,
+    targa: sale.targa,
+    dataImmatricolazione: sale.dataImmatricolazione,
+    numeroCcf: sale.numeroCcf || '',
+    dataCcf: sale.dataCcf || '',
+    dataConsegna: '',
+    serviziAccessori: Array.isArray(sale.serviziAccessori)
+      ? sale.serviziAccessori.map((s) => ({ ...s }))
+      : [],
+    modalitaPagamento: sale.modalitaPagamento,
+    finanziaria: sale.finanziaria,
+    prezzoListino: sale.prezzoListino,
+    prezzoVendita: sale.prezzoVendita,
+    fatturato: sale.fatturato ?? sale.prezzoVendita,
+    delta: sale.delta ?? 0,
+    scontoApplicato: sale.scontoApplicato,
+    hasPermuta: Boolean(sale.hasPermuta ?? (sale.valorePermuta > 0 || sale.permutaMarca)),
+    valorePermuta: sale.valorePermuta,
+    hasRottamazione: sale.hasRottamazione,
+    permutaMarca: sale.permutaMarca || '',
+    permutaModello: sale.permutaModello || '',
+    permutaTarga: sale.permutaTarga || '',
+    permutaDataImmatricolazione: sale.permutaDataImmatricolazione || '',
+    permutaDestinazione: sale.permutaDestinazione || (sale.hasRottamazione ? 'ROTTAMAZIONE' : ''),
+    permutaIntestatarioDiverso: Boolean(sale.permutaIntestatarioDiverso),
+    permutaGradoParentela: sale.permutaGradoParentela || '',
+    permutaIntestatarioNome: sale.permutaIntestatarioNome || '',
+    dataOcf: sale.dataOcf || '',
+    importoFatturaAcquisto: sale.importoFatturaAcquisto ?? 0,
+    fiFinanziaria: sale.fiFinanziaria || sale.finanziaria || '',
+    fiImportoFinanziato: sale.fiImportoFinanziato ?? 0,
+    fiDurataMesi: sale.fiDurataMesi ?? 0,
+    fiServizi: sale.fiServizi || '',
+    fiRemunerativita: sale.fiRemunerativita ?? 0,
+    fiNote: sale.fiNote || '',
+    fiUpdatedByUid: sale.fiUpdatedByUid || '',
+    fiUpdatedByName: sale.fiUpdatedByName || '',
+    campagne: sale.campagne.map((c) => ({ ...c })),
+    noteBackOffice: sale.noteBackOffice,
+  };
 }
 
 export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
@@ -90,6 +169,15 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
   const [ownerDeleteTarget, setOwnerDeleteTarget] = useState<BackOfficeSaleDoc | null>(null);
   const [ownerDeleting, setOwnerDeleting] = useState(false);
 
+  // Owner-only direct contract edit modal on Finanziamenti Venduto
+  const [staffList, setStaffList] = useState<StaffDirectoryEntryDoc[]>([]);
+  const [ownerEditSaleId, setOwnerEditSaleId] = useState<string | null>(null);
+  const [ownerEditDraft, setOwnerEditDraft] = useState<BackOfficeSaleDraft | null>(null);
+  const [ownerEditSaving, setOwnerEditSaving] = useState(false);
+  const [ownerEditDeleting, setOwnerEditDeleting] = useState(false);
+  const [ownerEditError, setOwnerEditError] = useState<string | null>(null);
+  const [ownerEditConfirmDelete, setOwnerEditConfirmDelete] = useState(false);
+
   const [activeCompany, setActiveCompany] = useState<BackOfficeSaleCompany>(
     allowedCompanies[0] || 'PALMUCCI SPA'
   );
@@ -102,9 +190,16 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
 
   const [monthFilter, setMonthFilter] = useState<string>('ALL');
   const [paymentFilter, setPaymentFilter] = useState<string>('ALL');
+  const [liqStatusFilter, setLiqStatusFilter] = useState<'ALL' | 'DA_LIQUIDARE' | 'LIQUIDATA'>(
+    'ALL'
+  );
   const [searchQuery, setSearchQuery] = useState<string>('');
 
+  // Full-screen operational sheets
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
+  const [selectedLiqSaleId, setSelectedLiqSaleId] = useState<string | null>(null);
+  const [manualLiqModal, setManualLiqModal] = useState<ManualLiquidazioneModalConfig | null>(null);
+
   const [tariffeImportOpen, setTariffeImportOpen] = useState(false);
   const [tariffeInitialTab, setTariffeInitialTab] = useState<'tariffe' | 'multipliers'>('tariffe');
   const [tariffeInitialFinanziaria, setTariffeInitialFinanziaria] = useState<string>('');
@@ -124,6 +219,11 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
       setActiveCompany(allowedCompanies[0]);
     }
   }, [allowedCompanies, activeCompany]);
+
+  useEffect(() => {
+    setMonthFilter('ALL');
+    setLiqStatusFilter('ALL');
+  }, [mode, activeCompany]);
 
   useEffect(() => {
     setLoading(true);
@@ -147,6 +247,15 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
     return () => unsub();
   }, [activeCompany]);
 
+  useEffect(() => {
+    if (!isOwnerAdmin) {
+      setStaffList([]);
+      return;
+    }
+    const unsub = subscribeActiveStaffDirectory((items) => setStaffList(items));
+    return () => unsub();
+  }, [isOwnerAdmin]);
+
   const companyMeta = BO_SALE_COMPANY_META[activeCompany];
 
   const activeNonCancelled = useMemo(
@@ -165,30 +274,47 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
     [activeNonCancelled]
   );
 
+  // a) Venduto: contratti normali Rateale/Leasing/Noleggio (escluse liquidazioni manuali fuori venduto)
+  // b) Fatturato: RICERCA SOLO SUI FINANZIAMENTI REGISTRATI (inclusi manuali 2027)
   const modeScopedSales = useMemo(
     () =>
       mode === 'fatturato'
-        ? fiEligibleSales.filter((s) => isSaleFatturata(s))
-        : fiEligibleSales,
+        ? fiEligibleSales.filter((s) => isFiFinancingRegistered(s))
+        : fiEligibleSales.filter((s) => !isManualFiLiquidazione(s)),
     [fiEligibleSales, mode]
   );
 
+  const getRowMonth = (s: BackOfficeSaleDoc): string => {
+    if (mode === 'fatturato' && s.fiDataLiquidazione && s.fiDataLiquidazione.length >= 7) {
+      return s.fiDataLiquidazione.slice(0, 7);
+    }
+    return s.meseCompetenza || '';
+  };
+
   const availableMonths = useMemo(() => {
     const set = new Set<string>();
-    for (const s of fiEligibleSales) {
-      if (s.meseCompetenza) set.add(s.meseCompetenza);
+    for (const s of modeScopedSales) {
+      const m = getRowMonth(s);
+      if (m) set.add(m);
     }
     return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [fiEligibleSales]);
+  }, [modeScopedSales, mode]);
 
   const filteredRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return modeScopedSales.filter((s) => {
-      if (monthFilter !== 'ALL' && s.meseCompetenza !== monthFilter) return false;
+      if (monthFilter !== 'ALL' && getRowMonth(s) !== monthFilter) return false;
       if (paymentFilter !== 'ALL' && s.modalitaPagamento !== paymentFilter) return false;
+      if (mode === 'fatturato') {
+        if (liqStatusFilter === 'LIQUIDATA' && !s.fiLiquidazioneRegistrata) return false;
+        if (liqStatusFilter === 'DA_LIQUIDARE' && s.fiLiquidazioneRegistrata) return false;
+      }
       if (!q) return true;
       return [
         s.numeroContratto,
+        s.fiProtocolloLiquidazione,
+        s.fiNumeroContrattoFinanziamento,
+        s.fiDataLiquidazione,
         s.codiceCliente,
         s.clienteNome,
         s.comuneResidenza,
@@ -199,6 +325,7 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
         s.marca,
         s.modello,
         s.targa,
+        s.telaio,
         s.fiFinanziaria,
         s.fiProdotto,
         s.fiTariffa,
@@ -210,57 +337,129 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
         .toLowerCase()
         .includes(q);
     });
-  }, [modeScopedSales, monthFilter, paymentFilter, searchQuery]);
+  }, [modeScopedSales, monthFilter, paymentFilter, liqStatusFilter, searchQuery, mode]);
 
   const kpis = useMemo(() => {
     let volumeFinanziato = 0;
+    let totaleLiquidato = 0;
     let remunerativitaTot = 0;
     let compilateFi = 0;
+    let liquidateCount = 0;
 
     for (const s of filteredRows) {
       const importo = s.fiCapitaleFinanziato || s.fiImportoDaLiquidare || s.fiImportoFinanziato || 0;
-      const remTot = s.fiTotaleRemunerazione ?? s.fiRemunerativita ?? 0;
+      const mn = computeFiMargineNettoPratica(s);
       volumeFinanziato += importo;
-      remunerativitaTot += remTot;
-      if (
-        s.fiFinanziaria ||
-        importo > 0 ||
-        s.fiStruttura ||
-        s.fiProdotto ||
-        remTot !== 0 ||
-        (s.fiGettoniExtra ?? 0) > 0 ||
-        (s.fiRistornoSpese ?? 0) > 0 ||
-        s.fiServizi
-      ) {
+      remunerativitaTot += mn.margineNetto;
+      if (isFiFinancingRegistered(s)) {
         compilateFi += 1;
+      }
+      if (s.fiLiquidazioneRegistrata) {
+        liquidateCount += 1;
+        totaleLiquidato += s.fiImportoLiquidato ?? 0;
       }
     }
 
-    const totalBaseForPenetration =
-      mode === 'fatturato'
-        ? activeNonCancelled.filter((s) => isSaleFatturata(s)).length
-        : activeNonCancelled.length;
+    const vendutoBaseCount = activeNonCancelled.filter((s) => !isManualFiLiquidazione(s)).length;
     const penetrationPct =
-      totalBaseForPenetration > 0
-        ? Math.round((modeScopedSales.length / totalBaseForPenetration) * 1000) / 10
+      vendutoBaseCount > 0
+        ? Math.round((modeScopedSales.length / vendutoBaseCount) * 1000) / 10
         : 0;
 
     return {
       pratiche: filteredRows.length,
       compilateFi,
+      liquidateCount,
+      daLiquidareCount: Math.max(0, filteredRows.length - liquidateCount),
       volumeFinanziato,
+      totaleLiquidato,
       remunerativitaTot,
       penetrationPct,
     };
-  }, [filteredRows, mode, activeNonCancelled, modeScopedSales.length]);
+  }, [filteredRows, activeNonCancelled, modeScopedSales.length]);
 
   const selectedSale = useMemo(
     () => (selectedSaleId ? sales.find((s) => s.id === selectedSaleId) || null : null),
     [sales, selectedSaleId]
   );
 
-  const handleOpenPractice = (sale: BackOfficeSaleDoc) => {
+  const selectedLiqSale = useMemo(
+    () => (selectedLiqSaleId ? sales.find((s) => s.id === selectedLiqSaleId) || null : null),
+    [sales, selectedLiqSaleId]
+  );
+
+  const handleOpenVendutoPractice = (sale: BackOfficeSaleDoc) => {
     setSelectedSaleId(sale.id);
+  };
+
+  const handleOpenLiquidazioneForSale = (sale: BackOfficeSaleDoc) => {
+    if (isManualFiLiquidazione(sale)) {
+      setManualLiqModal({ company: sale.company, editingSale: sale });
+    } else {
+      setSelectedLiqSaleId(sale.id);
+    }
+  };
+
+  const handleOpenOwnerEdit = (sale: BackOfficeSaleDoc) => {
+    if (!isOwnerAdmin || mode !== 'venduto') return;
+    setOwnerEditSaleId(sale.id);
+    setOwnerEditDraft(saleDocToDraft(sale));
+    setOwnerEditError(null);
+    setOwnerEditConfirmDelete(false);
+  };
+
+  const handleCloseOwnerEdit = () => {
+    if (ownerEditSaving || ownerEditDeleting) return;
+    setOwnerEditSaleId(null);
+    setOwnerEditDraft(null);
+    setOwnerEditError(null);
+    setOwnerEditConfirmDelete(false);
+  };
+
+  const handleSubmitOwnerEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isOwnerAdmin || !ownerEditSaleId || !ownerEditDraft) return;
+    setOwnerEditSaving(true);
+    setOwnerEditError(null);
+    try {
+      await updateBackOfficeSale(ownerEditSaleId, ownerEditDraft, userProfile, {
+        allowOwnerFiVendutoEdit: true,
+        preserveExistingFiFields: true,
+      });
+      setFeedbackMsg(
+        `Contratto ${ownerEditDraft.numeroContratto} aggiornato correttamente (dati F&I preservati).`
+      );
+      setOwnerEditSaleId(null);
+      setOwnerEditDraft(null);
+      setOwnerEditConfirmDelete(false);
+    } catch (err) {
+      setOwnerEditError(
+        err instanceof Error ? err.message : 'Errore durante il salvataggio delle modifiche.'
+      );
+    } finally {
+      setOwnerEditSaving(false);
+    }
+  };
+
+  const handleDeleteFromOwnerEdit = async () => {
+    if (!isOwnerAdmin || !ownerEditSaleId || !ownerEditDraft) return;
+    setOwnerEditDeleting(true);
+    setOwnerEditError(null);
+    try {
+      await deleteBackOfficeSale(ownerEditSaleId, ownerEditDraft.company, userProfile);
+      setFeedbackMsg(
+        `Scrittura ${ownerEditDraft.numeroContratto} eliminata definitivamente dal database.`
+      );
+      setOwnerEditSaleId(null);
+      setOwnerEditDraft(null);
+      setOwnerEditConfirmDelete(false);
+    } catch (err) {
+      setOwnerEditError(
+        err instanceof Error ? err.message : 'Errore durante eliminazione definitiva.'
+      );
+    } finally {
+      setOwnerEditDeleting(false);
+    }
   };
 
   const handleConfirmOwnerDeleteRow = async () => {
@@ -291,17 +490,19 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
               2° Gestione Finanziamenti F.&amp;I. Manager <span aria-hidden="true">/</span>{' '}
               {mode === 'venduto' ? 'a) Venduto' : 'b) Fatturato'}
               <span aria-hidden="true"> · </span>
-              {isFiManager ? 'Modifica F&I abilitata' : 'Solo lettura (modifica riservata F&I Manager)'}
+              {isFiManager
+                ? 'Modifica F&I abilitata'
+                : 'Solo lettura (modifica riservata F&I Manager)'}
             </div>
             <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#0B1F42] tracking-tight">
               {mode === 'venduto'
                 ? `Finanziamenti Venduto — ${companyMeta.shortLabel}`
-                : `Finanziamenti Fatturato — ${companyMeta.shortLabel}`}
+                : `Finanziamenti Fatturato & Liquidazioni — ${companyMeta.shortLabel}`}
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 max-w-3xl">
               {mode === 'venduto'
                 ? 'Tutti i contratti con pagamento Rateale, Leasing o Noleggio inseriti dal Back Office, con finanziaria, importo finanziato, servizi e remuneratività F&I.'
-                : 'Pratiche Rateali, Leasing e Noleggio su vetture già targate / immatricolate / fatturate per il controllo del fatturato e della remuneratività maturata.'}
+                : 'Ricerca esclusiva sui finanziamenti registrati per convalida liquidazione con controllo importo e rilascio protocollo automatico, più inserimento manuale liquidazioni fuori Venduto.'}
             </p>
           </div>
 
@@ -356,6 +557,17 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
               </div>
             )}
 
+            {mode === 'fatturato' && isFiManager && (
+              <button
+                type="button"
+                onClick={() => setManualLiqModal({ company: activeCompany, editingSale: null })}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B1F42] hover:bg-[#16346B] text-white text-xs font-extrabold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5 text-amber-300" />
+                <span>Nuova Liquidazione Manuale</span>
+              </button>
+            )}
+
             {isFiManager && (
               <button
                 type="button"
@@ -394,52 +606,89 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
         </div>
 
         {/* KPI Strip */}
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mt-5 pt-5 border-t border-slate-100">
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-            <div className="text-xs text-slate-500">
-              {mode === 'venduto' ? 'Pratiche Venduto' : 'Pratiche Fatturato'}
+        {mode === 'fatturato' ? (
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mt-5 pt-5 border-t border-slate-100">
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+              <div className="text-xs text-slate-500">Finanziamenti Registrati</div>
+              <div className="font-mono tabular-nums text-2xl font-extrabold text-[#0B1F42] mt-1">
+                {kpis.pratiche}
+              </div>
             </div>
-            <div className="font-mono tabular-nums text-2xl font-extrabold text-[#0B1F42] mt-1">
-              {kpis.pratiche}
+            <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
+              <div className="text-xs text-emerald-800">Liquidazioni Registrate</div>
+              <div className="font-mono tabular-nums text-2xl font-extrabold text-emerald-700 mt-1">
+                {kpis.liquidateCount}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+              <div className="text-xs text-slate-500">In Attesa Liquidazione</div>
+              <div className="font-mono tabular-nums text-2xl font-extrabold text-[#0B1F42] mt-1">
+                {kpis.daLiquidareCount}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+              <div className="text-xs text-slate-500">Totale Liquidato</div>
+              <div className="font-mono tabular-nums text-lg font-extrabold text-[#0B1F42] mt-1.5">
+                {formatEuro(kpis.totaleLiquidato)}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 col-span-2 lg:col-span-1">
+              <div className="text-xs text-slate-500">Margine Netto F&amp;I</div>
+              <div
+                className={`font-mono tabular-nums text-lg font-extrabold mt-1.5 ${
+                  kpis.remunerativitaTot < 0 ? 'text-[#B00014]' : 'text-emerald-700'
+                }`}
+              >
+                {formatEuro(kpis.remunerativitaTot)}
+              </div>
             </div>
           </div>
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-            <div className="text-xs text-slate-500">Con Dati F&amp;I Compilati</div>
-            <div className="font-mono tabular-nums text-2xl font-extrabold text-[#0B1F42] mt-1">
-              {kpis.compilateFi}
+        ) : (
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mt-5 pt-5 border-t border-slate-100">
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+              <div className="text-xs text-slate-500">Pratiche Venduto</div>
+              <div className="font-mono tabular-nums text-2xl font-extrabold text-[#0B1F42] mt-1">
+                {kpis.pratiche}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+              <div className="text-xs text-slate-500">Finanziamenti Registrati</div>
+              <div className="font-mono tabular-nums text-2xl font-extrabold text-[#0B1F42] mt-1">
+                {kpis.compilateFi}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+              <div className="text-xs text-slate-500">Penetrazione Finanziaria</div>
+              <div className="font-mono tabular-nums text-2xl font-extrabold text-[#0B1F42] mt-1">
+                {kpis.penetrationPct.toFixed(1)}%
+              </div>
+            </div>
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+              <div className="text-xs text-slate-500">Volume Finanziato</div>
+              <div className="font-mono tabular-nums text-lg font-extrabold text-[#0B1F42] mt-1.5">
+                {formatEuro(kpis.volumeFinanziato)}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 col-span-2 lg:col-span-1">
+              <div className="text-xs text-slate-500">Margine Netto F&amp;I</div>
+              <div
+                className={`font-mono tabular-nums text-lg font-extrabold mt-1.5 ${
+                  kpis.remunerativitaTot < 0 ? 'text-[#B00014]' : 'text-emerald-700'
+                }`}
+              >
+                {formatEuro(kpis.remunerativitaTot)}
+              </div>
             </div>
           </div>
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-            <div className="text-xs text-slate-500">Penetrazione Finanziaria</div>
-            <div className="font-mono tabular-nums text-2xl font-extrabold text-[#0B1F42] mt-1">
-              {kpis.penetrationPct.toFixed(1)}%
-            </div>
-          </div>
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-            <div className="text-xs text-slate-500">Volume Finanziato</div>
-            <div className="font-mono tabular-nums text-lg font-extrabold text-[#0B1F42] mt-1.5">
-              {formatEuro(kpis.volumeFinanziato)}
-            </div>
-          </div>
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 col-span-2 lg:col-span-1">
-            <div className="text-xs text-slate-500">Remuneratività F&amp;I</div>
-            <div
-              className={`font-mono tabular-nums text-lg font-extrabold mt-1.5 ${
-                kpis.remunerativitaTot < 0 ? 'text-[#B00014]' : 'text-emerald-700'
-              }`}
-            >
-              {formatEuro(kpis.remunerativitaTot)}
-            </div>
-          </div>
-        </div>
+        )}
       </section>
 
       {!isFiManager && (
         <div className="bg-slate-50 border border-slate-200 text-slate-700 rounded-xl px-4 py-3 text-xs flex items-center gap-2">
           <Lock className="w-4 h-4 text-slate-500 shrink-0" />
           <span>
-            La modifica dei dati finanziari, servizi e remuneratività è riservata esclusivamente al
-            profilo <strong>F&amp;I Manager</strong>.
+            La modifica dei dati finanziari, servizi, remuneratività e liquidazioni è riservata
+            esclusivamente al profilo <strong>F&amp;I Manager</strong>.
           </span>
         </div>
       )}
@@ -482,12 +731,28 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
               <option value="NOLEGGIO">Noleggio</option>
             </select>
 
+            {mode === 'fatturato' && (
+              <select
+                value={liqStatusFilter}
+                onChange={(e) =>
+                  setLiqStatusFilter(e.target.value as 'ALL' | 'DA_LIQUIDARE' | 'LIQUIDATA')
+                }
+                className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-[#0B1F42]"
+              >
+                <option value="ALL">Tutti gli stati liquidazione</option>
+                <option value="DA_LIQUIDARE">Solo da liquidare</option>
+                <option value="LIQUIDATA">Solo Liquidazione Registrata</option>
+              </select>
+            )}
+
             <select
               value={monthFilter}
               onChange={(e) => setMonthFilter(e.target.value)}
               className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-[#0B1F42]"
             >
-              <option value="ALL">Tutti i mesi</option>
+              <option value="ALL">
+                {mode === 'fatturato' ? 'Tutti i mesi (liq. / comp.)' : 'Tutti i mesi'}
+              </option>
               {availableMonths.map((m) => (
                 <option key={m} value={m}>
                   {m}
@@ -496,13 +761,17 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
             </select>
           </div>
 
-          <div className="relative min-w-[240px]">
+          <div className="relative min-w-[260px]">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cerca contratto, cliente, finanziaria..."
+              placeholder={
+                mode === 'fatturato'
+                  ? 'Cerca protocollo, contr. fin., cliente, targa, telaio...'
+                  : 'Cerca contratto, cliente, finanziaria...'
+              }
               className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-[#0B1F42]"
             />
           </div>
@@ -513,176 +782,496 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
             Caricamento pratiche F&amp;I in corso...
           </div>
         ) : filteredRows.length === 0 ? (
-          <div className="p-12 text-center space-y-2">
+          <div className="p-12 text-center space-y-3">
             <Landmark className="w-8 h-8 text-slate-300 mx-auto" />
             <div className="text-sm font-bold text-[#0B1F42]">
               {mode === 'venduto'
                 ? 'Nessun contratto Rateale, Leasing o Noleggio nel periodo selezionato'
-                : 'Nessuna pratica finanziaria fatturata / targata nel periodo selezionato'}
+                : 'Nessun finanziamento registrato nel filtro selezionato'}
             </div>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              I contratti inseriti dal Back Office con pagamento Rateale, Leasing o Noleggio
-              confluiscono automaticamente qui per la gestione F&amp;I Manager.
+              {mode === 'venduto'
+                ? 'I contratti inseriti dal Back Office con pagamento Rateale, Leasing o Noleggio confluiscono automaticamente qui per la gestione F&I Manager.'
+                : 'In questa sezione compaiono esclusivamente i finanziamenti già registrati in Venduto e le liquidazioni inserite manualmente.'}
             </p>
+            {mode === 'fatturato' && isFiManager && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setManualLiqModal({ company: activeCompany, editingSale: null })}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B1F42] hover:bg-[#16346B] text-white text-xs font-extrabold cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Inserisci Nuova Liquidazione Manuale</span>
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
-                  <th className="py-3 px-4">Contratto / Data</th>
+                  <th className="py-3 px-4">
+                    {mode === 'fatturato' ? 'Contratto / Protocollo' : 'Contratto / Data'}
+                  </th>
                   <th className="py-3 px-4">Cliente &amp; Venditore</th>
-                  <th className="py-3 px-4">Veicolo / Targa</th>
+                  <th className="py-3 px-4">
+                    {mode === 'fatturato' ? 'Veicolo / Targa / Telaio' : 'Veicolo / Targa'}
+                  </th>
                   <th className="py-3 px-4">Formula / Finanziaria</th>
-                  <th className="py-3 px-4 text-right">Finanziato / Mesi</th>
+                  <th className="py-3 px-4 text-right">
+                    {mode === 'fatturato' ? 'Venduto / Liquidato' : 'Finanziato / Mesi'}
+                  </th>
+                  {mode === 'fatturato' && (
+                    <th className="py-3 px-4">Scadenza &amp; Valore Finale</th>
+                  )}
                   <th className="py-3 px-4">Servizi F&amp;I</th>
-                  <th className="py-3 px-4 text-right">Remuneratività</th>
+                  <th className="py-3 px-4 text-right">Margine Netto</th>
                   <th className="py-3 px-4 text-right">Gestione</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredRows.map((sale) => (
-                  <tr
-                    key={sale.id}
-                    onClick={() => handleOpenPractice(sale)}
-                    className="hover:bg-slate-50/80 transition-colors cursor-pointer"
-                  >
-                    <td className="py-3 px-4 align-top">
-                      <div className="font-mono font-bold text-[#0B1F42]">
-                        {sale.numeroContratto}
-                      </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5 font-mono">
-                        {formatDateIT(sale.dataContratto)} ·{' '}
-                        {BO_SALE_PRACTICE_STATUS_LABELS[sale.statoPratica]}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 align-top">
-                      <div className="font-semibold text-slate-900">{sale.clienteNome}</div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
-                        {sale.venditoreNome}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 align-top">
-                      <div className="font-semibold text-slate-900">
-                        {sale.marca} {sale.modello}
-                      </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
-                        {BO_SALE_CHANNEL_LABELS[sale.canaleVendita]}
-                        {sale.targa ? ` · Targa ${sale.targa}` : ' · In attesa targa'}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 align-top">
-                      <div className="font-semibold text-[#0B1F42]">
-                        {sale.fiStruttura
-                          ? BO_FI_STRUTTURA_LABELS[sale.fiStruttura]
-                          : BO_SALE_PAYMENT_LABELS[sale.modalitaPagamento]}
-                        {sale.fiProdotto ? ` · ${sale.fiProdotto}` : ''}
-                      </div>
-                      <div className="text-[11px] text-slate-600 mt-0.5">
-                        {sale.fiFinanziaria || 'Da definire'}
-                        {sale.fiTipoFinanziamento
-                          ? ` · ${sale.fiTipoFinanziamento === 'CAMPAGNA' ? 'Campagna' : 'Standard'}`
-                          : ''}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 align-top text-right font-mono tabular-nums">
-                      <div className="font-bold text-slate-900">
-                        {formatEuro(
-                          sale.fiCapitaleFinanziato ||
-                            sale.fiImportoDaLiquidare ||
-                            sale.fiImportoFinanziato ||
-                            0
-                        )}
-                      </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
-                        {sale.fiStruttura === 'DOPPIO_PERIODO' &&
-                        ((sale.fiDurataPrimoPeriodo ?? 0) > 0 ||
-                          (sale.fiDurataSecondoPeriodo ?? 0) > 0)
-                          ? `${sale.fiDurataPrimoPeriodo || 0}+${sale.fiDurataSecondoPeriodo || 0} mesi`
-                          : (sale.fiStruttura === 'FIDELIZZANTE' ||
-                                sale.fiStruttura === 'LEASING') &&
-                              (sale.fiDurataPrimoPeriodo ?? 0) > 0
-                            ? `${sale.fiDurataPrimoPeriodo} mesi (1° per.)`
-                            : sale.fiDurataMesi
-                              ? `${sale.fiDurataMesi} mesi`
-                              : '—'}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 align-top max-w-[220px]">
-                      <div className="text-slate-700 truncate" title={sale.fiServizi || ''}>
-                        {sale.fiServizi || '—'}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 align-top text-right font-mono tabular-nums">
-                      {(() => {
-                        const remTot = sale.fiTotaleRemunerazione ?? sale.fiRemunerativita ?? 0;
-                        return (
-                          <div
-                            className={`font-bold ${
-                              remTot < 0
-                                ? 'text-[#B00014]'
-                                : remTot > 0
-                                  ? 'text-emerald-700'
-                                  : 'text-slate-400'
-                            }`}
-                          >
-                            {formatEuro(remTot)}
-                          </div>
-                        );
-                      })()}
-                    </td>
-                    <td
-                      className="py-3 px-4 align-top text-right whitespace-nowrap"
-                      onClick={(e) => e.stopPropagation()}
+                {filteredRows.map((sale) => {
+                  const isLiqRegistered = Boolean(sale.fiLiquidazioneRegistrata);
+                  const isManualLiq = isManualFiLiquidazione(sale);
+                  const isRowLocked = mode === 'fatturato' && isLiqRegistered;
+                  const expectedVenduto =
+                    sale.fiImportoDaLiquidare ||
+                    sale.fiCapitaleFinanziato ||
+                    sale.fiImportoFinanziato ||
+                    0;
+                  const liqImporto = sale.fiImportoLiquidato ?? 0;
+                  const liqDelta = Math.round((liqImporto - expectedVenduto) * 100) / 100;
+                  const hasLiqMismatch =
+                    isLiqRegistered && expectedVenduto > 0 && Math.abs(liqDelta) >= 0.01;
+
+                  return (
+                    <tr
+                      key={sale.id}
+                      onClick={
+                        isRowLocked
+                          ? undefined
+                          : () =>
+                              mode === 'fatturato'
+                                ? handleOpenLiquidazioneForSale(sale)
+                                : handleOpenVendutoPractice(sale)
+                      }
+                      className={
+                        isRowLocked
+                          ? 'bg-emerald-50/20 cursor-default'
+                          : 'hover:bg-slate-50/80 transition-colors cursor-pointer'
+                      }
                     >
-                      <div className="inline-flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            printBackOfficeSingleContract(
-                              sale,
-                              userProfile.displayName || userProfile.email,
-                              `2° Gestione Finanziamenti F.&I. Manager · ${mode === 'venduto' ? 'a) Venduto' : 'b) Fatturato'}`
-                            )
-                          }
-                          title="Stampa scheda pratica F&I"
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-[#0B1F42] text-xs font-bold text-slate-600 hover:text-[#0B1F42] transition-colors cursor-pointer"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                          <span>Stampa</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenPractice(sale)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-[#0B1F42] text-xs font-bold text-slate-700 hover:text-[#0B1F42] transition-colors cursor-pointer"
-                        >
-                          {isFiManager ? (
-                            <>
-                              <ShieldCheck className="w-3.5 h-3.5 text-[#B00014]" />
-                              <span>Apri Pratica F&amp;I</span>
-                            </>
-                          ) : (
-                            <>
-                              <Edit3 className="w-3.5 h-3.5" />
-                              <span>Visualizza</span>
-                            </>
+                      <td className="py-3 px-4 align-top">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono font-bold text-[#0B1F42]">
+                            {sale.numeroContratto}
+                          </span>
+                          {isManualLiq && (
+                            <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">
+                              Manuale
+                            </span>
                           )}
-                        </button>
-                        {isOwnerAdmin && (
+                        </div>
+                        {mode === 'fatturato' && sale.fiProtocolloLiquidazione ? (
+                          <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100/80 border border-emerald-300 font-mono text-[11px] font-extrabold text-emerald-900">
+                            <FileCheck2 className="w-3 h-3 text-emerald-700 shrink-0" />
+                            <span>{sale.fiProtocolloLiquidazione}</span>
+                          </div>
+                        ) : null}
+                        <div className="text-[11px] text-slate-500 mt-0.5 font-mono">
+                          {formatDateIT(sale.dataContratto)} ·{' '}
+                          {BO_SALE_PRACTICE_STATUS_LABELS[sale.statoPratica]}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-4 align-top">
+                        <div className="font-semibold text-slate-900">{sale.clienteNome}</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          {sale.venditoreNome}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-4 align-top">
+                        <div className="font-semibold text-slate-900">
+                          {sale.marca} {sale.modello}
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          {BO_SALE_CHANNEL_LABELS[sale.canaleVendita]}
+                          {sale.targa ? ` · Targa ${sale.targa}` : ' · In attesa targa'}
+                        </div>
+                        {mode === 'fatturato' && sale.telaio ? (
+                          <div className="text-[10px] font-mono text-slate-500 mt-0.5">
+                            Telaio {sale.telaio}
+                          </div>
+                        ) : null}
+                      </td>
+
+                      <td className="py-3 px-4 align-top">
+                        <div className="font-semibold text-[#0B1F42]">
+                          {sale.fiStruttura
+                            ? BO_FI_STRUTTURA_LABELS[sale.fiStruttura]
+                            : BO_SALE_PAYMENT_LABELS[sale.modalitaPagamento]}
+                          {sale.fiProdotto ? ` · ${sale.fiProdotto}` : ''}
+                        </div>
+                        <div className="text-[11px] text-slate-600 mt-0.5">
+                          {sale.fiFinanziaria || 'Da definire'}
+                          {sale.fiTipoFinanziamento
+                            ? ` · ${sale.fiTipoFinanziamento === 'CAMPAGNA' ? 'Campagna' : 'Standard'}`
+                            : ''}
+                        </div>
+                        {mode === 'fatturato' && sale.fiNumeroContrattoFinanziamento ? (
+                          <div className="text-[10px] font-mono text-slate-500 mt-0.5">
+                            Contr. Fin.: {sale.fiNumeroContrattoFinanziamento}
+                          </div>
+                        ) : null}
+                      </td>
+
+                      <td className="py-3 px-4 align-top text-right font-mono tabular-nums">
+                        {mode === 'fatturato' ? (
+                          <div className="space-y-0.5">
+                            {isLiqRegistered ? (
+                              <>
+                                <div className="font-extrabold text-emerald-800">
+                                  {formatEuro(liqImporto)}
+                                </div>
+                                <div className="text-[10px] text-slate-500">
+                                  Liq. {formatDateIT(sale.fiDataLiquidazione || '')}
+                                </div>
+                                {expectedVenduto > 0 && (
+                                  <div
+                                    className={`text-[10px] font-bold ${
+                                      hasLiqMismatch ? 'text-amber-700' : 'text-emerald-700'
+                                    }`}
+                                  >
+                                    {hasLiqMismatch
+                                      ? `Delta ${liqDelta > 0 ? '+' : ''}${formatEuro(liqDelta)}`
+                                      : 'Check OK'}
+                                  </div>
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                <div className="font-bold text-slate-900">
+                                  {formatEuro(expectedVenduto)}
+                                </div>
+                                <div className="text-[10px] text-slate-500">
+                                  Previsto in Venduto
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        ) : (
+                          <>
+                            <div className="font-bold text-slate-900">
+                              {formatEuro(
+                                sale.fiCapitaleFinanziato ||
+                                  sale.fiImportoDaLiquidare ||
+                                  sale.fiImportoFinanziato ||
+                                  0
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500 mt-0.5">
+                              {sale.fiStruttura === 'DOPPIO_PERIODO' &&
+                              ((sale.fiDurataPrimoPeriodo ?? 0) > 0 ||
+                                (sale.fiDurataSecondoPeriodo ?? 0) > 0)
+                                ? `${sale.fiDurataPrimoPeriodo || 0}+${sale.fiDurataSecondoPeriodo || 0} mesi`
+                                : (sale.fiStruttura === 'FIDELIZZANTE' ||
+                                      sale.fiStruttura === 'LEASING') &&
+                                    (sale.fiDurataPrimoPeriodo ?? 0) > 0
+                                  ? `${sale.fiDurataPrimoPeriodo} mesi (1° per.)`
+                                  : sale.fiDurataMesi
+                                    ? `${sale.fiDurataMesi} mesi`
+                                    : '—'}
+                            </div>
+                          </>
+                        )}
+                      </td>
+
+                      {mode === 'fatturato' && (
+                        <td className="py-3 px-4 align-top whitespace-nowrap">
+                          {(() => {
+                            const scad = computeFiScadenzaFinanziamento({
+                              fiDataLiquidazione: sale.fiDataLiquidazione,
+                              fiStruttura: sale.fiStruttura,
+                              modalitaPagamento: sale.modalitaPagamento,
+                              fiDurataMesi: sale.fiDurataMesi,
+                              fiDurataPrimoPeriodo: sale.fiDurataPrimoPeriodo,
+                              fiDurataSecondoPeriodo: sale.fiDurataSecondoPeriodo,
+                              fiValoreVgf: sale.fiValoreVgf,
+                              fiValoreMaxirata: sale.fiValoreMaxirata,
+                              fiValoreRiscatto: sale.fiValoreRiscatto,
+                            });
+                            if (!isLiqRegistered || !scad.hasDataLiquidazione) {
+                              return (
+                                <div className="space-y-0.5 text-[11px] text-slate-400">
+                                  <div>Calcolo alla liquidazione</div>
+                                  {scad.highlights.some((h) => h.amount > 0) && (
+                                    <div className="font-mono text-[10px] font-bold text-amber-800">
+                                      {scad.highlights
+                                        .filter((h) => h.amount > 0)
+                                        .map((h) => `${h.shortLabel} ${formatEuro(h.amount)}`)
+                                        .join(' · ')}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            }
+                            return (
+                              <div className="space-y-1 font-mono tabular-nums">
+                                <div className="font-extrabold text-[#0B1F42]">
+                                  {scad.dataScadenza ? (
+                                    <>
+                                      {scad.struttura === 'DOPPIO_PERIODO' ? '1° Per. ' : 'Scad. '}
+                                      {formatDateIT(scad.dataScadenza)}
+                                    </>
+                                  ) : (
+                                    <span className="text-slate-400 font-sans font-semibold">
+                                      Durata n.d.
+                                    </span>
+                                  )}
+                                </div>
+                                {scad.struttura === 'DOPPIO_PERIODO' &&
+                                  scad.dataScadenzaSecondoPeriodo && (
+                                    <div className="text-[11px] font-bold text-indigo-800">
+                                      2° Per. {formatDateIT(scad.dataScadenzaSecondoPeriodo)}
+                                    </div>
+                                  )}
+                                {scad.highlights.length > 0 && (
+                                  <div className="flex flex-wrap gap-1">
+                                    {scad.highlights.map((h) => (
+                                      <span
+                                        key={h.shortLabel}
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-[10px] font-extrabold text-amber-950"
+                                      >
+                                        <span>{h.shortLabel}:</span>
+                                        <span>
+                                          {h.amount > 0 ? formatEuro(h.amount) : 'Da indicare'}
+                                        </span>
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                                <div className="text-[10px] text-slate-500">
+                                  {scad.struttura === 'LEASING' ? '1° can. ' : '1ª rata '}
+                                  {formatDateIT(scad.dataPrimaRata)}
+                                  {scad.durataPrimoPeriodoMesi > 0
+                                    ? ` · ${scad.durataPrimoPeriodoMesi}m`
+                                    : ''}
+                                  {scad.struttura === 'DOPPIO_PERIODO' &&
+                                  scad.durataSecondoPeriodoMesi > 0
+                                    ? `+${scad.durataSecondoPeriodoMesi}m`
+                                    : ''}
+                                </div>
+                              </div>
+                            );
+                          })()}
+                        </td>
+                      )}
+
+                      <td className="py-3 px-4 align-top max-w-[220px]">
+                        <div className="text-slate-700 truncate" title={sale.fiServizi || ''}>
+                          {sale.fiServizi || '—'}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-4 align-top text-right font-mono tabular-nums">
+                        {(() => {
+                          const mn = computeFiMargineNettoPratica(sale);
+                          const hasBreakdown = mn.remunerazioneServizi > 0 || mn.scontoPush > 0;
+                          return (
+                            <div>
+                              <div
+                                className={`font-bold ${
+                                  mn.margineNetto < 0
+                                    ? 'text-[#B00014]'
+                                    : mn.margineNetto > 0
+                                      ? 'text-emerald-700'
+                                      : 'text-slate-400'
+                                }`}
+                              >
+                                {formatEuro(mn.margineNetto)}
+                              </div>
+                              {hasBreakdown && (
+                                <div className="text-[10px] text-slate-500 mt-0.5 space-y-0.5">
+                                  <div>
+                                    Fin. {formatEuro(mn.remunerazioneFinanziamento)}
+                                    {mn.remunerazioneServizi > 0
+                                      ? ` · Serv. ${formatEuro(mn.remunerazioneServizi)}`
+                                      : ''}
+                                  </div>
+                                  {mn.scontoPush > 0 && (
+                                    <div className="text-[#B00014]">
+                                      Push -{formatEuro(mn.scontoPush)}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
+                      </td>
+
+                      <td
+                        className="py-3 px-4 align-top text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex items-center justify-end gap-1.5">
                           <button
                             type="button"
-                            onClick={() => setOwnerDeleteTarget(sale)}
-                            title="Riservato al titolare: elimina definitivamente questa scrittura"
-                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-red-300 bg-white hover:bg-[#B00014] hover:border-[#B00014] hover:text-white text-xs font-bold text-[#B00014] transition-colors cursor-pointer"
+                            onClick={() => {
+                              const opName =
+                                userProfile.displayName || userProfile.email || 'F&I Manager';
+                              if (
+                                mode === 'fatturato' &&
+                                isLiqRegistered &&
+                                sale.fiProtocolloLiquidazione
+                              ) {
+                                printBackOfficeFiLiquidazioneArchivioPdf(
+                                  buildFiLiquidazioneArchivioPdfInputFromSale(sale, opName)
+                                );
+                              } else {
+                                printBackOfficeSingleContract(
+                                  sale,
+                                  opName,
+                                  `2° Gestione Finanziamenti F.&I. Manager · ${mode === 'venduto' ? 'a) Venduto' : 'b) Fatturato'}`
+                                );
+                              }
+                            }}
+                            title={
+                              mode === 'fatturato' && isLiqRegistered
+                                ? 'Scarica PDF archiviazione cartacea con protocollo in evidenza'
+                                : 'Stampa scheda pratica F&I'
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-[#0B1F42] text-xs font-bold text-slate-600 hover:text-[#0B1F42] transition-colors cursor-pointer"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>Elimina</span>
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>
+                              {mode === 'fatturato' && isLiqRegistered ? 'PDF Archivio' : 'Stampa'}
+                            </span>
                           </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+
+                          {mode === 'fatturato' ? (
+                            isLiqRegistered ? (
+                              <>
+                                {/* Stato statico non cliccabile: non apre niente, si apre SOLO da Modifica */}
+                                <span
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-extrabold select-none whitespace-nowrap"
+                                  title="Pratica bloccata: per consultare o modificare usa il tasto Modifica"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                  <span>Liquidazione Registrata</span>
+                                </span>
+                                {isFiManager && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenLiquidazioneForSale(sale)}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#0B1F42]/40 bg-[#0B1F42]/5 hover:bg-[#0B1F42] hover:border-[#0B1F42] hover:text-white text-xs font-bold text-[#0B1F42] transition-colors cursor-pointer whitespace-nowrap"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                    <span>Modifica</span>
+                                  </button>
+                                )}
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenLiquidazioneForSale(sale)}
+                                className={
+                                  isFiManager
+                                    ? 'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#0B1F42] bg-[#0B1F42] hover:bg-[#16346B] text-white text-xs font-extrabold shadow-sm hover:shadow transition-all cursor-pointer whitespace-nowrap'
+                                    : 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-[#0B1F42] text-xs font-bold text-slate-700 hover:text-[#0B1F42] transition-colors cursor-pointer whitespace-nowrap'
+                                }
+                              >
+                                {isFiManager ? (
+                                  <>
+                                    <FileCheck2 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                                    <span>Registra Liquidazione</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Visualizza</span>
+                                  </>
+                                )}
+                              </button>
+                            )
+                          ) : (
+                            <>
+                              {(() => {
+                                const isFiRegistered = isFiFinancingRegistered(sale);
+                                if (isFiRegistered) {
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenVendutoPractice(sale)}
+                                      title={
+                                        sale.fiUpdatedByName
+                                          ? `Finanziamento registrato da ${sale.fiUpdatedByName} — clicca per consultare o modificare`
+                                          : 'Finanziamento registrato — clicca per consultare o modificare'
+                                      }
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100/80 text-emerald-800 text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap"
+                                    >
+                                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                      <span>Finanziamento Registrato</span>
+                                    </button>
+                                  );
+                                }
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenVendutoPractice(sale)}
+                                    className={
+                                      isFiManager
+                                        ? 'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#0B1F42] bg-[#0B1F42] hover:bg-[#16346B] text-white text-xs font-extrabold shadow-sm hover:shadow transition-all cursor-pointer whitespace-nowrap'
+                                        : 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-[#0B1F42] text-xs font-bold text-slate-700 hover:text-[#0B1F42] transition-colors cursor-pointer whitespace-nowrap'
+                                    }
+                                  >
+                                    {isFiManager ? (
+                                      <>
+                                        <ShieldCheck className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                                        <span>Registra Finanziamento Venduto</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                                        <span>Visualizza</span>
+                                      </>
+                                    )}
+                                  </button>
+                                );
+                              })()}
+                              {isOwnerAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenOwnerEdit(sale)}
+                                  title="Riservato esclusivamente al tuo account: modifica i dati del contratto venduto"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#0B1F42]/35 bg-[#0B1F42]/5 hover:bg-[#0B1F42] hover:border-[#0B1F42] hover:text-white text-xs font-bold text-[#0B1F42] transition-colors cursor-pointer"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                  <span>Modifica</span>
+                                </button>
+                              )}
+                            </>
+                          )}
+
+                          {isOwnerAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => setOwnerDeleteTarget(sale)}
+                              title="Riservato al titolare: elimina definitivamente questa scrittura"
+                              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-red-300 bg-white hover:bg-[#B00014] hover:border-[#B00014] hover:text-white text-xs font-bold text-[#B00014] transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Elimina</span>
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -731,16 +1320,57 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
         </div>
       )}
 
+      {/* Full-Screen Venduto Practice Modal OR Manual 2027 Liquidation Modal */}
       <BackOfficeFiPracticeModal
-        sale={selectedSale}
+        sale={manualLiqModal ? null : selectedSale}
+        manualLiquidazione={manualLiqModal}
         mode={mode}
         isFiManager={isFiManager}
         userProfile={userProfile}
         catalog={catalog}
-        onClose={() => setSelectedSaleId(null)}
+        onClose={() => {
+          setSelectedSaleId(null);
+          setManualLiqModal(null);
+        }}
         onSaved={(msg) => setFeedbackMsg(msg)}
         onOpenTariffeImport={isFiManager ? openTariffeModal : undefined}
       />
+
+      {/* Full-Screen Liquidation Validation Modal (for Venduto-registered financings) */}
+      <BackOfficeFiLiquidazioneModal
+        sale={selectedLiqSale}
+        isFiManager={isFiManager}
+        userProfile={userProfile}
+        onClose={() => setSelectedLiqSaleId(null)}
+        onSaved={(msg) => setFeedbackMsg(msg)}
+      />
+
+      {isOwnerAdmin && mode === 'venduto' && ownerEditSaleId && ownerEditDraft && (
+        <BackOfficeSaleFormModal
+          open={true}
+          editingSaleId={ownerEditSaleId}
+          draft={ownerEditDraft}
+          setDraft={(updater) => {
+            setOwnerEditDraft((prev) => {
+              if (!prev) return prev;
+              return typeof updater === 'function' ? updater(prev) : updater;
+            });
+          }}
+          canEdit={true}
+          userProfile={userProfile}
+          catalog={catalog}
+          staffList={staffList}
+          saving={ownerEditSaving}
+          deleting={ownerEditDeleting}
+          formError={ownerEditError}
+          confirmDeleteInModal={ownerEditConfirmDelete}
+          setConfirmDeleteInModal={setOwnerEditConfirmDelete}
+          onClose={handleCloseOwnerEdit}
+          onSubmit={handleSubmitOwnerEdit}
+          onDelete={handleDeleteFromOwnerEdit}
+          formMode="venduto"
+        />
+      )}
 
       {isFiManager && (
         <BackOfficeFiTariffeImportModal

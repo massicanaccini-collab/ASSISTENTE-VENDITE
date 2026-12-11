@@ -52,6 +52,7 @@ import {
 import { isBootstrappedAdminEmail } from '../../services/firestoreService';
 import {
   buildRiepilogoCertificationPdfMeta,
+  buildRiepilogoPalmucciUsatoSollecitoUrls,
   buildRiepilogoWhatsAppUrl,
   canSellerEditReopenedDiscountSummary,
   canUserCertifyDiscountSummary,
@@ -125,6 +126,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
     palmucciCertifierWhatsappNumber: '',
     nuova4mCertifierWhatsappNumber: '',
     palmucciUsatoCertifierWhatsappNumber: '',
+    palmucciUsatoBackupWhatsappNumber: '',
     nuova4mUsatoCertifierWhatsappNumber: '',
   });
 
@@ -159,6 +161,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
   const [waPalmucciInput, setWaPalmucciInput] = useState('');
   const [waNuova4mInput, setWaNuova4mInput] = useState('');
   const [waPalmucciUsatoInput, setWaPalmucciUsatoInput] = useState('');
+  const [waPalmucciUsatoBackupInput, setWaPalmucciUsatoBackupInput] = useState('');
   const [waNuova4mUsatoInput, setWaNuova4mUsatoInput] = useState('');
   const [waSaving, setWaSaving] = useState(false);
   const [waError, setWaError] = useState<string | null>(null);
@@ -198,6 +201,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
       setWaPalmucciInput(next.palmucciCertifierWhatsappNumber);
       setWaNuova4mInput(next.nuova4mCertifierWhatsappNumber);
       setWaPalmucciUsatoInput(next.palmucciUsatoCertifierWhatsappNumber || '');
+      setWaPalmucciUsatoBackupInput(next.palmucciUsatoBackupWhatsappNumber || '');
       setWaNuova4mUsatoInput(next.nuova4mUsatoCertifierWhatsappNumber || '');
     });
     const unsubList = subscribeDiscountSummaries(
@@ -353,6 +357,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
         palmucciCertifierWhatsappNumber: waPalmucciInput,
         nuova4mCertifierWhatsappNumber: waNuova4mInput,
         palmucciUsatoCertifierWhatsappNumber: waPalmucciUsatoInput,
+        palmucciUsatoBackupWhatsappNumber: waPalmucciUsatoBackupInput,
         nuova4mUsatoCertifierWhatsappNumber: waNuova4mUsatoInput,
       });
       setShowWhatsAppModal(false);
@@ -966,6 +971,20 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                     item.tipoVettura
                   );
                   const waSollecito = buildRiepilogoWhatsAppUrl(item, whatsAppConfig, 'SOLLECITO');
+                  const canEditBoRow = canUserEditDiscountSummary(userProfile, item.company);
+                  const isPalmucciRow =
+                    item.company === 'PALMUCCI SPA' || item.company === 'PALMUCCI SRL';
+                  const palmucciUsatoWa = buildRiepilogoPalmucciUsatoSollecitoUrls(
+                    item,
+                    whatsAppConfig,
+                    'SOLLECITO'
+                  );
+                  const showPalmucciUsatoWaRow =
+                    canEditBoRow &&
+                    isPalmucciRow &&
+                    item.status === 'IN_ATTESA' &&
+                    !item.isFrozen &&
+                    ((isUsatoRow && !nuovoSigned) || (!isUsatoRow && needsUsed && !usedSigned));
                   const clienteCognome = (
                     item.clienteCognome ??
                     item.payload?.clienteCognome ??
@@ -1191,6 +1210,32 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                                   <Edit3 className="w-3.5 h-3.5" />
                                   <span>Correggi</span>
                                 </button>
+                              )}
+                              {showPalmucciUsatoWaRow && palmucciUsatoWa.stefanoUrl && (
+                                <a
+                                  href={palmucciUsatoWa.stefanoUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  title={`Sollecita Resp. Usato Stefano Palmucci (${palmucciUsatoWa.stefanoEmail}) su WhatsApp`}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5" />
+                                  <span>WA Stefano</span>
+                                </a>
+                              )}
+                              {showPalmucciUsatoWaRow && palmucciUsatoWa.christianUrl && (
+                                <a
+                                  href={palmucciUsatoWa.christianUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  title={`Sollecita in alternativa Christian Mendola (${palmucciUsatoWa.christianEmail}) su WhatsApp`}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-400 text-emerald-900 text-[11px] font-bold transition-colors"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5" />
+                                  <span>WA Christian</span>
+                                </a>
                               )}
                                 {canPrintRow && (
                                   <button
@@ -1455,16 +1500,34 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
 
               <div className="pt-2 border-t border-slate-100">
                 <label className="block text-xs font-bold text-[#B00014] mb-1">
-                  Usato · Palmucci S.p.A. / S.r.l. — Stefano Palmucci
+                  Usato · Palmucci S.p.A. / S.r.l. — Stefano Palmucci (Responsabile Usato)
                 </label>
                 <p className="text-[11px] text-slate-500 mb-1.5">
-                  {RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL} (sollecito WhatsApp Usato Palmucci).
+                  {RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL} (sollecito WhatsApp da Back Office
+                  Palmucci a Responsabile Usato).
                 </p>
                 <input
                   type="text"
                   value={waPalmucciUsatoInput}
                   onChange={(e) => setWaPalmucciUsatoInput(e.target.value)}
                   placeholder="Es. 393331112233"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono text-slate-900 outline-none focus:border-[#0B1F42]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#B00014] mb-1">
+                  Usato · Palmucci S.p.A. / S.r.l. (Alternativa) — Christian Mendola
+                </label>
+                <p className="text-[11px] text-slate-500 mb-1.5">
+                  {RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL} (sollecito WhatsApp alternativo da Back
+                  Office Palmucci).
+                </p>
+                <input
+                  type="text"
+                  value={waPalmucciUsatoBackupInput}
+                  onChange={(e) => setWaPalmucciUsatoBackupInput(e.target.value)}
+                  placeholder="Es. 393339998877"
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono text-slate-900 outline-none focus:border-[#0B1F42]"
                 />
               </div>

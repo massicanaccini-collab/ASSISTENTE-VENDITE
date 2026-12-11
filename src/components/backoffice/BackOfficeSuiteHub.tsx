@@ -2,9 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  BarChart3,
   FileSpreadsheet,
   Headphones,
   Landmark,
+  Lock,
+  ShieldCheck,
 } from 'lucide-react';
 import { SUITE_ROLE_META } from '../../constants/packages';
 import {
@@ -40,25 +43,102 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
   userProfile,
   resetSignal = 0,
 }) => {
-  const [activeSection, setActiveSection] = useState<BackOfficeSuiteSection>('hub');
+  const isReferenteBdc = userProfile.role === 'referente_bdc';
+  const isDirettoreAmministrativo = userProfile.role === 'direttore_amministrativo';
 
-  // Return to the 3-platform hub whenever the user re-clicks SUITE REPARTO BACK OFFICE in the header
+  const [activeSection, setActiveSection] = useState<BackOfficeSuiteSection>(() => {
+    if (isReferenteBdc) return 'bdc';
+    if (isDirettoreAmministrativo) return 'contratti_report';
+    return 'hub';
+  });
+
+  // Enforce role-locked section if profile switches dynamically
+  useEffect(() => {
+    if (isReferenteBdc) {
+      setActiveSection('bdc');
+    } else if (isDirettoreAmministrativo) {
+      setActiveSection('contratti_report');
+    }
+  }, [isReferenteBdc, isDirettoreAmministrativo]);
+
+  // Return to the 3-platform hub (or locked section) whenever the user re-clicks SUITE REPARTO BACK OFFICE
   useEffect(() => {
     if (resetSignal > 0) {
-      setActiveSection('hub');
+      if (isReferenteBdc) {
+        setActiveSection('bdc');
+      } else if (isDirettoreAmministrativo) {
+        setActiveSection('contratti_report');
+      } else {
+        setActiveSection('hub');
+      }
     }
-  }, [resetSignal]);
+  }, [resetSignal, isReferenteBdc, isDirettoreAmministrativo]);
 
   const allowedCompanies = useMemo(
     () => getAllowedBackOfficeSaleCompanies(userProfile),
     [userProfile]
   );
-  const canEdit = useMemo(() => canEditBackOfficeSales(userProfile), [userProfile]);
+  const canEditPlatform1 = useMemo(() => canEditBackOfficeSales(userProfile), [userProfile]);
   const isFiManager = useMemo(() => isFiManagerUser(userProfile), [userProfile]);
   const roleLabel = SUITE_ROLE_META[userProfile.role]?.label || userProfile.role;
   const companiesText = allowedCompanies
     .map((c) => BO_SALE_COMPANY_META[c].shortLabel)
     .join(' · ');
+
+  // ---------------------------------------------------------------------------
+  // STRICT LOCK 1: Referente BDC -> ONLY 3° Gestione BDC
+  // ---------------------------------------------------------------------------
+  if (isReferenteBdc) {
+    return (
+      <div className="space-y-4">
+        <div className="max-w-[1640px] mx-auto bg-white border border-slate-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0B1F42]">
+              <Headphones className="w-3.5 h-3.5 text-[#B00014]" />
+              <span>Suite Reparto Back Office</span>
+            </span>
+            <span className="text-slate-300" aria-hidden="true">
+              /
+            </span>
+            <span className="text-xs font-bold text-[#0B1F42]">3° Gestione BDC</span>
+          </div>
+          <span className="text-[11px] font-semibold text-slate-600">
+            Profilo Referente BDC · Accesso dedicato alla piattaforma BDC
+          </span>
+        </div>
+        <BackOfficeBdcWorkspace userProfile={userProfile} />
+      </div>
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // STRICT LOCK 2: Direttore Amministrativo -> ONLY Report & Statistiche (All Departments, Read-Only)
+  // ---------------------------------------------------------------------------
+  if (isDirettoreAmministrativo) {
+    return (
+      <div className="space-y-4">
+        <div className="max-w-[1640px] mx-auto bg-white border border-slate-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0B1F42]">
+              <BarChart3 className="w-3.5 h-3.5 text-[#B00014]" />
+              <span>Suite Reparto Back Office</span>
+            </span>
+            <span className="text-slate-300" aria-hidden="true">
+              /
+            </span>
+            <span className="text-xs font-bold text-[#0B1F42]">
+              Report &amp; Statistiche — Tutti i Reparti ({companiesText})
+            </span>
+          </div>
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+            <Lock className="w-3.5 h-3.5 text-slate-400" />
+            <span>Direttore Amministrativo · Consultazione e Reportistica (sola lettura)</span>
+          </span>
+        </div>
+        <BackOfficeReportsWorkspace userProfile={userProfile} />
+      </div>
+    );
+  }
 
   const sectionBreadcrumb = useMemo(() => {
     switch (activeSection) {
@@ -275,35 +355,54 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
   return (
     <div className="max-w-6xl mx-auto py-2 sm:py-6 space-y-7">
       {/* Executive Header */}
-      <section className="bg-[#0B1F42] rounded-2xl p-6 sm:p-8 text-white border border-slate-800 shadow-[0_8px_24px_rgba(11,31,66,0.12)]">
+      <section className="bg-gradient-to-br from-[#0B1F42] via-[#132E5E] to-[#1A1033] rounded-2xl p-6 sm:p-8 text-white border border-slate-800 shadow-[0_10px_30px_rgba(11,31,66,0.18)]">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div className="space-y-2">
-            <div className="text-xs font-medium text-slate-300">
-              {userProfile.displayName} <span aria-hidden="true">·</span> {roleLabel}
-              {companiesText ? (
-                <>
-                  <span aria-hidden="true"> · </span>
-                  {companiesText}
-                </>
-              ) : null}
+          <div className="flex items-start gap-4">
+            <div className="w-13 h-13 rounded-2xl bg-white/12 border border-white/20 flex items-center justify-center shrink-0">
+              <svg
+                viewBox="0 0 36 36"
+                className="w-8 h-8"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              >
+                <rect x="3" y="4" width="30" height="28" rx="5" fill="#FFFFFF" fillOpacity="0.14" stroke="#FFFFFF" strokeWidth="2" />
+                <path d="M3 12H33" stroke="#FFFFFF" strokeWidth="1.8" />
+                <path d="M13 12V32" stroke="#FFFFFF" strokeWidth="1.8" />
+                <rect x="17" y="16" width="11" height="3.5" rx="1.2" fill="#E11D48" />
+                <rect x="17" y="22.5" width="7.5" height="3" rx="1.2" fill="#38BDF8" />
+              </svg>
             </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-              Suite Reparto Back Office
-            </h1>
-            <p className="text-sm text-slate-300 max-w-2xl leading-relaxed">
-              Seleziona la piattaforma operativa dedicata a contratti, immatricolazioni,
-              finanziamenti F.&amp;I. Manager o attività BDC.
-            </p>
+            <div className="space-y-1.5">
+              <div className="text-xs font-medium text-slate-300">
+                {userProfile.displayName} <span aria-hidden="true">·</span> {roleLabel}
+                {companiesText ? (
+                  <>
+                    <span aria-hidden="true"> · </span>
+                    {companiesText}
+                  </>
+                ) : null}
+              </div>
+              <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+                Suite Reparto Back Office
+              </h1>
+              <p className="text-sm text-slate-300 max-w-2xl leading-relaxed">
+                Seleziona la piattaforma operativa dedicata a contratti, immatricolazioni,
+                finanziamenti F.&amp;I. Manager o attività BDC.
+              </p>
+            </div>
           </div>
 
           <div className="text-xs text-slate-300 md:text-right shrink-0">
             <div className="font-semibold text-white">
-              {canEdit ? 'Accesso operativo completo' : 'Accesso in sola visione'}
+              {canEditPlatform1
+                ? '1° Contratti: gestione operativa abilitata'
+                : '1° Contratti: sola consultazione'}
             </div>
-            <div className="text-slate-400 mt-0.5">
+            <div className="text-slate-300/90 mt-0.5">
               {isFiManager
-                ? 'Sezione F&I Manager sbloccata'
-                : 'Sezione F&I riservata a F&I Manager'}
+                ? '2° F&I Manager: sezione operativa sbloccata'
+                : '2° F&I Manager: riservata a F&I Manager'}
             </div>
           </div>
         </div>
@@ -325,6 +424,28 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
               Inserimento vendite con numerazione contratto automatica, gestione permute, OCF,
               targature / CCF e controllo campagne e ripianamenti Casa Madre.
             </p>
+            <div
+              className={`rounded-xl px-3 py-2 text-[11px] font-semibold flex items-center gap-2 ${
+                canEditPlatform1
+                  ? 'bg-emerald-50 border border-emerald-200 text-emerald-900'
+                  : 'bg-slate-50 border border-slate-200 text-slate-600'
+              }`}
+            >
+              {canEditPlatform1 ? (
+                <>
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                  <span>Gestione operativa abilitata ({companiesText})</span>
+                </>
+              ) : (
+                <>
+                  <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  <span>
+                    Gestione esclusiva Back Office Palmucci (operatori abilitati) e Back Office
+                    Nuova 4M
+                  </span>
+                </>
+              )}
+            </div>
           </div>
 
           <div className="space-y-2.5 pt-4 border-t border-slate-100">

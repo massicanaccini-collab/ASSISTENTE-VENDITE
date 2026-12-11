@@ -181,6 +181,7 @@ export function subscribeVgfRequests(
     isBootstrappedAdminEmail(userProfile.email) ||
     userProfile.role === 'admin' ||
     userProfile.role === 'titolare' ||
+    userProfile.role === 'direttore_amministrativo' ||
     userProfile.role === 'back_office';
 
   if (canReadAllVgf) {
@@ -321,6 +322,7 @@ export function subscribeVgfAuditLogs(
     isBootstrappedAdminEmail(userProfile.email) ||
     userProfile.role === 'admin' ||
     userProfile.role === 'titolare' ||
+    userProfile.role === 'direttore_amministrativo' ||
     userProfile.role === 'back_office';
   const colRef = collection(db, 'vgf_requests', requestId, 'audit_log');
 

@@ -34,6 +34,8 @@
             "back_office_palmucci",
             "back_office_nuova4m",
             "titolare",
+            "direttore_amministrativo",
+            "referente_bdc",
             "admin"
           ]
         },
@@ -115,6 +117,8 @@
             "back_office_palmucci",
             "back_office_nuova4m",
             "titolare",
+            "direttore_amministrativo",
+            "referente_bdc",
             "admin"
           ]
         },
@@ -175,6 +179,8 @@
             "back_office_palmucci",
             "back_office_nuova4m",
             "titolare",
+            "direttore_amministrativo",
+            "referente_bdc",
             "admin"
           ]
         },
@@ -749,6 +755,8 @@
             "back_office_palmucci",
             "back_office_nuova4m",
             "titolare",
+            "direttore_amministrativo",
+            "referente_bdc",
             "admin"
           ]
         },
@@ -1544,6 +1552,11 @@
           "pattern": "^$|^[0-9]{8,15}$"
         },
         "palmucciUsatoCertifierWhatsappNumber": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^$|^[0-9]{8,15}$"
+        },
+        "palmucciUsatoBackupWhatsappNumber": {
           "type": "string",
           "maxLength": 20,
           "pattern": "^$|^[0-9]{8,15}$"
@@ -2357,6 +2370,25 @@
         "fiTotaleRemunerazione": {
           "type": "number"
         },
+        "fiAssicurazione": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "fiServiziDettaglio": {
+          "type": "array"
+        },
+        "fiTotaleImportoServizi": {
+          "type": "number"
+        },
+        "fiTotaleRemunerazioneServizi": {
+          "type": "number"
+        },
+        "fiScontoPush": {
+          "type": "number"
+        },
+        "fiMargineNettoPratica": {
+          "type": "number"
+        },
         "fiImportoFinanziato": {
           "type": "number"
         },
@@ -2416,6 +2448,40 @@
         "motivoStorno": {
           "type": "string",
           "maxLength": 300
+        },
+        "fiUpdatedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "fiNumeroContrattoFinanziamento": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "fiDataLiquidazione": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "fiImportoLiquidato": {
+          "type": "number"
+        },
+        "fiProtocolloLiquidazione": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "fiLiquidazioneRegistrata": {
+          "type": "boolean"
+        },
+        "fiLiquidazioneByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "fiLiquidazioneByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "fiLiquidazioneNote": {
+          "type": "string",
+          "maxLength": 1500
         },
         "createdByUid": {
           "type": "string",
@@ -2520,12 +2586,12 @@
     },
     "BackOfficeSaleCounter": {
       "title": "BackOfficeSaleCounter",
-      "description": "Contatore progressivo atomico per la numerazione automatica contratti Back Office (Anno + VN/VD/VO + 2 lettere + 4 cifre) per azienda e prefisso.",
+      "description": "Contatore progressivo atomico per la numerazione automatica contratti Back Office e protocolli liquidazione F&I per azienda e prefisso.",
       "type": "object",
       "properties": {
         "id": {
           "type": "string",
-          "pattern": "^(palmucci_spa|nuova_4m_srl)_([0-9]{4})?[A-Z]{4}$"
+          "pattern": "^(palmucci_spa|nuova_4m_srl)_((([0-9]{4})?[A-Z]{4})|(LIQ_[0-9]{4}_[A-Z0-9]{3}))$"
         },
         "company": {
           "type": "string",
@@ -2533,7 +2599,7 @@
         },
         "prefix": {
           "type": "string",
-          "pattern": "^([0-9]{4})?[A-Z]{4}$"
+          "pattern": "^((([0-9]{4})?[A-Z]{4})|(LIQ_[0-9]{4}_[A-Z0-9]{3}))$"
         },
         "lastSeq": {
           "type": "integer"
@@ -2575,6 +2641,9 @@
           "type": "array"
         },
         "fiFinanziarie": {
+          "type": "array"
+        },
+        "fiAssicurazioni": {
           "type": "array"
         },
         "fiTariffe": {

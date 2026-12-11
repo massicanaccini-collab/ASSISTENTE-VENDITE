@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowLeft,
   CheckCircle2,
   Download,
   Edit3,
@@ -91,6 +92,8 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
 
   const isAdmin = userProfile.role === 'admin';
   const isTitolare = userProfile.role === 'titolare';
+  const isReadOnlyRole =
+    userProfile.role === 'direttore_amministrativo' || userProfile.role === 'referente_bdc';
   const isRespNuovo = userProfile.role === 'resp_nuovo';
   const isRespUsato = userProfile.role === 'resp_usato';
   const isBackOffice =
@@ -100,27 +103,30 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
 
   const companyMeta = getSuiteCompanyMeta(request.azienda);
   const isNuova4m = request.azienda === 'NUOVA 4M SRL';
-  const isNuova4mPrimary = isNuova4mPrimaryCertifierEmail(userProfile.email);
-  const isNuova4mBackup = isNuova4mBackupCertifierEmail(userProfile.email);
-  const isNuova4mCert = isNuova4mCertifierEmail(userProfile.email);
+  const isNuova4mPrimary = !isReadOnlyRole && isNuova4mPrimaryCertifierEmail(userProfile.email);
+  const isNuova4mBackup = !isReadOnlyRole && isNuova4mBackupCertifierEmail(userProfile.email);
+  const isNuova4mCert = !isReadOnlyRole && isNuova4mCertifierEmail(userProfile.email);
 
   const isFrozen = Boolean(request.congelato);
   const isFinalized = request.stato === 'CERTIFICATO' || request.stato === 'RESPINTO';
   const isCertifiedReady = Boolean(request.isUfficiale && !isFrozen);
 
   const canSignNuovo =
+    !isReadOnlyRole &&
     !isFrozen &&
     !isFinalized &&
     (isNuova4m ? isNuova4mPrimary : isAdmin || isRespNuovo);
 
   const canSignUsato =
+    !isReadOnlyRole &&
     !isFrozen &&
     !isFinalized &&
     (isNuova4m ? isNuova4mBackup : isAdmin || isRespUsato);
 
-  const canFreeze = isAdmin || isTitolare;
+  const canFreeze = !isReadOnlyRole && (isAdmin || isTitolare);
 
   const canEdit =
+    !isReadOnlyRole &&
     !isFrozen &&
     !isFinalized &&
     (isAdmin ||
@@ -331,80 +337,87 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
   const kmTotali = computeVgfKmTotali(request.kmAnnui, request.durataMesi, request.kmTotali);
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden my-auto">
-        {/* Modal Header */}
-        <div className="bg-[#0B1F42] px-6 py-4 flex flex-wrap items-center justify-between gap-4 text-white shrink-0">
-          <div>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
-              <span className="font-mono font-bold text-white">{request.protocollo}</span>
-              <span>·</span>
-              <span className="font-bold text-amber-300">{companyMeta.label}</span>
-              <span>·</span>
-              <span>{VGF_TYPE_META[request.tipoVgf]?.label || request.tipoVgf}</span>
-              <span>·</span>
-              <span>
-                {request.venditoreNome} ({request.sede})
-              </span>
+    <div className="fixed inset-0 z-50 bg-slate-50 flex flex-col overflow-hidden">
+      <div className="w-full h-full flex flex-col overflow-hidden">
+        {/* Full-Screen Header */}
+        <header className="bg-[#0B1F42] px-4 sm:px-8 py-3.5 border-b border-white/10 text-white shrink-0">
+          <div className="max-w-7xl mx-auto w-full flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Torna indietro</span>
+              </button>
+              <div className="h-7 w-px bg-white/15 hidden sm:block shrink-0" aria-hidden="true" />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
+                  <span className="font-mono font-bold text-white">{request.protocollo}</span>
+                  <span>·</span>
+                  <span className="font-bold text-amber-300">{companyMeta.label}</span>
+                  <span>·</span>
+                  <span>{VGF_TYPE_META[request.tipoVgf]?.label || request.tipoVgf}</span>
+                  <span>·</span>
+                  <span>
+                    {request.venditoreNome} ({request.sede})
+                  </span>
+                </div>
+                <h2 className="font-display font-bold text-lg sm:text-xl mt-0.5 truncate">
+                  {request.clienteNome} — {request.marca} {request.modello}
+                </h2>
+              </div>
             </div>
-            <h2 className="font-display font-bold text-xl mt-0.5">
-              {request.clienteNome} — {request.marca} {request.modello}
-            </h2>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {onOpenBuybackPact && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onOpenBuybackPact && (
+                <button
+                  type="button"
+                  disabled={!isCertifiedReady}
+                  onClick={() => onOpenBuybackPact(request)}
+                  title={
+                    isCertifiedReady
+                      ? 'Compila e stampa il Patto di Riacquisto con i dati della certificazione VGF'
+                      : 'Abilitato non appena la Certificazione VGF è stata emessa'
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-400 hover:bg-amber-300 disabled:opacity-40 disabled:cursor-not-allowed text-[#0B1F42] text-xs font-bold rounded-lg cursor-pointer whitespace-nowrap"
+                >
+                  <FileSignature className="w-3.5 h-3.5" />
+                  Compila Patto di Riacquisto
+                </button>
+              )}
               <button
                 type="button"
                 disabled={!isCertifiedReady}
-                onClick={() => onOpenBuybackPact(request)}
+                onClick={handleDownloadPdf}
                 title={
                   isCertifiedReady
-                    ? 'Compila e stampa il Patto di Riacquisto con i dati della certificazione VGF'
-                    : 'Abilitato non appena la Certificazione VGF è stata emessa'
+                    ? 'Stampa Certificato Ufficiale VGF in PDF'
+                    : 'Stampa abilitata solo al ricevimento della doppia firma VGF'
                 }
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-400 hover:bg-amber-300 disabled:opacity-40 disabled:cursor-not-allowed text-[#0B1F42] text-xs font-bold rounded-lg cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#B00014] hover:bg-[#930011] disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
               >
-                <FileSignature className="w-3.5 h-3.5" />
-                Compila Patto di Riacquisto
+                <Download className="w-3.5 h-3.5" />
+                {isCertifiedReady ? 'Stampa Certificato VGF PDF' : 'Certificato in attesa firme'}
               </button>
-            )}
-            <button
-              type="button"
-              disabled={!isCertifiedReady}
-              onClick={handleDownloadPdf}
-              title={
-                isCertifiedReady
-                  ? 'Stampa Certificato Ufficiale VGF in PDF'
-                  : 'Stampa abilitata solo al ricevimento della doppia firma VGF'
-              }
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#B00014] hover:bg-[#930011] disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5" />
-              {isCertifiedReady ? 'Stampa Certificato VGF PDF' : 'Certificato in attesa firme'}
-            </button>
-            {canEdit && (
-              <button
-                type="button"
-                onClick={() => onEditRequest(request)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-                Modifica
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1.5 text-slate-300 hover:text-white rounded-lg cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => onEditRequest(request)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  Modifica
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        </header>
 
-        {/* Body */}
-        <div className="p-6 overflow-y-auto space-y-6">
+        {/* Full-Screen Scrollable Body */}
+        <div className="flex-1 overflow-y-auto bg-slate-50 px-4 sm:px-8 py-6 sm:py-8">
+          <div className="max-w-7xl mx-auto w-full bg-white border border-slate-200 rounded-xl p-5 sm:p-8 space-y-6">
           {errorMsg && (
             <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-900 text-xs flex items-start gap-2">
               <AlertCircle className="w-4 h-4 text-[#B00014] shrink-0 mt-0.5" />
@@ -860,6 +873,7 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
                 </div>
               )}
             </div>
+          </div>
           </div>
         </div>
       </div>

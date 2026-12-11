@@ -3,6 +3,8 @@ export type FormulaCode = 'L' | 'V' | 'D' | 'E';
 export type SuiteRole =
   | 'admin'
   | 'titolare'
+  | 'direttore_amministrativo'
+  | 'referente_bdc'
   | 'resp_nuovo'
   | 'resp_usato'
   | 'venditore_nuovo'
@@ -786,6 +788,14 @@ export interface RiepilogoScontiData {
   // 08. Chiusura & Quadratura
   totaleEffettivo: number;
 
+  // 08b. Mediazione & Presentazione (costi aggiunti al totale)
+  hasMediazione?: boolean;
+  mediazioneNomeSalonista?: string;
+  mediazioneCosto?: number;
+  hasPresentazione?: boolean;
+  presentazioneNome?: string;
+  presentazioneCosto?: number;
+
   // 09. Dettagli specifici Riepilogo Sconti Usato (valorizzato quando tipoVettura === 'USATO')
   usatoDetails?: RiepilogoScontiUsatoDetails;
 }
@@ -880,6 +890,7 @@ export interface RiepilogoScontiWhatsAppConfigDoc {
   palmucciCertifierWhatsappNumber: string; // SOLO simone.petroni@palmucci.it (Nuovo / Km0)
   nuova4mCertifierWhatsappNumber: string; // massimiliano.parenti@palmucci.it (Nuovo / Km0 & backup Usato)
   palmucciUsatoCertifierWhatsappNumber?: string; // stefano.palmucci@palmucci.it (Usato Palmucci S.p.A. / S.r.l.)
+  palmucciUsatoBackupWhatsappNumber?: string; // christian.mendola@palmucci.it (Alternativa Responsabile Usato Palmucci)
   nuova4mUsatoCertifierWhatsappNumber?: string; // maurizio.muffi@nuova4m.it (Usato Nuova 4M)
   updatedAt?: unknown;
 }
@@ -1210,7 +1221,8 @@ export type BackOfficeContractMovementType =
   | 'STORNO_ANNULLAMENTO'
   | 'VARIAZIONE'
   | 'AUTO_IMMATRICOLAZIONE_KM0'
-  | 'AUTO_IMMATRICOLAZIONE_DEMO';
+  | 'AUTO_IMMATRICOLAZIONE_DEMO'
+  | 'LIQUIDAZIONE_MANUALE_FI';
 
 export interface BackOfficeCampaignPaymentItem {
   id: string;
@@ -1287,6 +1299,34 @@ export interface BackOfficeFiStellantisMultiplierItem {
   moltiplicatore: number;
 }
 
+export type BackOfficeFiServizioCode =
+  | 'FURTO_INCENDIO'
+  | 'VN'
+  | 'COLLISIONE'
+  | 'KASKO'
+  | 'DRIVE_ASSIST'
+  | 'CPI'
+  | 'GAP'
+  | 'FRANCHIGIA_RIMBORSATA'
+  | 'MARCHIATURA'
+  | 'PNEUMATICI'
+  | 'GRANDINE'
+  | 'RCA'
+  | 'CUSTOM';
+
+export interface BackOfficeFiServizioItem {
+  id: string;
+  code: BackOfficeFiServizioCode;
+  nome: string;
+  attivo: boolean;
+  tipo?: string;
+  importo: number;
+  durataMesi: number;
+  provvPerc: number;
+  provvFissa?: number;
+  isCustom?: boolean;
+}
+
 export interface BackOfficeFiAnagraficaDraft {
   fiFinanziaria: string;
   fiImportoDaLiquidare: number;
@@ -1315,6 +1355,45 @@ export interface BackOfficeFiAnagraficaDraft {
   fiMoltiplicatoreDurataApplicato: number;
   fiProvvigioneFinanziamento: number;
   fiTotaleRemunerazione: number;
+  // Remunerazione Servizi su Finanziamento
+  fiAssicurazione: string;
+  fiServiziDettaglio: BackOfficeFiServizioItem[];
+  fiTotaleImportoServizi: number;
+  fiTotaleRemunerazioneServizi: number;
+  // Riepilogo & Sconto Push
+  fiScontoPush: number;
+  fiMargineNettoPratica: number;
+}
+
+export interface BackOfficeFiLiquidazioneDraft {
+  fiNumeroContrattoFinanziamento: string;
+  fiDataLiquidazione: string; // YYYY-MM-DD
+  fiImportoLiquidato: number;
+  fiLiquidazioneNote: string;
+}
+
+export interface BackOfficeFiManualLiquidazioneInput {
+  company: BackOfficeSaleCompany;
+  numeroContratto: string; // opzionale; se vuoto viene generato automaticamente
+  dataContratto: string; // YYYY-MM-DD
+  canaleVendita: BackOfficeSaleChannel;
+  modalitaPagamento: Extract<BackOfficeSalePaymentMethod, 'FINANZIAMENTO' | 'LEASING' | 'NOLEGGIO'>;
+  codiceCliente: string;
+  clienteNome: string;
+  comuneResidenza: string;
+  provinciaResidenza: string;
+  clienteTelefono: string;
+  clienteEmail: string;
+  venditoreNome: string;
+  sede: string;
+  marca: string;
+  modello: string;
+  allestimento: string;
+  targa: string;
+  telaio: string;
+  dataImmatricolazione: string;
+  fiDraft: BackOfficeFiAnagraficaDraft;
+  liquidazioneDraft: BackOfficeFiLiquidazioneDraft;
 }
 
 export interface BackOfficeCatalogFiTariffaItem {
@@ -1338,6 +1417,7 @@ export interface BackOfficeSalesCatalogDoc {
   modelli: BackOfficeCatalogModelItem[];
   serviziAccessoriCatalog: BackOfficeCatalogAccessoryServiceItem[];
   fiFinanziarie: string[];
+  fiAssicurazioni: string[];
   fiTariffe: BackOfficeCatalogFiTariffaItem[];
   fiStellantisMultipliers: BackOfficeFiStellantisMultiplierItem[];
   updatedByUid: string;
@@ -1444,6 +1524,14 @@ export interface BackOfficeSaleDoc {
   fiMoltiplicatoreDurataApplicato?: number;
   fiProvvigioneFinanziamento?: number;
   fiTotaleRemunerazione?: number;
+  // Remunerazione Servizi su Finanziamento (F&I Manager)
+  fiAssicurazione?: string;
+  fiServiziDettaglio?: BackOfficeFiServizioItem[];
+  fiTotaleImportoServizi?: number;
+  fiTotaleRemunerazioneServizi?: number;
+  // Riepilogo & Sconto Push (F&I Manager)
+  fiScontoPush?: number;
+  fiMargineNettoPratica?: number;
   fiImportoFinanziato?: number;
   fiDurataMesi?: number;
   fiServizi?: string;
@@ -1451,6 +1539,15 @@ export interface BackOfficeSaleDoc {
   fiNote?: string;
   fiUpdatedByUid?: string;
   fiUpdatedByName?: string;
+  // Sezione Fatturato / Liquidazione F&I Manager
+  fiNumeroContrattoFinanziamento?: string;
+  fiDataLiquidazione?: string; // YYYY-MM-DD o ''
+  fiImportoLiquidato?: number;
+  fiProtocolloLiquidazione?: string; // es. 2026/SFS00001
+  fiLiquidazioneRegistrata?: boolean;
+  fiLiquidazioneByUid?: string;
+  fiLiquidazioneByName?: string;
+  fiLiquidazioneNote?: string;
   // Campagne & Ripianamenti Casa Madre
   campagne: BackOfficeSaleCampaignItem[];
   campagneCount: number;

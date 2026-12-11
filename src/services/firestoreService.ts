@@ -49,6 +49,8 @@ const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
 const VALID_SUITE_ROLES: SuiteRole[] = [
   'admin',
   'titolare',
+  'direttore_amministrativo',
+  'referente_bdc',
   'resp_nuovo',
   'resp_usato',
   'venditore_nuovo',

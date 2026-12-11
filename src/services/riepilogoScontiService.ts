@@ -16,6 +16,7 @@ import {
   RIEPILOGO_PALMUCCI_PRIMARY_CERTIFIER_EMAIL,
   RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
   RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL,
+  RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL,
   canBackOfficeRoleHandleCompany,
   canEmailCertifyRiepilogoForCompany,
   isAnyBackOfficeRole,
@@ -52,10 +53,13 @@ import type {
 import { formatEuro } from '../utils/currency';
 import { buildCertificationDeepLink } from '../utils/deepLink';
 import {
+  RIEPILOGO_PRESENTAZIONE_FIXED_COST,
   computeRiepilogoScontiTotals,
   hasRiepilogoValuedTradeIn,
   type RiepilogoScontiCertificationMeta,
 } from '../utils/riepilogoScontiPdfGenerator';
+
+export { RIEPILOGO_PRESENTAZIONE_FIXED_COST };
 
 const CATALOG_COLLECTION = 'riepilogo_sconti_settings';
 const CATALOG_DOC_ID = 'default';
@@ -140,6 +144,8 @@ export function createDefaultUsatoDetails(): RiepilogoScontiUsatoDetails {
 
 export interface RiepilogoUsatoTotals {
   totalePrezzoVendita: number;
+  costoMediazione: number;
+  costoPresentazione: number;
   totaleCostiVettura: number;
   margineLordoVettura: number;
   margineEstensione: number;
@@ -165,6 +171,8 @@ export function computeRiepilogoUsatoTotals(data: RiepilogoScontiData): Riepilog
   const safe = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
   const totalePrezzoVendita = Math.max(0, safe(u.prezzoPattuito)) + Math.max(0, safe(u.usatoResoPermuta));
+  const costoMediazione = data.hasMediazione ? Math.max(0, safe(data.mediazioneCosto)) : 0;
+  const costoPresentazione = data.hasPresentazione ? RIEPILOGO_PRESENTAZIONE_FIXED_COST : 0;
   const totaleCostiVettura =
     Math.max(0, safe(u.volture)) +
     Math.max(0, safe(u.ripristinoCarrozzeria)) +
@@ -174,7 +182,9 @@ export function computeRiepilogoUsatoTotals(data: RiepilogoScontiData): Riepilog
     Math.max(0, safe(u.speseTrasporto)) +
     Math.max(0, safe(u.altreSpeseVarie)) +
     Math.max(0, safe(u.minivoltureRottamazione)) +
-    Math.max(0, safe(u.costoAcquistoVettura));
+    Math.max(0, safe(u.costoAcquistoVettura)) +
+    costoMediazione +
+    costoPresentazione;
 
   const margineLordoVettura = totalePrezzoVendita - totaleCostiVettura;
 
@@ -199,6 +209,8 @@ export function computeRiepilogoUsatoTotals(data: RiepilogoScontiData): Riepilog
 
   return {
     totalePrezzoVendita,
+    costoMediazione,
+    costoPresentazione,
     totaleCostiVettura,
     margineLordoVettura,
     margineEstensione,
@@ -266,7 +278,12 @@ export function canUserCertifyUsedDiscountSummary(
 export function canUserCreateDiscountSummary(
   userProfile: Pick<UserProfileDoc, 'role'>
 ): boolean {
-  return userProfile.role !== 'titolare' && !isAnyBackOfficeRole(userProfile.role);
+  return (
+    userProfile.role !== 'titolare' &&
+    userProfile.role !== 'direttore_amministrativo' &&
+    userProfile.role !== 'referente_bdc' &&
+    !isAnyBackOfficeRole(userProfile.role)
+  );
 }
 
 export function canUserEditDiscountSummary(
@@ -323,10 +340,13 @@ export function canUserManageRiepilogoWhatsApp(
 ): boolean {
   return (
     userProfile.role === 'admin' ||
+    userProfile.role === 'back_office' ||
+    userProfile.role === 'back_office_palmucci' ||
     isRiepilogoPalmucciPrimaryCertifierEmail(userProfile.email) ||
     isRiepilogoNuova4mCertifierEmail(userProfile.email) ||
     isRiepilogoUsatoPalmucciCertifierEmail(userProfile.email) ||
-    isRiepilogoUsatoNuova4mCertifierEmail(userProfile.email)
+    isRiepilogoUsatoNuova4mCertifierEmail(userProfile.email) ||
+    isRiepilogoUsedCertifierEmail(userProfile.email)
   );
 }
 
@@ -365,6 +385,7 @@ export function canUserViewDiscountSummaryDetail(
   if (
     userProfile.role === 'admin' ||
     userProfile.role === 'titolare' ||
+    userProfile.role === 'direttore_amministrativo' ||
     canBackOfficeRoleHandleCompany(userProfile.role, summary.company)
   ) {
     return true;
@@ -675,6 +696,19 @@ function sanitizePayloadForStorage(
       : Number.isFinite(raw.totaleEffettivo)
         ? Math.max(0, Math.min(10000000, raw.totaleEffettivo))
         : 0,
+    hasMediazione: Boolean(raw.hasMediazione),
+    mediazioneNomeSalonista: raw.hasMediazione
+      ? String(raw.mediazioneNomeSalonista || '').trim().slice(0, 120)
+      : '',
+    mediazioneCosto:
+      raw.hasMediazione && Number.isFinite(raw.mediazioneCosto)
+        ? clampMoney(Number(raw.mediazioneCosto), 0, 1000000)
+        : 0,
+    hasPresentazione: Boolean(raw.hasPresentazione),
+    presentazioneNome: raw.hasPresentazione
+      ? String(raw.presentazioneNome || '').trim().slice(0, 120)
+      : '',
+    presentazioneCosto: raw.hasPresentazione ? RIEPILOGO_PRESENTAZIONE_FIXED_COST : 0,
   };
 
   if (isUsato && cleanUsatoDetails) {
@@ -919,6 +953,7 @@ export function subscribeDiscountSummaries(
   const isGlobalReader =
     userProfile.role === 'admin' ||
     userProfile.role === 'titolare' ||
+    userProfile.role === 'direttore_amministrativo' ||
     userProfile.role === 'back_office';
 
   const isBoPalmucci = userProfile.role === 'back_office_palmucci';
@@ -1519,6 +1554,7 @@ export function subscribeRiepilogoWhatsAppConfig(
           palmucciCertifierWhatsappNumber: '',
           nuova4mCertifierWhatsappNumber: '',
           palmucciUsatoCertifierWhatsappNumber: '',
+          palmucciUsatoBackupWhatsappNumber: '',
           nuova4mUsatoCertifierWhatsappNumber: '',
         });
         return;
@@ -1537,6 +1573,10 @@ export function subscribeRiepilogoWhatsAppConfig(
           typeof raw.palmucciUsatoCertifierWhatsappNumber === 'string'
             ? raw.palmucciUsatoCertifierWhatsappNumber
             : '',
+        palmucciUsatoBackupWhatsappNumber:
+          typeof raw.palmucciUsatoBackupWhatsappNumber === 'string'
+            ? raw.palmucciUsatoBackupWhatsappNumber
+            : '',
         nuova4mUsatoCertifierWhatsappNumber:
           typeof raw.nuova4mUsatoCertifierWhatsappNumber === 'string'
             ? raw.nuova4mUsatoCertifierWhatsappNumber
@@ -1549,6 +1589,7 @@ export function subscribeRiepilogoWhatsAppConfig(
         palmucciCertifierWhatsappNumber: '',
         nuova4mCertifierWhatsappNumber: '',
         palmucciUsatoCertifierWhatsappNumber: '',
+        palmucciUsatoBackupWhatsappNumber: '',
         nuova4mUsatoCertifierWhatsappNumber: '',
       });
     }
@@ -1559,12 +1600,16 @@ export async function saveRiepilogoWhatsAppConfig(input: {
   palmucciCertifierWhatsappNumber: string;
   nuova4mCertifierWhatsappNumber: string;
   palmucciUsatoCertifierWhatsappNumber?: string;
+  palmucciUsatoBackupWhatsappNumber?: string;
   nuova4mUsatoCertifierWhatsappNumber?: string;
 }): Promise<RiepilogoScontiWhatsAppConfigDoc> {
   const palmucciNum = normalizeWhatsAppDigits(input.palmucciCertifierWhatsappNumber || '');
   const nuova4mNum = normalizeWhatsAppDigits(input.nuova4mCertifierWhatsappNumber || '');
   const palmucciUsatoNum = normalizeWhatsAppDigits(
     input.palmucciUsatoCertifierWhatsappNumber || ''
+  );
+  const palmucciUsatoBackupNum = normalizeWhatsAppDigits(
+    input.palmucciUsatoBackupWhatsappNumber || ''
   );
   const nuova4mUsatoNum = normalizeWhatsAppDigits(
     input.nuova4mUsatoCertifierWhatsappNumber || ''
@@ -1585,6 +1630,14 @@ export async function saveRiepilogoWhatsAppConfig(input: {
       'Numero WhatsApp Stefano Palmucci non valido (8-15 cifre, es. 393331234567).'
     );
   }
+  if (
+    palmucciUsatoBackupNum &&
+    (palmucciUsatoBackupNum.length < 8 || palmucciUsatoBackupNum.length > 15)
+  ) {
+    throw new Error(
+      'Numero WhatsApp Christian Mendola non valido (8-15 cifre, es. 393331234567).'
+    );
+  }
   if (nuova4mUsatoNum && (nuova4mUsatoNum.length < 8 || nuova4mUsatoNum.length > 15)) {
     throw new Error(
       'Numero WhatsApp Maurizio Muffi non valido (8-15 cifre, es. 393331234567).'
@@ -1597,6 +1650,7 @@ export async function saveRiepilogoWhatsAppConfig(input: {
       palmucciCertifierWhatsappNumber: palmucciNum,
       nuova4mCertifierWhatsappNumber: nuova4mNum,
       palmucciUsatoCertifierWhatsappNumber: palmucciUsatoNum,
+      palmucciUsatoBackupWhatsappNumber: palmucciUsatoBackupNum,
       nuova4mUsatoCertifierWhatsappNumber: nuova4mUsatoNum,
       updatedAt: serverTimestamp(),
     });
@@ -1604,6 +1658,7 @@ export async function saveRiepilogoWhatsAppConfig(input: {
       palmucciCertifierWhatsappNumber: palmucciNum,
       nuova4mCertifierWhatsappNumber: nuova4mNum,
       palmucciUsatoCertifierWhatsappNumber: palmucciUsatoNum,
+      palmucciUsatoBackupWhatsappNumber: palmucciUsatoBackupNum,
       nuova4mUsatoCertifierWhatsappNumber: nuova4mUsatoNum,
     };
   } catch (error) {
@@ -1747,3 +1802,79 @@ export function buildRiepilogoWhatsAppUrl(
 
   return `https://wa.me/${digits}?text=${encodeURIComponent(lines.join('\n'))}`;
 }
+
+export interface PalmucciUsatoSollecitoLinks {
+  stefanoUrl: string | null;
+  christianUrl: string | null;
+  stefanoEmail: string;
+  christianEmail: string;
+}
+
+/**
+ * Sollecito WhatsApp dedicato da Back Office Palmucci verso Responsabile Usato:
+ * - Primario: Stefano Palmucci (stefano.palmucci@palmucci.it)
+ * - Alternativa: Christian Mendola (christian.mendola@palmucci.it)
+ * Valido sia per Riepiloghi Sconti Usato Palmucci sia per Riepiloghi Nuovo/Km0 con usato da certificare.
+ */
+export function buildRiepilogoPalmucciUsatoSollecitoUrls(
+  summary: DiscountSummaryDoc,
+  config: RiepilogoScontiWhatsAppConfigDoc,
+  kind: 'SOLLECITO' | 'REINVIO_BO' = 'SOLLECITO'
+): PalmucciUsatoSollecitoLinks {
+  const stefanoDigits = normalizeWhatsAppDigits(config.palmucciUsatoCertifierWhatsappNumber || '');
+  const christianDigits = normalizeWhatsAppDigits(config.palmucciUsatoBackupWhatsappNumber || '');
+
+  const isUsato = summary.tipoVettura === 'USATO';
+  const vehicle = `${summary.marca || '-'} ${summary.modello || ''}`.trim();
+  const targa = summary.payload?.usatoDetails?.targa?.trim();
+  const clienteCognome = (summary.clienteCognome ?? summary.payload?.clienteCognome ?? '').trim();
+  const clienteNome = (summary.clienteNome ?? summary.payload?.clienteNome ?? '').trim();
+  const clienteFull = `${clienteCognome} ${clienteNome}`.trim();
+  const deepLink = buildCertificationDeepLink('riepilogo_sconti', summary.id);
+
+  const buildUrlFor = (digits: string, recipientName: string): string | null => {
+    if (!digits) return null;
+    const heading = isUsato
+      ? kind === 'REINVIO_BO'
+        ? '*SOLLECITO BACK OFFICE PALMUCCI - NUOVA CERTIFICAZIONE RIEPILOGO USATO*'
+        : '*SOLLECITO BACK OFFICE PALMUCCI - CERTIFICAZIONE RIEPILOGO USATO*'
+      : '*SOLLECITO BACK OFFICE PALMUCCI - CERTIFICAZIONE USATO IN PERMUTA*';
+
+    const lines = [
+      heading,
+      `Destinatario: ${recipientName}`,
+      `Protocollo: ${summary.protocollo}`,
+      `Società: ${summary.societa}`,
+      ...(clienteFull ? [`Cliente: ${clienteFull}`] : []),
+      `Venditore: ${summary.sellerName}`,
+      isUsato
+        ? `Vettura Usata: ${vehicle}${targa ? ` · Targa ${targa}` : ''} (${summary.tipoPagamento === 'FINANZIATO' ? 'Finanziato' : 'Contanti'})`
+        : `Veicolo: ${vehicle} (${summary.tipoVettura === 'KMZERO' ? 'Km Zero' : 'Nuovo'} · Permuta da certificare)`,
+      ...(isUsato
+        ? [
+            `Prezzo Vendita: ${formatEuro(summary.totaleEffettivo)}`,
+            `Margine Lordo Vettura: ${formatEuro(summary.totaleTeorico)}`,
+          ]
+        : [
+            `Valore Permuta Riferimento: ${formatEuro(
+              summary.payload?.detrIva40
+                ? summary.payload?.permutaNetto || 0
+                : summary.payload?.permutaLordo || 0
+            )}`,
+            `Totale Effettivo Contratto: ${formatEuro(summary.totaleEffettivo)}`,
+          ]),
+      '',
+      'Apri e certifica il Riepilogo Sconti:',
+      deepLink,
+    ];
+    return `https://wa.me/${digits}?text=${encodeURIComponent(lines.join('\n'))}`;
+  };
+
+  return {
+    stefanoUrl: buildUrlFor(stefanoDigits, 'Stefano Palmucci'),
+    christianUrl: buildUrlFor(christianDigits, 'Christian Mendola'),
+    stefanoEmail: RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL,
+    christianEmail: RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL,
+  };
+}
+

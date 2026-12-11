@@ -24,6 +24,7 @@ import {
 } from '../../constants/packages';
 import {
   FINANCING_STATUS_META,
+  canUserCreateFinancingApplication,
   canUserEditFinancingApplication,
   canUserEvaluateFinancingApplication,
   deleteFinancingApplication,
@@ -74,8 +75,10 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
   const [searchTerm, setSearchTerm] = useState('');
 
   const isOwnerAdmin = isBootstrappedAdminEmail(userProfile.email);
-  const isPalmucciEvaluator = isFinancingPalmucciEvaluatorEmail(userProfile.email);
-  const isNuova4mEvaluator = isFinancingNuova4mEvaluatorEmail(userProfile.email);
+  const isReadOnlyDirector = userProfile.role === 'direttore_amministrativo';
+  const canCreate = canUserCreateFinancingApplication(userProfile);
+  const isPalmucciEvaluator = !isReadOnlyDirector && isFinancingPalmucciEvaluatorEmail(userProfile.email);
+  const isNuova4mEvaluator = !isReadOnlyDirector && isFinancingNuova4mEvaluatorEmail(userProfile.email);
 
   useEffect(() => {
     setLoading(true);
@@ -147,7 +150,7 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
     }
   };
 
-  if (mode === 'new' || (mode === 'edit' && editingApp)) {
+  if ((mode === 'new' && canCreate) || (mode === 'edit' && editingApp && canCreate)) {
     return (
       <FinancingIstruttoriaForm
         key={editingApp?.id || 'new-financing-app'}
@@ -202,30 +205,34 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            {(isPalmucciEvaluator || isNuova4mEvaluator || isOwnerAdmin) && (
+            {(isPalmucciEvaluator || isNuova4mEvaluator || isOwnerAdmin || isReadOnlyDirector) && (
               <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-xs font-bold text-[#0B1F42]">
                 <ShieldCheck className="w-4 h-4 text-[#B00014]" />
                 <span>
                   {isOwnerAdmin
                     ? 'Supervisione Admin'
-                    : isPalmucciEvaluator
-                      ? 'Referente Valutazione Palmucci'
-                      : 'Referente Valutazione Nuova 4M'}
+                    : isReadOnlyDirector
+                      ? 'Sola Visione · Dir. Amministrativo'
+                      : isPalmucciEvaluator
+                        ? 'Referente Valutazione Palmucci'
+                        : 'Referente Valutazione Nuova 4M'}
                 </span>
               </span>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                setBannerMessage(null);
-                setEditingApp(null);
-                setMode('new');
-              }}
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#B00014] hover:bg-[#930011] text-white text-xs font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Nuova Pratica Finanziamento</span>
-            </button>
+            {canCreate && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBannerMessage(null);
+                  setEditingApp(null);
+                  setMode('new');
+                }}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#B00014] hover:bg-[#930011] text-white text-xs font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Nuova Pratica Finanziamento</span>
+              </button>
+            )}
           </div>
         </div>
       </section>

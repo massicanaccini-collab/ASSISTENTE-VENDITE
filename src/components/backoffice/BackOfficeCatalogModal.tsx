@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Download, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, Download, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
 import {
   BO_DEFAULT_ACCESSORY_SERVICES,
   BO_SALE_COMPANY_META,
@@ -279,30 +279,36 @@ export const BackOfficeCatalogModal: React.FC<BackOfficeCatalogModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4 bg-slate-50/70">
-          <div>
-            <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500">
-              {companyMeta.societa} · Anagrafiche &amp; Cataloghi Importabili
+    <div className="fixed inset-0 z-[60] bg-slate-50 flex flex-col overflow-hidden">
+      <div className="w-full h-full flex flex-col overflow-hidden">
+        {/* Full-Screen Header */}
+        <header className="px-4 sm:px-8 py-3.5 bg-[#0B1F42] text-white border-b border-white/10 shrink-0">
+          <div className="max-w-7xl mx-auto w-full flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Torna indietro</span>
+              </button>
+              <div className="h-7 w-px bg-white/15 hidden sm:block shrink-0" aria-hidden="true" />
+              <div className="min-w-0">
+                <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-300 truncate">
+                  {companyMeta.societa} · Anagrafiche &amp; Cataloghi Importabili
+                </div>
+                <h2 className="font-display text-lg font-extrabold text-white truncate">
+                  Importa Venditori, Salonisti, Codici Modello/Allestimento &amp; Servizi Accessori
+                </h2>
+              </div>
             </div>
-            <h2 className="font-display text-lg font-extrabold text-[#0B1F42]">
-              Importa Venditori, Salonisti, Codici Modello/Allestimento &amp; Servizi Accessori
-            </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-lg text-slate-500 hover:bg-slate-200/70 hover:text-[#0B1F42] cursor-pointer"
-            aria-label="Chiudi modale importazione"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+        </header>
 
         {/* Tab Bar */}
-        <div className="px-6 pt-4 border-b border-slate-100 flex flex-wrap gap-2">
+        <div className="px-4 sm:px-8 pt-3 bg-white border-b border-slate-200 shrink-0">
+          <div className="max-w-7xl mx-auto w-full flex flex-wrap gap-2">
           {(
             [
               ['venditori', `Venditori (${venditori.length})`],
@@ -318,7 +324,7 @@ export const BackOfficeCatalogModal: React.FC<BackOfficeCatalogModalProps> = ({
                 setTab(key);
                 setImportNote(null);
               }}
-              className={`px-3.5 py-2 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
+              className={`px-3.5 py-2.5 text-xs font-bold border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
                 tab === key
                   ? 'border-[#0B1F42] text-[#0B1F42]'
                   : 'border-transparent text-slate-500 hover:text-[#0B1F42]'
@@ -327,10 +333,12 @@ export const BackOfficeCatalogModal: React.FC<BackOfficeCatalogModalProps> = ({
               {label}
             </button>
           ))}
+          </div>
         </div>
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-4">
+        {/* Full-Screen Scrollable Body */}
+        <div className="flex-1 overflow-y-auto bg-slate-50 px-4 sm:px-8 py-6">
+          <div className="max-w-7xl mx-auto w-full bg-white border border-slate-200 rounded-xl p-5 sm:p-8 space-y-5">
           {importNote && (
             <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-xs text-emerald-900 flex items-center gap-2 font-semibold">
               <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
@@ -801,26 +809,30 @@ export const BackOfficeCatalogModal: React.FC<BackOfficeCatalogModalProps> = ({
               )}
             </div>
           )}
+          </div>
         </div>
 
-        {/* Footer */}
-        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50/70 flex items-center justify-end gap-2.5">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:border-[#0B1F42] cursor-pointer"
-          >
-            Annulla
-          </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleSave}
-            className="px-5 py-2 rounded-xl bg-[#0B1F42] hover:bg-[#B00014] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
-          >
-            {saving ? 'Salvataggio...' : 'Salva Elenchi'}
-          </button>
-        </div>
+        {/* Sticky Full-Screen Footer */}
+        <footer className="px-4 sm:px-8 py-3.5 border-t border-slate-200 bg-white shrink-0">
+          <div className="max-w-7xl mx-auto w-full flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:border-[#0B1F42] hover:text-[#0B1F42] cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Torna indietro</span>
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleSave}
+              className="px-6 py-2.5 rounded-xl bg-[#0B1F42] hover:bg-[#B00014] text-white text-xs font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+            >
+              {saving ? 'Salvataggio...' : 'Salva Elenchi'}
+            </button>
+          </div>
+        </footer>
       </div>
     </div>
   );

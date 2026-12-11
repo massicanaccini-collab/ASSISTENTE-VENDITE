@@ -115,14 +115,23 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
     userProfile.role === 'back_office' ||
     userProfile.role === 'back_office_palmucci' ||
     userProfile.role === 'back_office_nuova4m';
-  const canCreate = userProfile.role !== 'titolare' && !isAnyBackOffice;
+  const isDirettoreAmministrativo = userProfile.role === 'direttore_amministrativo';
+  const canCreate =
+    userProfile.role !== 'titolare' &&
+    !isDirettoreAmministrativo &&
+    userProfile.role !== 'referente_bdc' &&
+    !isAnyBackOffice;
   const isRespUsato = userProfile.role === 'resp_usato';
-  const isNuova4mCertifier = isNuova4mCertifierEmail(userProfile.email);
+  const isNuova4mCertifier = !isDirettoreAmministrativo && isNuova4mCertifierEmail(userProfile.email);
   const canFreeze = userProfile.role === 'titolare';
-  const canManageWhatsApp = isRespUsato || userProfile.role === 'admin' || isNuova4mCertifier;
+  const canManageWhatsApp =
+    !isDirettoreAmministrativo && (isRespUsato || userProfile.role === 'admin' || isNuova4mCertifier);
   const canDeleteTestRows = isBootstrappedAdminEmail(userProfile.email);
 
   const roleCapabilityNote = useMemo(() => {
+    if (isDirettoreAmministrativo) {
+      return 'Direttore Amministrativo · Consultazione completa in sola lettura senza possibilità di modifica o inserimento.';
+    }
     if (isNuova4mCertifier && isRespUsato) {
       return 'Certificatore Abilitato · Puoi rilasciare certificati ufficiali per Dott. M. Palmucci S.p.A., Palmucci S.r.l. e Nuova 4M S.r.l.';
     }
@@ -142,7 +151,7 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
       return 'Amministratore Suite · Gestione impostazioni e inserimento schede; rilascio certificato riservato ai certificatori aziendali.';
     }
     return 'Consulente Vendite · Inserimento schede permuta (3 aziende), invio WhatsApp e stampa certificati post-approvazione.';
-  }, [isNuova4mCertifier, isRespUsato, canFreeze, userProfile.role]);
+  }, [isDirettoreAmministrativo, isNuova4mCertifier, isRespUsato, canFreeze, isAnyBackOffice, userProfile.role]);
 
   useEffect(() => {
     setLoading(true);

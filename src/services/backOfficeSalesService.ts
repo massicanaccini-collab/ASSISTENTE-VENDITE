@@ -13,7 +13,10 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import * as XLSX from 'xlsx';
-import { isAnyBackOfficeRole } from '../constants/packages';
+import {
+  isAnyBackOfficeRole,
+  isBackOfficePalmucciContractsEmail,
+} from '../constants/packages';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { isBootstrappedAdminEmail } from './firestoreService';
 import type {
@@ -27,7 +30,11 @@ import type {
   BackOfficeCatalogModelItem,
   BackOfficeContractMovementType,
   BackOfficeFiAnagraficaDraft,
+  BackOfficeFiLiquidazioneDraft,
+  BackOfficeFiManualLiquidazioneInput,
   BackOfficeFiRemunerazioneBase,
+  BackOfficeFiServizioCode,
+  BackOfficeFiServizioItem,
   BackOfficeFiStellantisMultiplierItem,
   BackOfficeFiStruttura,
   BackOfficeFiTipoFinanziamento,
@@ -566,6 +573,530 @@ export function computeFiRemunerazione(input: {
   };
 }
 
+// ============================================================================
+// Remunerazione Servizi su Finanziamento (INSIDEA / STELLANTIS F.S. / CAPTIVE / Altre)
+// ============================================================================
+
+export const BO_FI_BUILTIN_ASSICURAZIONI = [
+  'INSIDEA',
+  'STELLANTIS F.S.',
+  'CAPTIVE',
+] as const;
+
+export const BO_FI_INSIDEA_FI_TIPI = ['EASY', 'CLASSIC', 'PREMIUM'] as const;
+export const BO_FI_STELLANTIS_FI_TIPI = ['TOP', 'PLUS', 'EASY'] as const;
+export const BO_FI_DRIVE_ASSIST_TIPI = [
+  'Assistenza Stradale',
+  'Assistenza Pneumatici',
+] as const;
+
+export const STELLANTIS_FI_TAX_DIVISOR = 1.135;
+export const STELLANTIS_MARCHIATURA_FIXED_COMMISSION = 100;
+export const MAX_FI_SERVIZI_PER_SALE = 30;
+
+export type FiAssicurazioneKind = 'INSIDEA' | 'STELLANTIS' | 'CAPTIVE' | 'OTHER';
+
+export function resolveFiAssicurazioneKind(provider: string): FiAssicurazioneKind {
+  const norm = (provider || '').trim().toUpperCase();
+  if (!norm) return 'OTHER';
+  if (norm.includes('INSIDEA')) return 'INSIDEA';
+  if (norm.includes('STELLANTIS')) return 'STELLANTIS';
+  if (norm.includes('CAPTIVE')) return 'CAPTIVE';
+  return 'OTHER';
+}
+
+export function isAvveraOrAgosFinanziaria(fiFinanziaria: string): boolean {
+  const norm = (fiFinanziaria || '').trim().toLowerCase();
+  if (!norm) return false;
+  return norm.includes('avvera') || norm.includes('agos');
+}
+
+export function createDefaultFiServiziForProvider(provider: string): BackOfficeFiServizioItem[] {
+  const kind = resolveFiAssicurazioneKind(provider);
+  if (kind === 'INSIDEA') {
+    return [
+      {
+        id: 'ins_fi',
+        code: 'FURTO_INCENDIO',
+        nome: 'Furto & Incendio',
+        attivo: false,
+        tipo: '',
+        importo: 0,
+        durataMesi: 0,
+        provvPerc: 45,
+      },
+      {
+        id: 'ins_vn',
+        code: 'VN',
+        nome: 'VN',
+        attivo: false,
+        tipo: '',
+        importo: 0,
+        durataMesi: 0,
+        provvPerc: 0,
+      },
+      {
+        id: 'ins_col',
+        code: 'COLLISIONE',
+        nome: 'Collisione',
+        attivo: false,
+        tipo: '',
+        importo: 0,
+        durataMesi: 0,
+        provvPerc: 45,
+      },
+      {
+        id: 'ins_kas',
+        code: 'KASKO',
+        nome: 'Kasko',
+        attivo: false,
+        tipo: '',
+        importo: 0,
+        durataMesi: 0,
+        provvPerc: 40,
+      },
+      {
+        id: 'ins_da',
+        code: 'DRIVE_ASSIST',
+        nome: 'Drive Assist',
+        attivo: false,
+        tipo: '',
+        importo: 0,
+        durataMesi: 0,
+        provvPerc: 50,
+      },
+      {
+        id: 'ins_cpi',
+        code: 'CPI',
+        nome: 'CPI',
+        attivo: false,
+        tipo: '',
+        importo: 0,
+        durataMesi: 0,
+        provvPerc: 0,
+      },
+    ];
+  }
+
+  if (kind === 'STELLANTIS') {
+    return [
+      {
+        id: 'st_fi',
+        code: 'FURTO_INCENDIO',
+        nome: 'Furto & Incendio',
+        attivo: false,
+        tipo: '',
+        importo: 0,
+        durataMesi: 0,
+        provvPerc: 51.4,
+      },
+      {
+        id: 'st_gap',
+        code: 'GAP',
+        nome: 'GAP',
+        attivo: false,
+        tipo: '',
+        importo: 0,
+        durataMesi: 0,
+        provvPerc: 29,
+      },
+      {
+        id: 'st_col',
+        code: 'COLLISIONE',
+        nome: 'Collisione',
+        attivo: false,
+        tipo: '',
+        importo: 0,
+        durataMesi: 0,
+        provvPerc: 48,
+      },
+      {
+        id: 'st_kas',
+        code: 'KASKO',
+        nome: 'Kasko',
+        attivo: false,
+        tipo: '',
+        importo: 0,
+        durataMesi: 0,
+        provvPerc: 48,
+      },
+      {
+        id: 'st_fr',
+        code: 'FRANCHIGIA_RIMBORSATA',
+        nome: 'Franchigia Rimborsata',
+        attivo: false,
+        tipo: '',
+        importo: 0,
+        durataMesi: 0,
+        provvPerc: 27,
+      },
+      {
+        id: 'st_mar',
+        code: 'MARCHIATURA',
+        nome: 'Marchiatura',
+        attivo: false,
+        tipo: '',
+        importo: 0,
+        durataMesi: 0,
+        provvPerc: 0,
+        provvFissa: STELLANTIS_MARCHIATURA_FIXED_COMMISSION,
+      },
+      {
+        id: 'st_pne',
+        code: 'PNEUMATICI',
+        nome: 'Polizza Pneumatici',
+        attivo: false,
+        tipo: '',
+        importo: 0,
+        durataMesi: 0,
+        provvPerc: 5,
+      },
+      {
+        id: 'st_gra',
+        code: 'GRANDINE',
+        nome: 'Polizza Grandine',
+        attivo: false,
+        tipo: '',
+        importo: 0,
+        durataMesi: 0,
+        provvPerc: 10,
+      },
+      {
+        id: 'st_rca',
+        code: 'RCA',
+        nome: 'RCA',
+        attivo: false,
+        tipo: '',
+        importo: 0,
+        durataMesi: 0,
+        provvPerc: 0,
+      },
+      {
+        id: 'st_cpi',
+        code: 'CPI',
+        nome: 'CPI',
+        attivo: false,
+        tipo: '',
+        importo: 0,
+        durataMesi: 0,
+        provvPerc: 29.5,
+      },
+    ];
+  }
+
+  // CAPTIVE o altra assicurazione inserita a mano
+  return [
+    {
+      id: 'cap_fi',
+      code: 'FURTO_INCENDIO',
+      nome: 'Furto & Incendio',
+      attivo: false,
+      tipo: '',
+      importo: 0,
+      durataMesi: 0,
+      provvPerc: 0,
+    },
+    {
+      id: 'cap_kas',
+      code: 'KASKO',
+      nome: 'Kasko',
+      attivo: false,
+      tipo: '',
+      importo: 0,
+      durataMesi: 0,
+      provvPerc: 0,
+    },
+    {
+      id: 'cap_col',
+      code: 'COLLISIONE',
+      nome: 'Collisione',
+      attivo: false,
+      tipo: '',
+      importo: 0,
+      durataMesi: 0,
+      provvPerc: 0,
+    },
+    {
+      id: 'cap_cpi',
+      code: 'CPI',
+      nome: 'CPI',
+      attivo: false,
+      tipo: '',
+      importo: 0,
+      durataMesi: 0,
+      provvPerc: 0,
+    },
+  ];
+}
+
+export interface FiServizioItemCalcResult {
+  item: BackOfficeFiServizioItem;
+  baseCalcolo: number;
+  premioNetto: number | null;
+  provvigione: number;
+  usesLiquidatoForCpi: boolean;
+  isFixedCommission: boolean;
+  isDurationOnly: boolean;
+  notaCalcolo: string;
+}
+
+export function computeFiServizioItemCalc(
+  item: BackOfficeFiServizioItem,
+  params: {
+    fiAssicurazione: string;
+    fiFinanziaria: string;
+    fiImportoDaLiquidare: number;
+  }
+): FiServizioItemCalcResult {
+  const providerKind = resolveFiAssicurazioneKind(params.fiAssicurazione);
+  const importo = roundCurrency(Math.max(0, Number(item.importo) || 0));
+  const perc =
+    Math.round(Math.max(0, Math.min(100, Number(item.provvPerc) || 0)) * 100) / 100;
+
+  if (item.code === 'VN') {
+    return {
+      item,
+      baseCalcolo: 0,
+      premioNetto: null,
+      provvigione: 0,
+      usesLiquidatoForCpi: false,
+      isFixedCommission: false,
+      isDurationOnly: true,
+      notaCalcolo: 'Solo durata (nessuna provvigione dedicata)',
+    };
+  }
+
+  if (providerKind === 'STELLANTIS' && item.code === 'MARCHIATURA') {
+    const fixed = roundCurrency(
+      Math.max(0, Number(item.provvFissa ?? STELLANTIS_MARCHIATURA_FIXED_COMMISSION) || 0)
+    );
+    return {
+      item,
+      baseCalcolo: importo,
+      premioNetto: null,
+      provvigione: item.attivo ? fixed : 0,
+      usesLiquidatoForCpi: false,
+      isFixedCommission: true,
+      isDurationOnly: false,
+      notaCalcolo: `Provvigione fissa € ${fixed.toFixed(2).replace('.', ',')} se presente`,
+    };
+  }
+
+  if (providerKind === 'STELLANTIS' && item.code === 'FURTO_INCENDIO') {
+    const premioNetto = importo > 0 ? roundCurrency(importo / STELLANTIS_FI_TAX_DIVISOR) : 0;
+    const provvigione = item.attivo ? roundCurrency((premioNetto * perc) / 100) : 0;
+    return {
+      item,
+      baseCalcolo: premioNetto,
+      premioNetto,
+      provvigione,
+      usesLiquidatoForCpi: false,
+      isFixedCommission: false,
+      isDurationOnly: false,
+      notaCalcolo:
+        importo > 0
+          ? `Premio netto € ${premioNetto.toFixed(2).replace('.', ',')} (lordo ÷ 1,135)`
+          : 'Calcolo su premio netto (lordo ÷ 1,135 tasse)',
+    };
+  }
+
+  if (item.code === 'CPI') {
+    const usesLiquidato = isAvveraOrAgosFinanziaria(params.fiFinanziaria);
+    const liquidato = roundCurrency(Math.max(0, Number(params.fiImportoDaLiquidare) || 0));
+    const base = usesLiquidato ? liquidato : importo;
+    const provvigione = item.attivo ? roundCurrency((base * perc) / 100) : 0;
+    return {
+      item,
+      baseCalcolo: base,
+      premioNetto: null,
+      provvigione,
+      usesLiquidatoForCpi: usesLiquidato,
+      isFixedCommission: false,
+      isDurationOnly: false,
+      notaCalcolo: usesLiquidato
+        ? `Su Importo da Liquidare (${params.fiFinanziaria || 'Avvera/Agos'})`
+        : 'Su Importo CPI',
+    };
+  }
+
+  const provvigione = item.attivo ? roundCurrency((importo * perc) / 100) : 0;
+  return {
+    item,
+    baseCalcolo: importo,
+    premioNetto: null,
+    provvigione,
+    usesLiquidatoForCpi: false,
+    isFixedCommission: false,
+    isDurationOnly: false,
+    notaCalcolo: '',
+  };
+}
+
+export interface FiServiziSummaryResult {
+  items: FiServizioItemCalcResult[];
+  activeCount: number;
+  totaleImportoServizi: number;
+  totaleRemunerazioneServizi: number;
+  summaryText: string;
+}
+
+export function computeFiServiziSummary(params: {
+  fiAssicurazione: string;
+  fiServiziDettaglio: BackOfficeFiServizioItem[];
+  fiFinanziaria: string;
+  fiImportoDaLiquidare: number;
+}): FiServiziSummaryResult {
+  const list = Array.isArray(params.fiServiziDettaglio) ? params.fiServiziDettaglio : [];
+  const items = list.map((item) =>
+    computeFiServizioItemCalc(item, {
+      fiAssicurazione: params.fiAssicurazione,
+      fiFinanziaria: params.fiFinanziaria,
+      fiImportoDaLiquidare: params.fiImportoDaLiquidare,
+    })
+  );
+
+  let activeCount = 0;
+  let totaleImportoServizi = 0;
+  let totaleRemunerazioneServizi = 0;
+  const activeLabels: string[] = [];
+
+  for (const row of items) {
+    if (!row.item.attivo) continue;
+    activeCount += 1;
+    if (row.item.code !== 'VN') {
+      totaleImportoServizi += roundCurrency(Math.max(0, Number(row.item.importo) || 0));
+    }
+    totaleRemunerazioneServizi += row.provvigione;
+
+    const parts: string[] = [row.item.nome || 'Servizio'];
+    if (row.item.tipo?.trim()) parts.push(row.item.tipo.trim());
+    if (row.item.durataMesi > 0) parts.push(`${row.item.durataMesi}m`);
+    activeLabels.push(parts.join(' '));
+  }
+
+  totaleImportoServizi = roundCurrency(totaleImportoServizi);
+  totaleRemunerazioneServizi = roundCurrency(totaleRemunerazioneServizi);
+
+  const providerClean = (params.fiAssicurazione || '').trim();
+  let summaryText = '';
+  if (activeLabels.length > 0) {
+    summaryText = providerClean
+      ? `${providerClean}: ${activeLabels.join(', ')}`
+      : activeLabels.join(', ');
+  } else if (providerClean) {
+    summaryText = providerClean;
+  }
+  summaryText = summaryText.slice(0, 400);
+
+  return {
+    items,
+    activeCount,
+    totaleImportoServizi,
+    totaleRemunerazioneServizi,
+    summaryText,
+  };
+}
+
+const VALID_FI_SERVIZIO_CODES: BackOfficeFiServizioCode[] = [
+  'FURTO_INCENDIO',
+  'VN',
+  'COLLISIONE',
+  'KASKO',
+  'DRIVE_ASSIST',
+  'CPI',
+  'GAP',
+  'FRANCHIGIA_RIMBORSATA',
+  'MARCHIATURA',
+  'PNEUMATICI',
+  'GRANDINE',
+  'RCA',
+  'CUSTOM',
+];
+
+export function sanitizeFiServiziDettaglio(
+  items: BackOfficeFiServizioItem[] | undefined | null
+): BackOfficeFiServizioItem[] {
+  if (!Array.isArray(items)) return [];
+  const out: BackOfficeFiServizioItem[] = [];
+  for (let i = 0; i < Math.min(items.length, MAX_FI_SERVIZI_PER_SALE); i += 1) {
+    const raw = items[i];
+    if (!raw || typeof raw !== 'object') continue;
+    const code: BackOfficeFiServizioCode = VALID_FI_SERVIZIO_CODES.includes(raw.code)
+      ? raw.code
+      : 'CUSTOM';
+    const nome = (raw.nome || '').trim().slice(0, 80) || (code === 'CUSTOM' ? 'Servizio Extra' : code);
+    const id = (raw.id || `fisrv_${i}_${generateRandomAlnum(4)}`).trim().slice(0, 40);
+    const tipo = (raw.tipo || '').trim().slice(0, 60);
+    const importo =
+      code === 'VN'
+        ? 0
+        : roundCurrency(Math.max(0, Math.min(1000000, Number(raw.importo) || 0)));
+    const durataMesi = Math.max(0, Math.min(240, Math.round(Number(raw.durataMesi) || 0)));
+    const provvPerc =
+      code === 'VN' || code === 'MARCHIATURA'
+        ? 0
+        : Math.round(Math.max(0, Math.min(100, Number(raw.provvPerc) || 0)) * 100) / 100;
+    const cleaned: BackOfficeFiServizioItem = {
+      id,
+      code,
+      nome,
+      attivo: Boolean(raw.attivo),
+      tipo,
+      importo,
+      durataMesi,
+      provvPerc,
+      isCustom: Boolean(raw.isCustom || code === 'CUSTOM'),
+    };
+    if (code === 'MARCHIATURA') {
+      cleaned.provvFissa = roundCurrency(
+        Math.max(
+          0,
+          Math.min(
+            100000,
+            Number(raw.provvFissa ?? STELLANTIS_MARCHIATURA_FIXED_COMMISSION) || 0
+          )
+        )
+      );
+    }
+    out.push(cleaned);
+  }
+  return out;
+}
+
+export interface FiMargineNettoPraticaResult {
+  remunerazioneFinanziamento: number;
+  remunerazioneServizi: number;
+  scontoPush: number;
+  margineNetto: number;
+}
+
+export function computeFiMargineNettoPratica(sale: {
+  fiTotaleRemunerazione?: number;
+  fiTotaleRemunerazioneServizi?: number;
+  fiScontoPush?: number;
+  fiRemunerativita?: number;
+}): FiMargineNettoPraticaResult {
+  const hasStructuredFi =
+    sale.fiTotaleRemunerazione !== undefined ||
+    sale.fiTotaleRemunerazioneServizi !== undefined ||
+    sale.fiScontoPush !== undefined;
+  const remunerazioneFinanziamento = roundCurrency(
+    hasStructuredFi ? Number(sale.fiTotaleRemunerazione) || 0 : Number(sale.fiRemunerativita) || 0
+  );
+  const remunerazioneServizi = roundCurrency(Number(sale.fiTotaleRemunerazioneServizi) || 0);
+  const scontoPush = roundCurrency(Math.max(0, Number(sale.fiScontoPush) || 0));
+  const margineNetto = roundSignedCurrency(
+    remunerazioneFinanziamento + remunerazioneServizi - scontoPush
+  );
+
+  return {
+    remunerazioneFinanziamento,
+    remunerazioneServizi,
+    scontoPush,
+    margineNetto,
+  };
+}
+
 export function getBrandContractCode(marca: string): string {
   const normalized = marca
     .trim()
@@ -722,25 +1253,42 @@ export function canAccessBackOfficeSales(
   return (
     userProfile.role === 'admin' ||
     userProfile.role === 'titolare' ||
+    userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'referente_bdc' ||
     userProfile.role === 'resp_nuovo' ||
     userProfile.role === 'resp_usato' ||
     isAnyBackOfficeRole(userProfile.role)
   );
 }
 
+/**
+ * STRICT PLATFORM 1 RULE (mirrors firestore.rules 1-to-1):
+ * 1° Gestione Contratti Back Office can be managed/modified EXCLUSIVELY by:
+ * - PALMUCCI SPA: role === 'back_office_palmucci' AND email in
+ *   ['matteo.pacini@palmucci.it', 'giuseppe.ciruolo@palmucci.it', 'daniel.moschetti@palmucci.it']
+ * - NUOVA 4M SRL: role === 'back_office_nuova4m'
+ * Nobody else (not admin, not generic back_office, not other back_office_palmucci users,
+ * not titolare, not direttore_amministrativo, not referente_bdc) can manage Platform 1.
+ */
+export function canManageBackOfficeContractsPlatform(
+  userProfile?: Pick<UserProfileDoc, 'role' | 'email' | 'active'> | null,
+  company?: BackOfficeSaleCompany
+): boolean {
+  if (!userProfile || !userProfile.active) return false;
+  const isPalmucciAllowed =
+    userProfile.role === 'back_office_palmucci' &&
+    isBackOfficePalmucciContractsEmail(userProfile.email);
+  const isNuova4mAllowed = userProfile.role === 'back_office_nuova4m';
+
+  if (company === 'PALMUCCI SPA') return isPalmucciAllowed;
+  if (company === 'NUOVA 4M SRL') return isNuova4mAllowed;
+  return isPalmucciAllowed || isNuova4mAllowed;
+}
+
 export function canEditBackOfficeSales(
   userProfile?: Pick<UserProfileDoc, 'role' | 'email' | 'active'> | null
 ): boolean {
-  if (!userProfile || !userProfile.active) return false;
-  if (isBootstrappedAdminEmail(userProfile.email)) return true;
-  if (
-    userProfile.role === 'titolare' ||
-    userProfile.role === 'resp_nuovo' ||
-    userProfile.role === 'resp_usato'
-  ) {
-    return false;
-  }
-  return userProfile.role === 'admin' || isAnyBackOfficeRole(userProfile.role);
+  return canManageBackOfficeContractsPlatform(userProfile);
 }
 
 export function getAllowedBackOfficeSaleCompanies(
@@ -751,6 +1299,8 @@ export function getAllowedBackOfficeSaleCompanies(
     isBootstrappedAdminEmail(userProfile.email) ||
     userProfile.role === 'admin' ||
     userProfile.role === 'titolare' ||
+    userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'referente_bdc' ||
     userProfile.role === 'resp_nuovo' ||
     userProfile.role === 'resp_usato' ||
     userProfile.role === 'back_office'
@@ -770,8 +1320,13 @@ export function canEditBackOfficeSaleForCompany(
   userProfile: Pick<UserProfileDoc, 'role' | 'email' | 'active'>,
   company: BackOfficeSaleCompany
 ): boolean {
-  if (!canEditBackOfficeSales(userProfile)) return false;
-  return getAllowedBackOfficeSaleCompanies(userProfile).includes(company);
+  return canManageBackOfficeContractsPlatform(userProfile, company);
+}
+
+export function canOwnerEditSaleFromFiVenduto(
+  userProfile?: UserProfileDoc | null
+): boolean {
+  return isBackOfficeOwnerAdmin(userProfile);
 }
 
 // ============================================================================
@@ -961,6 +1516,265 @@ export function isAutoImmatricolazione(
   );
 }
 
+export function isManualFiLiquidazione(
+  sale: Pick<BackOfficeSaleDoc, 'tipoMovimento'>
+): boolean {
+  return sale.tipoMovimento === 'LIQUIDAZIONE_MANUALE_FI';
+}
+
+export function isFiFinancingRegistered(
+  sale: Pick<BackOfficeSaleDoc, 'fiUpdatedByName' | 'fiUpdatedByUid' | 'fiLiquidazioneRegistrata'>
+): boolean {
+  return Boolean(
+    sale.fiUpdatedByName?.trim() ||
+      sale.fiUpdatedByUid?.trim() ||
+      sale.fiLiquidazioneRegistrata
+  );
+}
+
+/**
+ * Restituisce il codice a 3 caratteri della finanziaria per il protocollo liquidazione
+ * (es. Stellantis -> SFS, Agos -> AGO, Avvera -> AVV).
+ */
+export function getFiFinanziariaProtocolCode(finanziaria?: string): string {
+  const norm = (finanziaria || '')
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+  if (!norm) return 'FIN';
+  if (
+    norm.includes('STELLANTIS') ||
+    norm.includes('SFS') ||
+    norm.includes('PSA') ||
+    norm.includes('FCA')
+  ) {
+    return 'SFS';
+  }
+  if (norm.includes('AGOS')) return 'AGO';
+  if (norm.includes('AVVERA')) return 'AVV';
+  if (norm.includes('FINDOMESTIC')) return 'FIN';
+  if (norm.includes('SANTANDER')) return 'SAN';
+  if (norm.includes('COMPASS')) return 'COM';
+  if (norm.includes('DEUTSCHE') || norm.includes('PRESTITEMPO')) return 'DBE';
+  if (norm.includes('FIDITALIA')) return 'FID';
+  if (norm.includes('CA AUTO') || norm.includes('CREDIT AGRICOLE')) return 'CAA';
+  if (norm.includes('MOBILIZE') || norm.includes('RCI')) return 'MOB';
+  if (norm.includes('VOLKSWAGEN') || norm.includes('VWFS')) return 'VWF';
+  if (norm.includes('BMW')) return 'BMW';
+  if (norm.includes('MERCEDES')) return 'MBF';
+  if (norm.includes('CAPTIVE')) return 'CAP';
+  if (norm.includes('LEASYS')) return 'LEA';
+  if (norm.includes('AYVENS') || norm.includes('ALD')) return 'AYV';
+  if (norm.includes('ARVAL')) return 'ARV';
+
+  const letters = norm.replace(/[^A-Z0-9]/g, '');
+  if (letters.length >= 3) return letters.slice(0, 3);
+  return (letters + 'XXX').slice(0, 3);
+}
+
+export function getFiLiquidazioneProtocolPreview(
+  finanziaria?: string,
+  dataLiquidazione?: string
+): string {
+  const year =
+    dataLiquidazione && /^\d{4}-\d{2}-\d{2}$/.test(dataLiquidazione.trim())
+      ? dataLiquidazione.trim().slice(0, 4)
+      : String(new Date().getFullYear());
+  const code = getFiFinanziariaProtocolCode(finanziaria);
+  return `${year}/${code}00001+`;
+}
+
+export interface FiScadenzaHighlight {
+  label: string;
+  shortLabel: string;
+  amount: number;
+}
+
+export interface FiScadenzaCalcResult {
+  hasDataLiquidazione: boolean;
+  struttura: BackOfficeFiStruttura;
+  dataLiquidazione: string;
+  primaRataLabel: string;
+  dataPrimaRata: string;
+  durataPrimoPeriodoMesi: number;
+  scadenzaLabel: string;
+  dataScadenza: string;
+  durataSecondoPeriodoMesi: number;
+  dataScadenzaSecondoPeriodo: string;
+  highlights: FiScadenzaHighlight[];
+}
+
+function parseIsoDateUtc(iso: string): Date | null {
+  const trimmed = (iso || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return null;
+  const [yStr, mStr, dStr] = trimmed.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const d = Number(dStr);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return null;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (
+    dt.getUTCFullYear() !== y ||
+    dt.getUTCMonth() !== m - 1 ||
+    dt.getUTCDate() !== d
+  ) {
+    return null;
+  }
+  return dt;
+}
+
+function formatIsoDateUtc(dt: Date): string {
+  const y = String(dt.getUTCFullYear()).padStart(4, '0');
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function addDaysIsoUtc(iso: string, days: number): string {
+  const dt = parseIsoDateUtc(iso);
+  if (!dt) return '';
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return formatIsoDateUtc(dt);
+}
+
+function addMonthsIsoUtc(iso: string, months: number): string {
+  const dt = parseIsoDateUtc(iso);
+  if (!dt || !Number.isFinite(months) || months <= 0) return '';
+  const startYear = dt.getUTCFullYear();
+  const startMonth = dt.getUTCMonth();
+  const startDay = dt.getUTCDate();
+  const totalMonths = startMonth + Math.round(months);
+  const targetYear = startYear + Math.floor(totalMonths / 12);
+  const targetMonth = ((totalMonths % 12) + 12) % 12;
+  const daysInTargetMonth = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  const clampedDay = Math.min(startDay, daysInTargetMonth);
+  return formatIsoDateUtc(new Date(Date.UTC(targetYear, targetMonth, clampedDay)));
+}
+
+/**
+ * Calcola la scadenza del finanziamento sul Fatturato secondo le regole F&I:
+ * - LINEARE: Data Liquidazione + 30gg (1ª rata) + durata finanziamento
+ * - FIDELIZZANTE: Data Liquidazione + 30gg (1ª rata) + durata 1° periodo + evidenzia VGF
+ * - DOPPIO_PERIODO: Data Liquidazione + 30gg (1ª rata) + durata 1° periodo, evidenzia VGF / Maxirata + scadenza 2° periodo
+ * - LEASING: Data Liquidazione + 30gg (1° canone) + durata 1° periodo + evidenzia Riscatto
+ */
+export function computeFiScadenzaFinanziamento(input: {
+  fiDataLiquidazione?: string;
+  fiStruttura?: BackOfficeFiStruttura;
+  modalitaPagamento?: BackOfficeSalePaymentMethod;
+  fiDurataMesi?: number;
+  fiDurataPrimoPeriodo?: number;
+  fiDurataSecondoPeriodo?: number;
+  fiValoreVgf?: number;
+  fiValoreMaxirata?: number;
+  fiValoreRiscatto?: number;
+}): FiScadenzaCalcResult {
+  const rawStruttura = input.fiStruttura || '';
+  const struttura: BackOfficeFiStruttura =
+    rawStruttura ||
+    (input.modalitaPagamento === 'LEASING'
+      ? 'LEASING'
+      : input.modalitaPagamento === 'NOLEGGIO'
+        ? 'NOLEGGIO'
+        : 'LINEARE');
+
+  const dataLiquidazione = (input.fiDataLiquidazione || '').trim();
+  const validLiq = parseIsoDateUtc(dataLiquidazione) !== null;
+  const dataPrimaRata = validLiq ? addDaysIsoUtc(dataLiquidazione, 30) : '';
+  const primaRataLabel = struttura === 'LEASING' ? '1° Canone (+30gg)' : '1ª Rata (+30gg)';
+
+  const durataMesi = Math.max(0, Math.round(Number(input.fiDurataMesi) || 0));
+  const durata1Raw = Math.max(0, Math.round(Number(input.fiDurataPrimoPeriodo) || 0));
+  const durata2Raw = Math.max(0, Math.round(Number(input.fiDurataSecondoPeriodo) || 0));
+
+  const vgf = Math.max(0, Number(input.fiValoreVgf) || 0);
+  const maxirata = Math.max(0, Number(input.fiValoreMaxirata) || 0);
+  const riscatto = Math.max(0, Number(input.fiValoreRiscatto) || 0);
+
+  let durataPrimoPeriodoMesi = 0;
+  let durataSecondoPeriodoMesi = 0;
+  let scadenzaLabel = 'Scadenza Finanziamento';
+  const highlights: FiScadenzaHighlight[] = [];
+
+  if (struttura === 'FIDELIZZANTE') {
+    durataPrimoPeriodoMesi = durata1Raw > 0 ? durata1Raw : durataMesi;
+    scadenzaLabel = 'Scadenza 1° Periodo (VGF)';
+    highlights.push({
+      label: 'Valore Garantito Futuro (VGF)',
+      shortLabel: 'VGF',
+      amount: vgf,
+    });
+  } else if (struttura === 'DOPPIO_PERIODO') {
+    durataPrimoPeriodoMesi = durata1Raw > 0 ? durata1Raw : durataMesi;
+    durataSecondoPeriodoMesi = durata2Raw;
+    scadenzaLabel = 'Scadenza 1° Periodo';
+    if (vgf > 0 && maxirata > 0) {
+      highlights.push(
+        { label: 'Valore Uscita Garantita (VGF)', shortLabel: 'VGF', amount: vgf },
+        { label: 'Maxirata', shortLabel: 'Maxirata', amount: maxirata }
+      );
+    } else if (vgf > 0) {
+      highlights.push({
+        label: 'Valore Uscita Garantita (VGF)',
+        shortLabel: 'VGF',
+        amount: vgf,
+      });
+    } else if (maxirata > 0) {
+      highlights.push({
+        label: 'Maxirata',
+        shortLabel: 'Maxirata',
+        amount: maxirata,
+      });
+    } else {
+      highlights.push({
+        label: 'VGF / Maxirata',
+        shortLabel: 'VGF / Maxirata',
+        amount: 0,
+      });
+    }
+  } else if (struttura === 'LEASING') {
+    durataPrimoPeriodoMesi = durata1Raw > 0 ? durata1Raw : durataMesi;
+    scadenzaLabel = 'Scadenza 1° Periodo Leasing';
+    highlights.push({
+      label: 'Valore di Riscatto',
+      shortLabel: 'Riscatto',
+      amount: riscatto,
+    });
+  } else if (struttura === 'NOLEGGIO') {
+    durataPrimoPeriodoMesi = durata1Raw > 0 ? durata1Raw : durataMesi;
+    scadenzaLabel = 'Scadenza Noleggio';
+  } else {
+    // LINEARE
+    durataPrimoPeriodoMesi = durataMesi > 0 ? durataMesi : durata1Raw;
+    scadenzaLabel = 'Scadenza Finanziamento';
+  }
+
+  const dataScadenza =
+    dataPrimaRata && durataPrimoPeriodoMesi > 0
+      ? addMonthsIsoUtc(dataPrimaRata, durataPrimoPeriodoMesi)
+      : '';
+
+  const dataScadenzaSecondoPeriodo =
+    struttura === 'DOPPIO_PERIODO' && dataScadenza && durataSecondoPeriodoMesi > 0
+      ? addMonthsIsoUtc(dataScadenza, durataSecondoPeriodoMesi)
+      : '';
+
+  return {
+    hasDataLiquidazione: validLiq,
+    struttura,
+    dataLiquidazione: validLiq ? dataLiquidazione : '',
+    primaRataLabel,
+    dataPrimaRata,
+    durataPrimoPeriodoMesi,
+    scadenzaLabel,
+    dataScadenza,
+    durataSecondoPeriodoMesi,
+    dataScadenzaSecondoPeriodo,
+    highlights,
+  };
+}
+
 /**
  * Determina se il contratto è una Km Zero venduta a cliente (passaggio di proprietà,
  * NON una nuova immatricolazione: la vettura era già stata immatricolata in precedenza).
@@ -975,6 +1789,7 @@ export function isSoldKm0Contract(
  * Perimetro unico di riferimento per il reparto b) Immatricolato e tutte le statistiche
  * sulle immatricolazioni:
  * - Esclude storni negativi e contratti annullati/stornati
+ * - Esclude le liquidazioni manuali F&I (solo registro Fatturato F&I)
  * - Esclude le Km Zero vendute a cliente (già immatricolate in precedenza)
  * - Esclude le vendite Usato (non sono immatricolazioni)
  * - Include le auto-immatricolazioni KM0 / Demo aziendali e i contratti Nuovo.
@@ -986,6 +1801,7 @@ export function isEligibleForImmatricolatoStats(
   >
 ): boolean {
   if (isStornoContract(sale) || isContractReversed(sale)) return false;
+  if (isManualFiLiquidazione(sale)) return false;
   if (sale.canaleVendita === 'USATO') return false;
   if (isSoldKm0Contract(sale)) return false;
   return true;
@@ -994,6 +1810,7 @@ export function isEligibleForImmatricolatoStats(
 /**
  * Perimetro unico di riferimento per il reparto c) Incasso Campagne e Premi:
  * - Esclude storni negativi e contratti annullati/stornati
+ * - Esclude le liquidazioni manuali F&I
  * - Esclude le vendite Usato (nessuna campagna / ripianamento)
  * - Esclude le Km Zero vendute a cliente (le campagne sono gestite sull'auto-immatricolazione in b) Immatricolato)
  * - Include i contratti Nuovo e le auto-immatricolazioni KM0 / Demo aziendali.
@@ -1005,6 +1822,7 @@ export function isEligibleForCampaignsCollection(
   >
 ): boolean {
   if (isStornoContract(sale) || isContractReversed(sale)) return false;
+  if (isManualFiLiquidazione(sale)) return false;
   if (sale.canaleVendita === 'USATO') return false;
   if (isSoldKm0Contract(sale)) return false;
   return true;
@@ -1267,6 +2085,7 @@ export function createEmptySalesCatalog(company: BackOfficeSaleCompany): BackOff
     modelli: [],
     serviziAccessoriCatalog: [],
     fiFinanziarie: [],
+    fiAssicurazioni: [],
     fiTariffe: [],
     fiStellantisMultipliers: [...DEFAULT_FI_STELLANTIS_MULTIPLIERS],
     updatedByUid: '',
@@ -1307,6 +2126,11 @@ export function subscribeBackOfficeSalesCatalog(
               (v): v is string => typeof v === 'string' && v.trim().length > 0
             )
           : [],
+        fiAssicurazioni: Array.isArray(raw.fiAssicurazioni)
+          ? raw.fiAssicurazioni.filter(
+              (v): v is string => typeof v === 'string' && v.trim().length > 0
+            )
+          : [],
         fiTariffe: Array.isArray(raw.fiTariffe)
           ? raw.fiTariffe.filter(
               (t): t is BackOfficeCatalogFiTariffaItem =>
@@ -1339,12 +2163,17 @@ export async function saveBackOfficeSalesCatalog(
     modelli: BackOfficeCatalogModelItem[];
     serviziAccessoriCatalog?: BackOfficeCatalogAccessoryServiceItem[];
     fiFinanziarie?: string[];
+    fiAssicurazioni?: string[];
     fiTariffe?: BackOfficeCatalogFiTariffaItem[];
     fiStellantisMultipliers?: BackOfficeFiStellantisMultiplierItem[];
   },
-  userProfile: UserProfileDoc
+  userProfile: UserProfileDoc,
+  options?: { isFiCatalogUpdate?: boolean }
 ): Promise<void> {
-  if (!canEditBackOfficeSaleForCompany(userProfile, company)) {
+  const allowed = options?.isFiCatalogUpdate
+    ? isFiManagerUser(userProfile)
+    : canEditBackOfficeSaleForCompany(userProfile, company);
+  if (!allowed) {
     throw new Error('Non hai i permessi per aggiornare gli elenchi importati di questa società.');
   }
 
@@ -1429,6 +2258,9 @@ export async function saveBackOfficeSalesCatalog(
     };
     if (input.fiFinanziarie !== undefined) {
       payload.fiFinanziarie = uniqueTrimmed(input.fiFinanziarie, 100).map((f) => f.slice(0, 80));
+    }
+    if (input.fiAssicurazioni !== undefined) {
+      payload.fiAssicurazioni = uniqueTrimmed(input.fiAssicurazioni, 50).map((a) => a.slice(0, 80));
     }
     if (input.fiTariffe !== undefined) {
       const validStrutture: BackOfficeFiStruttura[] = [
@@ -1535,7 +2367,31 @@ export async function saveBackOfficeFiFinanziarie(
       serviziAccessoriCatalog: currentCatalog.serviziAccessoriCatalog || [],
       fiFinanziarie: nextFiFinanziarie,
     },
-    userProfile
+    userProfile,
+    { isFiCatalogUpdate: true }
+  );
+}
+
+export async function saveBackOfficeFiAssicurazioni(
+  company: BackOfficeSaleCompany,
+  currentCatalog: BackOfficeSalesCatalogDoc,
+  nextFiAssicurazioni: string[],
+  userProfile: UserProfileDoc
+): Promise<void> {
+  if (!isFiManagerUser(userProfile)) {
+    throw new Error('Solo il profilo F&I Manager può gestire l’elenco delle assicurazioni.');
+  }
+  await saveBackOfficeSalesCatalog(
+    company,
+    {
+      venditori: currentCatalog.venditori || [],
+      salonisti: currentCatalog.salonisti || [],
+      modelli: currentCatalog.modelli || [],
+      serviziAccessoriCatalog: currentCatalog.serviziAccessoriCatalog || [],
+      fiAssicurazioni: nextFiAssicurazioni,
+    },
+    userProfile,
+    { isFiCatalogUpdate: true }
   );
 }
 
@@ -1557,7 +2413,8 @@ export async function saveBackOfficeFiTariffe(
       serviziAccessoriCatalog: currentCatalog.serviziAccessoriCatalog || [],
       fiTariffe: nextFiTariffe,
     },
-    userProfile
+    userProfile,
+    { isFiCatalogUpdate: true }
   );
 }
 
@@ -1597,7 +2454,8 @@ export async function saveBackOfficeFiTariffeAndFinanziarie(
       fiFinanziarie: existingFin,
       fiTariffe: nextFiTariffe,
     },
-    userProfile
+    userProfile,
+    { isFiCatalogUpdate: true }
   );
 }
 
@@ -1621,7 +2479,8 @@ export async function saveBackOfficeFiStellantisMultipliers(
       serviziAccessoriCatalog: currentCatalog.serviziAccessoriCatalog || [],
       fiStellantisMultipliers: nextMultipliers,
     },
-    userProfile
+    userProfile,
+    { isFiCatalogUpdate: true }
   );
 }
 
@@ -2963,9 +3822,16 @@ export async function updateBackOfficeSale(
   saleId: string,
   draft: BackOfficeSaleDraft,
   userProfile: UserProfileDoc,
-  options?: { allowKm0Campaigns?: boolean }
+  options?: {
+    allowKm0Campaigns?: boolean;
+    allowOwnerFiVendutoEdit?: boolean;
+    preserveExistingFiFields?: boolean;
+  }
 ): Promise<void> {
-  if (!canEditBackOfficeSaleForCompany(userProfile, draft.company)) {
+  const canEdit =
+    canEditBackOfficeSaleForCompany(userProfile, draft.company) ||
+    Boolean(options?.allowOwnerFiVendutoEdit && isBackOfficeOwnerAdmin(userProfile));
+  if (!canEdit) {
     throw new Error('Non hai i permessi Back Office per modificare vendite di questa società.');
   }
 
@@ -2984,8 +3850,11 @@ export async function updateBackOfficeSale(
     ...editableFields
   } = base;
 
-  // ONLY F&I Manager (admin) can write F&I Manager fields
-  const fiUpdate = isFiManagerUser(userProfile) ? buildFiFields(draft, userProfile) : {};
+  // ONLY F&I Manager (admin) can write F&I Manager fields, unless preserving existing F&I data
+  const fiUpdate =
+    isFiManagerUser(userProfile) && !options?.preserveExistingFiFields
+      ? buildFiFields(draft, userProfile)
+      : {};
 
   const updatePayload = {
     ...editableFields,
@@ -3621,6 +4490,21 @@ export async function updateBackOfficeSaleFiAnagrafica(
     stellantisMultipliers,
   });
 
+  const fiAssicurazione = (draft.fiAssicurazione || '').trim().slice(0, 80);
+  const fiServiziDettaglio = sanitizeFiServiziDettaglio(draft.fiServiziDettaglio);
+  const serviziSummary = computeFiServiziSummary({
+    fiAssicurazione,
+    fiServiziDettaglio,
+    fiFinanziaria,
+    fiImportoDaLiquidare,
+  });
+  const fiScontoPush = cleanEuro(draft.fiScontoPush, 10000000);
+  const margineNettoCalc = computeFiMargineNettoPratica({
+    fiTotaleRemunerazione: calc.totaleRemunerazione,
+    fiTotaleRemunerazioneServizi: serviziSummary.totaleRemunerazioneServizi,
+    fiScontoPush,
+  });
+
   const path = `${BO_SALES_COLLECTION}/${sale.id}`;
   try {
     await updateDoc(doc(db, BO_SALES_COLLECTION, sale.id), {
@@ -3651,13 +4535,579 @@ export async function updateBackOfficeSaleFiAnagrafica(
       fiMoltiplicatoreDurataApplicato: calc.moltiplicatoreDurata,
       fiProvvigioneFinanziamento: calc.provvigioneFinanziamento,
       fiTotaleRemunerazione: calc.totaleRemunerazione,
-      fiRemunerativita: calc.totaleRemunerazione,
+      fiAssicurazione,
+      fiServiziDettaglio,
+      fiTotaleImportoServizi: serviziSummary.totaleImportoServizi,
+      fiTotaleRemunerazioneServizi: serviziSummary.totaleRemunerazioneServizi,
+      fiScontoPush,
+      fiMargineNettoPratica: margineNettoCalc.margineNetto,
+      fiServizi: serviziSummary.summaryText,
+      fiRemunerativita: margineNettoCalc.margineNetto,
       fiUpdatedByUid: actorUid,
       fiUpdatedByName: actorName,
       updatedByUid: actorUid,
       updatedByName: actorName,
       updatedAt: serverTimestamp(),
     });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+    throw err;
+  }
+}
+
+function buildSanitizedFiAnagraficaFields(
+  draft: BackOfficeFiAnagraficaDraft,
+  stellantisMultipliers?: BackOfficeFiStellantisMultiplierItem[]
+) {
+  const cleanEuro = (v: number, max = 10000000) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return 0;
+    return Math.round(Math.max(0, Math.min(max, n)) * 100) / 100;
+  };
+  const cleanRate = (v: number) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return 0;
+    return Math.round(Math.max(0, Math.min(100, n)) * 100) / 100;
+  };
+  const cleanMonths = (v: number) => {
+    const n = Math.round(Number(v) || 0);
+    if (!Number.isFinite(n)) return 0;
+    return Math.max(0, Math.min(240, n));
+  };
+
+  const validStrutture: BackOfficeFiStruttura[] = [
+    '',
+    'LINEARE',
+    'DOPPIO_PERIODO',
+    'FIDELIZZANTE',
+    'LEASING',
+    'NOLEGGIO',
+  ];
+  const fiStruttura: BackOfficeFiStruttura = validStrutture.includes(draft.fiStruttura)
+    ? draft.fiStruttura
+    : '';
+  const fiTipoFinanziamento: BackOfficeFiTipoFinanziamento =
+    draft.fiTipoFinanziamento === 'CAMPAGNA' || draft.fiTipoFinanziamento === 'STANDARD'
+      ? draft.fiTipoFinanziamento
+      : '';
+
+  const fiFinanziaria = (draft.fiFinanziaria || '').trim().slice(0, 80);
+  const fiImportoDaLiquidare = cleanEuro(draft.fiImportoDaLiquidare);
+  const fiProdotto = (draft.fiProdotto || '').trim().slice(0, 80);
+  const fiTariffa = (draft.fiTariffa || '').trim().slice(0, 80);
+  const fiTasso = cleanRate(draft.fiTasso);
+  const fiRataUnica = cleanEuro(draft.fiRataUnica, 1000000);
+  const fiRataPrimoPeriodo = cleanEuro(draft.fiRataPrimoPeriodo, 1000000);
+  const fiValoreMaxirata = cleanEuro(draft.fiValoreMaxirata);
+  const fiValoreVgf = cleanEuro(draft.fiValoreVgf);
+  const fiRataSecondoPeriodo = cleanEuro(draft.fiRataSecondoPeriodo, 1000000);
+  const fiCanonePrimoPeriodo = cleanEuro(draft.fiCanonePrimoPeriodo, 1000000);
+  const fiValoreRiscatto = cleanEuro(draft.fiValoreRiscatto);
+  const fiDurataPrimoPeriodo = cleanMonths(draft.fiDurataPrimoPeriodo);
+  const fiDurataSecondoPeriodo = cleanMonths(draft.fiDurataSecondoPeriodo);
+  const fiDurataMesi =
+    fiStruttura === 'DOPPIO_PERIODO'
+      ? cleanMonths(fiDurataPrimoPeriodo + fiDurataSecondoPeriodo)
+      : fiStruttura === 'FIDELIZZANTE' || fiStruttura === 'LEASING'
+        ? fiDurataPrimoPeriodo
+        : cleanMonths(draft.fiDurataMesi);
+
+  const fiCapitaleFinanziato = cleanEuro(draft.fiCapitaleFinanziato);
+  const fiMonteInteressi = cleanEuro(draft.fiMonteInteressi);
+  const fiRistornoSpese = cleanEuro(draft.fiRistornoSpese, 1000000);
+  const fiGettoniExtra = cleanEuro(draft.fiGettoniExtra, 1000000);
+  const fiRemunerazionePercApplicata = cleanRate(draft.fiRemunerazionePercApplicata);
+  const fiBaseCalcoloApplicata: BackOfficeFiRemunerazioneBase =
+    draft.fiBaseCalcoloApplicata === 'CAPITALE_FINANZIATO' ||
+    draft.fiBaseCalcoloApplicata === 'MONTE_INTERESSI'
+      ? draft.fiBaseCalcoloApplicata
+      : 'AUTO';
+
+  const calc = computeFiRemunerazione({
+    fiFinanziaria,
+    fiTipoFinanziamento,
+    fiStruttura,
+    fiDurataMesi,
+    fiDurataPrimoPeriodo,
+    fiDurataSecondoPeriodo,
+    fiCapitaleFinanziato,
+    fiMonteInteressi,
+    fiRistornoSpese,
+    fiGettoniExtra,
+    fiRemunerazionePercApplicata,
+    fiBaseCalcoloApplicata,
+    stellantisMultipliers,
+  });
+
+  const fiAssicurazione = (draft.fiAssicurazione || '').trim().slice(0, 80);
+  const fiServiziDettaglio = sanitizeFiServiziDettaglio(draft.fiServiziDettaglio);
+  const serviziSummary = computeFiServiziSummary({
+    fiAssicurazione,
+    fiServiziDettaglio,
+    fiFinanziaria,
+    fiImportoDaLiquidare,
+  });
+  const fiScontoPush = cleanEuro(draft.fiScontoPush, 10000000);
+  const margineNettoCalc = computeFiMargineNettoPratica({
+    fiTotaleRemunerazione: calc.totaleRemunerazione,
+    fiTotaleRemunerazioneServizi: serviziSummary.totaleRemunerazioneServizi,
+    fiScontoPush,
+  });
+
+  return {
+    fiFinanziaria,
+    fiImportoDaLiquidare,
+    fiImportoFinanziato: fiCapitaleFinanziato > 0 ? fiCapitaleFinanziato : fiImportoDaLiquidare,
+    fiTipoFinanziamento,
+    fiStruttura,
+    fiProdotto,
+    fiTariffa,
+    fiTasso,
+    fiRataUnica,
+    fiRataPrimoPeriodo,
+    fiValoreMaxirata,
+    fiValoreVgf,
+    fiRataSecondoPeriodo,
+    fiCanonePrimoPeriodo,
+    fiValoreRiscatto,
+    fiDurataMesi,
+    fiDurataPrimoPeriodo,
+    fiDurataSecondoPeriodo,
+    fiCapitaleFinanziato,
+    fiMonteInteressi,
+    fiRistornoSpese,
+    fiGettoniExtra,
+    fiRemunerazionePercApplicata,
+    fiBaseCalcoloApplicata,
+    fiMoltiplicatoreDurataApplicato: calc.moltiplicatoreDurata,
+    fiProvvigioneFinanziamento: calc.provvigioneFinanziamento,
+    fiTotaleRemunerazione: calc.totaleRemunerazione,
+    fiAssicurazione,
+    fiServiziDettaglio,
+    fiTotaleImportoServizi: serviziSummary.totaleImportoServizi,
+    fiTotaleRemunerazioneServizi: serviziSummary.totaleRemunerazioneServizi,
+    fiScontoPush,
+    fiMargineNettoPratica: margineNettoCalc.margineNetto,
+    fiServizi: serviziSummary.summaryText,
+    fiRemunerativita: margineNettoCalc.margineNetto,
+  };
+}
+
+/**
+ * Alloca atomicamente il protocollo progressivo di liquidazione nel formato
+ * `{ANNO}/{CODICE_FINANZIARIA}{5_CIFRE}` (es. `2026/SFS00001`).
+ */
+async function allocateFiLiquidazioneProtocol(
+  company: BackOfficeSaleCompany,
+  finanziaria: string,
+  dataLiquidazione: string,
+  actorUid: string
+): Promise<{ protocollo: string; year: string; code: string; seq: number }> {
+  const year = dataLiquidazione.slice(0, 4);
+  const code = getFiFinanziariaProtocolCode(finanziaria);
+  const prefix = `LIQ_${year}_${code}`;
+  const counterId = buildCounterDocId(company, prefix);
+  const counterPath = `${BO_SALES_COUNTERS_COLLECTION}/${counterId}`;
+  const counterRef = doc(db, BO_SALES_COUNTERS_COLLECTION, counterId);
+
+  try {
+    const nextSeq = await runTransaction(db, async (tx) => {
+      const snap = await tx.get(counterRef);
+      const rawSeq = snap.exists() ? Number(snap.data()?.lastSeq ?? 0) : 0;
+      const prevSeq = Number.isFinite(rawSeq) && rawSeq >= 0 ? Math.floor(rawSeq) : 0;
+      const seq = prevSeq + 1;
+
+      if (snap.exists()) {
+        tx.update(counterRef, {
+          lastSeq: seq,
+          updatedByUid: actorUid,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        tx.set(counterRef, {
+          id: counterId,
+          company,
+          prefix,
+          lastSeq: seq,
+          updatedByUid: actorUid,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      return seq;
+    });
+
+    const protocollo = `${year}/${code}${String(nextSeq).padStart(5, '0')}`;
+    return { protocollo, year, code, seq: nextSeq };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, counterPath);
+    throw err;
+  }
+}
+
+/**
+ * Convalida e registra la liquidazione di un finanziamento già presente nel Venduto.
+ * Rilascia automaticamente il protocollo numerico (es. 2026/SFS00001) alla prima convalida
+ * e lo preserva nelle eventuali modifiche successive.
+ */
+export async function registerBackOfficeFiLiquidazione(
+  sale: BackOfficeSaleDoc,
+  draft: BackOfficeFiLiquidazioneDraft,
+  userProfile: UserProfileDoc
+): Promise<{ protocollo: string }> {
+  if (!isFiManagerUser(userProfile)) {
+    throw new Error('La registrazione della liquidazione è riservata esclusivamente al profilo F&I Manager.');
+  }
+
+  const fiNumeroContrattoFinanziamento = (draft.fiNumeroContrattoFinanziamento || '')
+    .trim()
+    .slice(0, 60);
+  if (!fiNumeroContrattoFinanziamento) {
+    throw new Error('Inserisci il Numero Contratto Finanziamento.');
+  }
+
+  const fiDataLiquidazione = cleanDateString(draft.fiDataLiquidazione);
+  if (!fiDataLiquidazione) {
+    throw new Error('Inserisci una Data di Liquidazione valida.');
+  }
+
+  const rawImporto = Number(draft.fiImportoLiquidato);
+  const fiImportoLiquidato =
+    Number.isFinite(rawImporto) && rawImporto >= 0
+      ? Math.round(Math.min(10000000, rawImporto) * 100) / 100
+      : 0;
+  if (fiImportoLiquidato <= 0) {
+    throw new Error('Inserisci un Importo Liquidato maggiore di zero.');
+  }
+
+  const fiLiquidazioneNote = (draft.fiLiquidazioneNote || '').trim().slice(0, 1500);
+  const actorUid = auth.currentUser?.uid || userProfile.uid;
+  const actorName =
+    (userProfile.displayName || userProfile.email || auth.currentUser?.email || 'F&I Manager')
+      .trim()
+      .slice(0, 120) || 'F&I Manager';
+
+  let protocollo = (sale.fiProtocolloLiquidazione || '').trim();
+  if (!protocollo) {
+    const allocated = await allocateFiLiquidazioneProtocol(
+      sale.company,
+      sale.fiFinanziaria || sale.finanziaria || '',
+      fiDataLiquidazione,
+      actorUid
+    );
+    protocollo = allocated.protocollo;
+  }
+
+  const path = `${BO_SALES_COLLECTION}/${sale.id}`;
+  try {
+    await updateDoc(doc(db, BO_SALES_COLLECTION, sale.id), {
+      fiNumeroContrattoFinanziamento,
+      fiDataLiquidazione,
+      fiImportoLiquidato,
+      fiProtocolloLiquidazione: protocollo,
+      fiLiquidazioneRegistrata: true,
+      fiLiquidazioneByUid: actorUid,
+      fiLiquidazioneByName: actorName,
+      fiLiquidazioneNote,
+      updatedByUid: actorUid,
+      updatedByName: actorName,
+      updatedAt: serverTimestamp(),
+    });
+    return { protocollo };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+    throw err;
+  }
+}
+
+/**
+ * Inserimento manuale completo di una liquidazione F&I (pensato per pratiche 2027 / pregresse
+ * non presenti nel registro Venduto): anagrafica contratto + tutta la sezione Finanziamento Venduto
+ * + sezione Liquidazione con rilascio automatico del protocollo numerico.
+ */
+export async function createManualBackOfficeFiLiquidazione(
+  input: BackOfficeFiManualLiquidazioneInput,
+  userProfile: UserProfileDoc,
+  stellantisMultipliers?: BackOfficeFiStellantisMultiplierItem[]
+): Promise<{ id: string; numeroContratto: string; protocollo: string }> {
+  if (!isFiManagerUser(userProfile)) {
+    throw new Error('L’inserimento manuale della liquidazione è riservato al profilo F&I Manager.');
+  }
+
+  const meta = BO_SALE_COMPANY_META[input.company];
+  if (!meta) {
+    throw new Error('Società non valida.');
+  }
+
+  const clienteNome = (input.clienteNome || '').trim().slice(0, 140);
+  if (!clienteNome) {
+    throw new Error('Inserisci Cognome e Nome / Ragione Sociale del cliente.');
+  }
+  const venditoreNome = (input.venditoreNome || '').trim().slice(0, 120) || 'F&I Manager';
+  const marca = (input.marca || '').trim().slice(0, 60);
+  if (!marca) {
+    throw new Error('Inserisci la Marca del veicolo.');
+  }
+  const modello = (input.modello || '').trim().slice(0, 120);
+  if (!modello) {
+    throw new Error('Inserisci il Modello del veicolo.');
+  }
+
+  const fiNumeroContrattoFinanziamento = (
+    input.liquidazioneDraft.fiNumeroContrattoFinanziamento || ''
+  )
+    .trim()
+    .slice(0, 60);
+  if (!fiNumeroContrattoFinanziamento) {
+    throw new Error('Inserisci il Numero Contratto Finanziamento.');
+  }
+
+  const fiDataLiquidazione = cleanDateString(input.liquidazioneDraft.fiDataLiquidazione);
+  if (!fiDataLiquidazione) {
+    throw new Error('Inserisci una Data di Liquidazione valida.');
+  }
+
+  const rawImporto = Number(input.liquidazioneDraft.fiImportoLiquidato);
+  const fiImportoLiquidato =
+    Number.isFinite(rawImporto) && rawImporto >= 0
+      ? Math.round(Math.min(10000000, rawImporto) * 100) / 100
+      : 0;
+  if (fiImportoLiquidato <= 0) {
+    throw new Error('Inserisci un Importo Liquidato maggiore di zero.');
+  }
+
+  const dataContratto = cleanDateString(input.dataContratto) || fiDataLiquidazione;
+  const meseCompetenza = fiDataLiquidazione.slice(0, 7);
+  const fiLiquidazioneNote = (input.liquidazioneDraft.fiLiquidazioneNote || '').trim().slice(0, 1500);
+  const actorUid = auth.currentUser?.uid || userProfile.uid;
+  const actorName =
+    (userProfile.displayName || userProfile.email || auth.currentUser?.email || 'F&I Manager')
+      .trim()
+      .slice(0, 120) || 'F&I Manager';
+
+  const fiFields = buildSanitizedFiAnagraficaFields(input.fiDraft, stellantisMultipliers);
+  const allocated = await allocateFiLiquidazioneProtocol(
+    input.company,
+    fiFields.fiFinanziaria,
+    fiDataLiquidazione,
+    actorUid
+  );
+
+  const manualContractRef = (input.numeroContratto || '').trim().toUpperCase().slice(0, 40);
+  const numeroContratto =
+    manualContractRef.length >= 6
+      ? manualContractRef
+      : `LIQ-${allocated.year}-${allocated.code}${String(allocated.seq).padStart(5, '0')}`;
+
+  const id = generateSaleId();
+  const salePath = `${BO_SALES_COLLECTION}/${id}`;
+  const saleRef = doc(db, BO_SALES_COLLECTION, id);
+
+  const payload = {
+    id,
+    company: input.company,
+    societa: meta.societa,
+    numeroContratto,
+    dataContratto,
+    meseCompetenza,
+    canaleVendita: input.canaleVendita,
+    tipoUsato: '',
+    usatoInCaricoA: '',
+    statoPratica: 'FATTURATA' as const,
+    codiceCliente: (input.codiceCliente || '').trim().slice(0, 40),
+    clienteNome,
+    comuneResidenza: (input.comuneResidenza || '').trim().slice(0, 80),
+    provinciaResidenza: (input.provinciaResidenza || '').trim().toUpperCase().slice(0, 10),
+    clienteTelefono: (input.clienteTelefono || '').trim().slice(0, 40),
+    clienteEmail: (input.clienteEmail || '').trim().slice(0, 120),
+    venditoreNome,
+    hasMediazione: false,
+    salonistaNome: '',
+    sede: (input.sede || 'Prato').trim().slice(0, 60) || 'Prato',
+    marca,
+    codiceMvs: '',
+    modello,
+    codiceModello: '',
+    allestimento: (input.allestimento || '').trim().slice(0, 140),
+    codiceAllestimento: '',
+    disponibilitaVeicolo: '',
+    telaio: (input.telaio || '').trim().toUpperCase().slice(0, 40),
+    targa: (input.targa || '').trim().toUpperCase().slice(0, 20),
+    dataImmatricolazione: cleanDateString(input.dataImmatricolazione),
+    numeroCcf: '',
+    dataCcf: '',
+    dataConsegna: '',
+    serviziAccessori: [],
+    totaleServiziAccessori: 0,
+    totaleMargineServiziAccessori: 0,
+    modalitaPagamento: input.modalitaPagamento,
+    finanziaria: fiFields.fiFinanziaria,
+    prezzoListino: 0,
+    prezzoVendita: 0,
+    fatturato: 0,
+    delta: 0,
+    scontoApplicato: 0,
+    hasPermuta: false,
+    valorePermuta: 0,
+    hasRottamazione: false,
+    permutaMarca: '',
+    permutaModello: '',
+    permutaTarga: '',
+    permutaDataImmatricolazione: '',
+    permutaDestinazione: '',
+    permutaIntestatarioDiverso: false,
+    permutaGradoParentela: '',
+    permutaIntestatarioNome: '',
+    dataOcf: '',
+    importoFatturaAcquisto: 0,
+    tipoMovimento: 'LIQUIDAZIONE_MANUALE_FI' as BackOfficeContractMovementType,
+    ...fiFields,
+    fiUpdatedByUid: actorUid,
+    fiUpdatedByName: actorName,
+    fiNumeroContrattoFinanziamento,
+    fiDataLiquidazione,
+    fiImportoLiquidato,
+    fiProtocolloLiquidazione: allocated.protocollo,
+    fiLiquidazioneRegistrata: true,
+    fiLiquidazioneByUid: actorUid,
+    fiLiquidazioneByName: actorName,
+    fiLiquidazioneNote,
+    campagne: [],
+    campagneCount: 0,
+    totaleCampagneAtteso: 0,
+    totaleCampagneIncassato: 0,
+    totaleRipianamentoResiduo: 0,
+    statoRipianamento: 'NESSUNA' as const,
+    noteBackOffice: '',
+    createdByUid: actorUid,
+    createdByName: actorName,
+    updatedByUid: actorUid,
+    updatedByName: actorName,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(saleRef, payload);
+    return { id, numeroContratto, protocollo: allocated.protocollo };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, salePath);
+    throw err;
+  }
+}
+
+/**
+ * Aggiorna una liquidazione manuale F&I già registrata (anagrafica + F&I venduto + liquidazione),
+ * preservando il protocollo già rilasciato.
+ */
+export async function updateManualBackOfficeFiLiquidazione(
+  sale: BackOfficeSaleDoc,
+  input: BackOfficeFiManualLiquidazioneInput,
+  userProfile: UserProfileDoc,
+  stellantisMultipliers?: BackOfficeFiStellantisMultiplierItem[]
+): Promise<{ protocollo: string }> {
+  if (!isFiManagerUser(userProfile)) {
+    throw new Error('La modifica della liquidazione manuale è riservata al profilo F&I Manager.');
+  }
+
+  const clienteNome = (input.clienteNome || '').trim().slice(0, 140);
+  if (!clienteNome) {
+    throw new Error('Inserisci Cognome e Nome / Ragione Sociale del cliente.');
+  }
+  const venditoreNome = (input.venditoreNome || '').trim().slice(0, 120) || 'F&I Manager';
+  const marca = (input.marca || '').trim().slice(0, 60);
+  const modello = (input.modello || '').trim().slice(0, 120);
+  if (!marca || !modello) {
+    throw new Error('Inserisci Marca e Modello del veicolo.');
+  }
+
+  const fiNumeroContrattoFinanziamento = (
+    input.liquidazioneDraft.fiNumeroContrattoFinanziamento || ''
+  )
+    .trim()
+    .slice(0, 60);
+  if (!fiNumeroContrattoFinanziamento) {
+    throw new Error('Inserisci il Numero Contratto Finanziamento.');
+  }
+
+  const fiDataLiquidazione = cleanDateString(input.liquidazioneDraft.fiDataLiquidazione);
+  if (!fiDataLiquidazione) {
+    throw new Error('Inserisci una Data di Liquidazione valida.');
+  }
+
+  const rawImporto = Number(input.liquidazioneDraft.fiImportoLiquidato);
+  const fiImportoLiquidato =
+    Number.isFinite(rawImporto) && rawImporto >= 0
+      ? Math.round(Math.min(10000000, rawImporto) * 100) / 100
+      : 0;
+  if (fiImportoLiquidato <= 0) {
+    throw new Error('Inserisci un Importo Liquidato maggiore di zero.');
+  }
+
+  const dataContratto = cleanDateString(input.dataContratto) || fiDataLiquidazione;
+  const meseCompetenza = fiDataLiquidazione.slice(0, 7);
+  const fiLiquidazioneNote = (input.liquidazioneDraft.fiLiquidazioneNote || '').trim().slice(0, 1500);
+  const actorUid = auth.currentUser?.uid || userProfile.uid;
+  const actorName =
+    (userProfile.displayName || userProfile.email || auth.currentUser?.email || 'F&I Manager')
+      .trim()
+      .slice(0, 120) || 'F&I Manager';
+
+  const fiFields = buildSanitizedFiAnagraficaFields(input.fiDraft, stellantisMultipliers);
+
+  let protocollo = (sale.fiProtocolloLiquidazione || '').trim();
+  if (!protocollo) {
+    const allocated = await allocateFiLiquidazioneProtocol(
+      sale.company,
+      fiFields.fiFinanziaria,
+      fiDataLiquidazione,
+      actorUid
+    );
+    protocollo = allocated.protocollo;
+  }
+
+  const manualContractRef = (input.numeroContratto || '').trim().toUpperCase().slice(0, 40);
+  const numeroContratto =
+    manualContractRef.length >= 6 ? manualContractRef : sale.numeroContratto;
+
+  const path = `${BO_SALES_COLLECTION}/${sale.id}`;
+  try {
+    await updateDoc(doc(db, BO_SALES_COLLECTION, sale.id), {
+      numeroContratto,
+      dataContratto,
+      meseCompetenza,
+      canaleVendita: input.canaleVendita,
+      codiceCliente: (input.codiceCliente || '').trim().slice(0, 40),
+      clienteNome,
+      comuneResidenza: (input.comuneResidenza || '').trim().slice(0, 80),
+      provinciaResidenza: (input.provinciaResidenza || '').trim().toUpperCase().slice(0, 10),
+      clienteTelefono: (input.clienteTelefono || '').trim().slice(0, 40),
+      clienteEmail: (input.clienteEmail || '').trim().slice(0, 120),
+      venditoreNome,
+      sede: (input.sede || 'Prato').trim().slice(0, 60) || 'Prato',
+      marca,
+      modello,
+      allestimento: (input.allestimento || '').trim().slice(0, 140),
+      telaio: (input.telaio || '').trim().toUpperCase().slice(0, 40),
+      targa: (input.targa || '').trim().toUpperCase().slice(0, 20),
+      dataImmatricolazione: cleanDateString(input.dataImmatricolazione),
+      modalitaPagamento: input.modalitaPagamento,
+      finanziaria: fiFields.fiFinanziaria,
+      ...fiFields,
+      fiUpdatedByUid: actorUid,
+      fiUpdatedByName: actorName,
+      fiNumeroContrattoFinanziamento,
+      fiDataLiquidazione,
+      fiImportoLiquidato,
+      fiProtocolloLiquidazione: protocollo,
+      fiLiquidazioneRegistrata: true,
+      fiLiquidazioneByUid: actorUid,
+      fiLiquidazioneByName: actorName,
+      fiLiquidazioneNote,
+      updatedByUid: actorUid,
+      updatedByName: actorName,
+      updatedAt: serverTimestamp(),
+    });
+    return { protocollo };
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
     throw err;
@@ -3844,8 +5294,13 @@ export function exportBackOfficeSalesToExcel(
     'F&I Gettoni Extra (€)': s.fiGettoniExtra ?? 0,
     'F&I Provvigione Finanziamento (€)': s.fiProvvigioneFinanziamento ?? 0,
     'F&I Durata (mesi)': s.fiDurataMesi ?? 0,
+    'F&I Assicurazione': s.fiAssicurazione || '',
     'F&I Servizi': s.fiServizi || '',
-    'F&I Totale Remunerazione (€)': s.fiTotaleRemunerazione ?? s.fiRemunerativita ?? 0,
+    'F&I Importo Servizi (€)': s.fiTotaleImportoServizi ?? 0,
+    'F&I Remunerazione Finanziamento (€)': s.fiTotaleRemunerazione ?? 0,
+    'F&I Remunerazione Servizi (€)': s.fiTotaleRemunerazioneServizi ?? 0,
+    'F&I Sconto Push (€)': s.fiScontoPush ?? 0,
+    'F&I Margine Netto Pratica (€)': computeFiMargineNettoPratica(s).margineNetto,
     'N° Campagne': s.campagneCount,
     'Campagne Previste (€)': s.totaleCampagneAtteso,
     'Incassato Casa Madre (€)': s.totaleCampagneIncassato,

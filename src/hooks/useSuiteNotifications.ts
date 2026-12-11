@@ -172,9 +172,11 @@ export function useSuiteNotifications({
     return () => window.clearTimeout(armTimer);
   }, [userProfile?.uid]);
 
-  // Live subscription: Riepilogo Sconti (all active Suite users)
+  const isBdcOnlyRole = userProfile?.role === 'referente_bdc';
+
+  // Live subscription: Riepilogo Sconti (all active Suite users except Referente BDC)
   useEffect(() => {
-    if (!userProfile || !userProfile.active) {
+    if (!userProfile || !userProfile.active || isBdcOnlyRole) {
       setSummaries([]);
       return;
     }
@@ -186,11 +188,11 @@ export function useSuiteNotifications({
       }
     );
     return () => unsub();
-  }, [userProfile]);
+  }, [userProfile, isBdcOnlyRole]);
 
   // Live subscription: Certificazione VGF (only if user has VGF access)
   useEffect(() => {
-    if (!userProfile || !userProfile.active || !canUseVgf) {
+    if (!userProfile || !userProfile.active || !canUseVgf || isBdcOnlyRole) {
       setVgfRequests([]);
       return;
     }
@@ -202,11 +204,11 @@ export function useSuiteNotifications({
       }
     );
     return () => unsub();
-  }, [userProfile, canUseVgf]);
+  }, [userProfile, canUseVgf, isBdcOnlyRole]);
 
   // Live subscription: Certificazione Permuta (only if user has Permuta access)
   useEffect(() => {
-    if (!userProfile || !userProfile.active || !canUsePermuta) {
+    if (!userProfile || !userProfile.active || !canUsePermuta || isBdcOnlyRole) {
       setTradeIns([]);
       return;
     }
@@ -217,11 +219,11 @@ export function useSuiteNotifications({
       }
     );
     return () => unsub();
-  }, [userProfile, canUsePermuta]);
+  }, [userProfile, canUsePermuta, isBdcOnlyRole]);
 
-  // Live subscription: Comunicazioni Back Office (all active Suite users)
+  // Live subscription: Comunicazioni Back Office (all active Suite users except Referente BDC)
   useEffect(() => {
-    if (!userProfile || !userProfile.active) {
+    if (!userProfile || !userProfile.active || isBdcOnlyRole) {
       setBoMessages([]);
       return;
     }
@@ -233,11 +235,11 @@ export function useSuiteNotifications({
       }
     );
     return () => unsub();
-  }, [userProfile]);
+  }, [userProfile, isBdcOnlyRole]);
 
-  // Live subscription: Gestione Finanziamenti (all active Suite users)
+  // Live subscription: Gestione Finanziamenti (all active Suite users except Referente BDC)
   useEffect(() => {
-    if (!userProfile || !userProfile.active) {
+    if (!userProfile || !userProfile.active || isBdcOnlyRole) {
       setFinancingApps([]);
       return;
     }
@@ -249,7 +251,7 @@ export function useSuiteNotifications({
       }
     );
     return () => unsub();
-  }, [userProfile]);
+  }, [userProfile, isBdcOnlyRole]);
 
   const reopenedSummaries = useMemo(() => {
     if (!userProfile) return [];
@@ -269,7 +271,10 @@ export function useSuiteNotifications({
     const cutoffMs = nowMs - NEWS_WINDOW_MS;
     const items: SuiteNotificationItem[] = [];
     const isBackOffice = canUserEditDiscountSummary(userProfile);
-    const isExecutive = userProfile.role === 'titolare' || userProfile.role === 'admin';
+    const isExecutive =
+      userProfile.role === 'titolare' ||
+      userProfile.role === 'direttore_amministrativo' ||
+      userProfile.role === 'admin';
 
     // -----------------------------------------------------------------------
     // 0. COMUNICAZIONI BACK OFFICE -> VENDITORI

@@ -66,7 +66,13 @@ export function canUserManageBackOfficeMessages(
 ): boolean {
   if (!userProfile || !userProfile.active) return false;
   if (isBootstrappedAdminEmail(userProfile.email)) return true;
-  if (userProfile.role === 'titolare') return false;
+  if (
+    userProfile.role === 'titolare' ||
+    userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'referente_bdc'
+  ) {
+    return false;
+  }
   return userProfile.role === 'admin' || isAnyBackOfficeRole(userProfile.role);
 }
 
@@ -76,7 +82,13 @@ export function canUserManageBackOfficeMessageForCompany(
 ): boolean {
   if (!userProfile.active) return false;
   if (isBootstrappedAdminEmail(userProfile.email)) return true;
-  if (userProfile.role === 'titolare') return false;
+  if (
+    userProfile.role === 'titolare' ||
+    userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'referente_bdc'
+  ) {
+    return false;
+  }
   if (userProfile.role === 'admin') return true;
   return canBackOfficeRoleHandleCompany(userProfile.role, company);
 }
@@ -87,7 +99,13 @@ export function getAllowedMessageCompanies(
   if (isBootstrappedAdminEmail(userProfile.email)) {
     return ['PALMUCCI SPA', 'NUOVA 4M SRL', 'PALMUCCI SRL'];
   }
-  if (userProfile.role === 'titolare') return [];
+  if (
+    userProfile.role === 'titolare' ||
+    userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'referente_bdc'
+  ) {
+    return [];
+  }
   if (userProfile.role === 'admin' || userProfile.role === 'back_office') {
     return ['PALMUCCI SPA', 'NUOVA 4M SRL', 'PALMUCCI SRL'];
   }
@@ -162,11 +180,14 @@ export function subscribeBackOfficeMessages(
 ): Unsubscribe {
   const colRef = collection(db, MESSAGES_COLLECTION);
   const isTitolare = userProfile.role === 'titolare' && !isBootstrappedAdminEmail(userProfile.email);
+  const isDirettoreAmministrativo =
+    userProfile.role === 'direttore_amministrativo' && !isBootstrappedAdminEmail(userProfile.email);
   const isGlobalManager =
     !isTitolare &&
     (isBootstrappedAdminEmail(userProfile.email) ||
       userProfile.role === 'admin' ||
-      userProfile.role === 'back_office');
+      userProfile.role === 'back_office' ||
+      isDirettoreAmministrativo);
   const isBoPalmucci = !isTitolare && userProfile.role === 'back_office_palmucci';
   const isBoNuova4m = !isTitolare && userProfile.role === 'back_office_nuova4m';
   const isBackOfficeManager = isGlobalManager || isBoPalmucci || isBoNuova4m;

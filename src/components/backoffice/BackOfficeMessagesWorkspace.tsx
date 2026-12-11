@@ -79,6 +79,7 @@ export const BackOfficeMessagesWorkspace: React.FC<BackOfficeMessagesWorkspacePr
 
   const isManager = canUserManageBackOfficeMessages(userProfile);
   const isOwnerAdmin = isBootstrappedAdminEmail(userProfile.email);
+  const isReadOnlyDirector = userProfile.role === 'direttore_amministrativo';
 
   useEffect(() => {
     const unsub = subscribeBackOfficeMessages(
@@ -582,7 +583,7 @@ export const BackOfficeMessagesWorkspace: React.FC<BackOfficeMessagesWorkspacePr
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
                   <div className="flex flex-wrap items-center gap-2">
                     {/* Recipient Seller Actions */}
-                    {isRecipient && msg.status === 'APERTO' && (
+                    {!isReadOnlyDirector && isRecipient && msg.status === 'APERTO' && (
                       <button
                         type="button"
                         disabled={isBusy}
@@ -598,7 +599,7 @@ export const BackOfficeMessagesWorkspace: React.FC<BackOfficeMessagesWorkspacePr
                       </button>
                     )}
 
-                    {isRecipient && msg.status !== 'RISOLTO' && (
+                    {!isReadOnlyDirector && isRecipient && msg.status !== 'RISOLTO' && (
                       <button
                         type="button"
                         disabled={isBusy}

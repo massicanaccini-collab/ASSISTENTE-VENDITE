@@ -12,7 +12,6 @@ import {
   Mail,
   Menu,
   Plus,
-  Receipt,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
@@ -224,22 +223,43 @@ function SuiteMadreShell() {
   );
 
   // Derived permissions
+  const isOwnerAdmin = Boolean(
+    userProfile?.active && isBootstrappedAdminEmail(userProfile.email)
+  );
   const isSuiteAdmin = Boolean(userProfile?.active && userProfile.role === 'admin');
+  const isDirettoreAmministrativo = Boolean(
+    userProfile?.active && userProfile.role === 'direttore_amministrativo' && !isOwnerAdmin
+  );
+  const isReferenteBdc = Boolean(
+    userProfile?.active && userProfile.role === 'referente_bdc' && !isOwnerAdmin
+  );
   const canManageExcel = Boolean(
-    userProfile?.active && (userProfile.role === 'admin' || userProfile.canManageExcel)
+    userProfile?.active &&
+      !isDirettoreAmministrativo &&
+      !isReferenteBdc &&
+      (userProfile.role === 'admin' || userProfile.canManageExcel)
   );
   const canUseNuovo = Boolean(
     userProfile?.active &&
-      (userProfile.role === 'admin' || userProfile.allowedApps.includes('assistente_nuovo'))
+      !isReferenteBdc &&
+      (userProfile.role === 'admin' ||
+        isDirettoreAmministrativo ||
+        userProfile.allowedApps.includes('assistente_nuovo'))
   );
   const canUseUsato = Boolean(
     userProfile?.active &&
-      (userProfile.role === 'admin' || userProfile.allowedApps.includes('assistente_usato'))
+      !isReferenteBdc &&
+      (userProfile.role === 'admin' ||
+        isDirettoreAmministrativo ||
+        userProfile.allowedApps.includes('assistente_usato'))
   );
   const canUseAssistente = canUseNuovo || canUseUsato;
+  const canUseGestioneFinanziamenti = Boolean(userProfile?.active && !isReferenteBdc);
   const canUseVgf = Boolean(
     userProfile?.active &&
+      !isReferenteBdc &&
       (userProfile.role === 'admin' ||
+        isDirettoreAmministrativo ||
         userProfile.role === 'resp_nuovo' ||
         userProfile.role === 'resp_usato' ||
         userProfile.role === 'titolare' ||
@@ -249,8 +269,11 @@ function SuiteMadreShell() {
         userProfile.allowedApps.includes('certificazione_vgf') ||
         isNuova4mCertifierEmail(userProfile.email))
   );
-  const canUsePermuta = Boolean(userProfile?.active);
-  const canUseRiepilogoSconti = Boolean(userProfile?.active);
+  const canUsePermuta = Boolean(userProfile?.active && !isReferenteBdc);
+  const canUseRiepilogoSconti = Boolean(userProfile?.active && !isReferenteBdc);
+  const canUseBoMessages = Boolean(userProfile?.active && !isReferenteBdc);
+  const canUseDip = Boolean(userProfile?.active && !isReferenteBdc);
+  const canUseManuale = Boolean(userProfile?.active && !isReferenteBdc);
   const canUseBackOfficeSales = canAccessBackOfficeSales(userProfile);
 
   // Resolve incoming WhatsApp certification deep link as soon as the user profile is active
@@ -1074,7 +1097,7 @@ function SuiteMadreShell() {
                 Assistente Vendite
               </button>
             )}
-            {Boolean(userProfile.active) && (
+            {canUseGestioneFinanziamenti && (
               <button
                 type="button"
                 onClick={() => openModule('gestione_finanziamenti')}
@@ -1153,7 +1176,7 @@ function SuiteMadreShell() {
                 )}
               </button>
             )}
-            {Boolean(userProfile.active) && (
+            {canUseBoMessages && (
               <button
                 type="button"
                 onClick={() => openModule('bo_messages')}
@@ -1175,7 +1198,7 @@ function SuiteMadreShell() {
                 )}
               </button>
             )}
-            {Boolean(userProfile.active) && (
+            {canUseDip && (
               <button
                 type="button"
                 onClick={() => openModule('dip_assicurativi')}
@@ -1189,7 +1212,7 @@ function SuiteMadreShell() {
                 <span>D.I.P. Assicurativi</span>
               </button>
             )}
-            {Boolean(userProfile.active) && (
+            {canUseManuale && (
               <button
                 type="button"
                 onClick={() => openModule('manuale')}
@@ -1254,10 +1277,18 @@ function SuiteMadreShell() {
           </div>
         </div>
 
-        {/* Discreet Sub-Row Under Top Navigation Titles: SUITE REPARTO BACK OFFICE (Authorized roles only) */}
+        {/* High-Visibility Branded Button: SUITE REPARTO BACK OFFICE (Authorized roles only) */}
         {canUseBackOfficeSales && (
-          <div className="border-t border-slate-100 bg-slate-50/75 px-4 sm:px-6 py-1.5">
-            <div className="max-w-[1920px] mx-auto flex items-center justify-center md:justify-start">
+          <div className="border-t border-slate-200/80 bg-white px-4 sm:px-6 py-2">
+            <div className="max-w-[1920px] mx-auto flex items-center justify-between gap-3">
+              {isDirettoreAmministrativo ? (
+                <span className="hidden md:inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+                  Modalità Sola Visione · Report &amp; Statistiche abilitato
+                </span>
+              ) : (
+                <span />
+              )}
+
               <button
                 type="button"
                 onClick={() => {
@@ -1267,14 +1298,47 @@ function SuiteMadreShell() {
                     openModule('bo_sales');
                   }
                 }}
-                className={`inline-flex items-center gap-1.5 text-[11px] tracking-wide transition-colors cursor-pointer whitespace-nowrap ${
+                className={`ml-auto group inline-flex items-center gap-3 px-4 py-1.5 rounded-xl transition-all cursor-pointer whitespace-nowrap ${
                   activeModule === 'bo_sales'
-                    ? 'font-bold text-[#0B1F42] underline underline-offset-4 decoration-[#B00014] decoration-2'
-                    : 'font-semibold text-slate-500 hover:text-[#0B1F42]'
+                    ? 'bg-sky-50 text-[#0B1F42] border border-[#0B1F42]/40 shadow-xs ring-1 ring-[#0B1F42]/15'
+                    : 'bg-slate-50 hover:bg-slate-100 text-[#0B1F42] border border-slate-200 hover:border-slate-300 shadow-2xs'
                 }`}
               >
-                <Receipt className="w-3 h-3 text-slate-400" />
-                <span>SUITE REPARTO BACK OFFICE</span>
+                <span className="w-7 h-7 rounded-lg bg-white flex items-center justify-center shrink-0 border border-slate-200/90 shadow-2xs">
+                  <svg
+                    viewBox="0 0 32 32"
+                    className="w-5 h-5"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                    aria-hidden="true"
+                  >
+                    <path d="M5 24H27" stroke="#94A3B8" strokeWidth="1.6" strokeLinecap="round" />
+                    <rect x="6" y="16" width="5" height="8" rx="1.4" fill="#CBD5E1" />
+                    <rect x="13.5" y="11.5" width="5" height="12.5" rx="1.4" fill="#64748B" />
+                    <rect x="21" y="7" width="5" height="17" rx="1.4" fill="#B00014" />
+                    <path
+                      d="M7 13L13 9L18 10.5L25 5.5"
+                      stroke="#0B1F42"
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </span>
+                <span className="font-display text-xs sm:text-[13px] font-extrabold tracking-wider uppercase text-[#0B1F42]">
+                  {isReferenteBdc
+                    ? 'SUITE BACK OFFICE · 3° GESTIONE BDC'
+                    : isDirettoreAmministrativo
+                      ? 'SUITE BACK OFFICE · REPORT & STATISTICHE'
+                      : 'SUITE REPARTO BACK OFFICE'}
+                </span>
+                <span className="hidden sm:inline text-[11px] font-medium pl-2.5 border-l text-slate-500 border-slate-300">
+                  {isReferenteBdc
+                    ? 'Accesso dedicato BDC'
+                    : isDirettoreAmministrativo
+                      ? 'Tutti i reparti · Analisi'
+                      : 'Contratti · Finanziamenti F&I · BDC · Report'}
+                </span>
               </button>
             </div>
           </div>
@@ -1302,7 +1366,7 @@ function SuiteMadreShell() {
               Assistente Vendite
             </button>
           )}
-          {Boolean(userProfile.active) && (
+          {canUseGestioneFinanziamenti && (
             <button
               type="button"
               onClick={() => openModule('gestione_finanziamenti')}
@@ -1374,7 +1438,7 @@ function SuiteMadreShell() {
               )}
             </button>
           )}
-          {Boolean(userProfile.active) && (
+          {canUseBoMessages && (
             <button
               type="button"
               onClick={() => openModule('bo_messages')}
@@ -1390,7 +1454,7 @@ function SuiteMadreShell() {
               )}
             </button>
           )}
-          {Boolean(userProfile.active) && (
+          {canUseDip && (
             <button
               type="button"
               onClick={() => openModule('dip_assicurativi')}
@@ -1402,7 +1466,7 @@ function SuiteMadreShell() {
               <span>D.I.P. Assicurativi</span>
             </button>
           )}
-          {Boolean(userProfile.active) && (
+          {canUseManuale && (
             <button
               type="button"
               onClick={() => openModule('manuale')}
@@ -1588,7 +1652,7 @@ function SuiteMadreShell() {
             onDeepLinkConsumed={handleConsumeDeepLink}
           />
         </main>
-      ) : activeModule === 'bo_messages' && Boolean(userProfile.active) ? (
+      ) : activeModule === 'bo_messages' && canUseBoMessages ? (
         <main className="flex-1 px-4 sm:px-6 py-5">
           <BackOfficeMessagesWorkspace userProfile={userProfile} />
         </main>
@@ -1599,11 +1663,11 @@ function SuiteMadreShell() {
             resetSignal={boSuiteResetSignal}
           />
         </main>
-      ) : activeModule === 'gestione_finanziamenti' && Boolean(userProfile.active) ? (
+      ) : activeModule === 'gestione_finanziamenti' && canUseGestioneFinanziamenti ? (
         <main className="flex-1 px-4 sm:px-6 py-5">
           <GestioneFinanziamentiWorkspace userProfile={userProfile} />
         </main>
-      ) : activeModule === 'dip_assicurativi' && Boolean(userProfile.active) ? (
+      ) : activeModule === 'dip_assicurativi' && canUseDip ? (
         <main className="flex-1 px-4 sm:px-6 py-5">
           <DipAssicurativiWorkspace
             userProfile={userProfile}
@@ -1611,7 +1675,7 @@ function SuiteMadreShell() {
             insuranceDriveUrl={settings.insuranceDriveUrl}
           />
         </main>
-      ) : activeModule === 'manuale' && Boolean(userProfile.active) ? (
+      ) : activeModule === 'manuale' && canUseManuale ? (
         <main className="flex-1 px-4 sm:px-6 py-6">
           <OperationalManualWorkspace
             initialSectionId={manualSectionId}
@@ -1621,11 +1685,11 @@ function SuiteMadreShell() {
             }}
             availableModules={{
               assistente: canUseAssistente,
-              gestione_finanziamenti: Boolean(userProfile.active),
+              gestione_finanziamenti: canUseGestioneFinanziamenti,
               vgf: canUseVgf,
               permuta: canUsePermuta,
               riepilogo_sconti: canUseRiepilogoSconti,
-              bo_messages: Boolean(userProfile.active),
+              bo_messages: canUseBoMessages,
               bo_sales: canUseBackOfficeSales,
               users: isSuiteAdmin,
             }}

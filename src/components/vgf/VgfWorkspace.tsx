@@ -105,6 +105,8 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
   const canDeleteTestRows = isBootstrappedAdminEmail(userProfile.email);
   const canCreate =
     userProfile.role !== 'titolare' &&
+    userProfile.role !== 'direttore_amministrativo' &&
+    userProfile.role !== 'referente_bdc' &&
     userProfile.role !== 'back_office' &&
     userProfile.role !== 'back_office_palmucci' &&
     userProfile.role !== 'back_office_nuova4m';

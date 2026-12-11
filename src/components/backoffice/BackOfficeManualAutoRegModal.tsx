@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Car, Plus, Save, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Car, Plus, Save, Trash2 } from 'lucide-react';
 import {
   BO_CAMPAIGN_TYPE_LABELS,
   BO_SALE_COMPANY_META,
@@ -203,35 +203,40 @@ export const BackOfficeManualAutoRegModal: React.FC<BackOfficeManualAutoRegModal
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden my-auto">
-        {/* Modal Header */}
-        <div className="bg-[#0B1F42] text-white px-5 sm:px-6 py-4 flex items-center justify-between gap-4 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0">
-              <Car className="w-4 h-4 text-white" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-[11px] font-semibold text-slate-300 uppercase tracking-wider">
-                Immatricolazione Manuale Aziendale · {companyMeta.shortLabel}
+    <div className="fixed inset-0 z-50 bg-slate-50 flex flex-col overflow-hidden">
+      <div className="w-full h-full flex flex-col overflow-hidden">
+        {/* Full-Screen Header */}
+        <header className="bg-[#0B1F42] text-white px-4 sm:px-8 py-3.5 border-b border-white/10 shrink-0">
+          <div className="max-w-7xl mx-auto w-full flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Torna indietro</span>
+              </button>
+              <div className="h-7 w-px bg-white/15 hidden sm:block shrink-0" aria-hidden="true" />
+              <div className="w-9 h-9 rounded-xl bg-white/10 border border-white/15 hidden sm:flex items-center justify-center shrink-0">
+                <Car className="w-4 h-4 text-white" />
               </div>
-              <h2 className="font-display text-base sm:text-lg font-extrabold text-white truncate">
-                Inserisci Immatricolazione KM0 / Demo
-              </h2>
+              <div className="min-w-0">
+                <div className="text-[11px] font-semibold text-slate-300 uppercase tracking-wider truncate">
+                  Immatricolazione Manuale Aziendale · {companyMeta.shortLabel}
+                </div>
+                <h2 className="font-display text-base sm:text-lg font-extrabold text-white truncate">
+                  Inserisci Immatricolazione KM0 / Demo
+                </h2>
+              </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+        </header>
 
         {/* Scrollable Form Body */}
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
-          <div className="p-5 sm:p-6 overflow-y-auto space-y-6 flex-1">
+          <div className="flex-1 overflow-y-auto bg-slate-50 px-4 sm:px-8 py-6 sm:py-8">
+            <div className="max-w-7xl mx-auto w-full bg-white border border-slate-200 rounded-xl p-5 sm:p-8 space-y-6">
             {errorMsg && (
               <div className="bg-red-50 border border-red-200 text-[#B00014] rounded-xl px-4 py-3 text-xs font-medium flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -672,31 +677,35 @@ export const BackOfficeManualAutoRegModal: React.FC<BackOfficeManualAutoRegModal
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none"
               />
             </div>
+            </div>
           </div>
 
-          {/* Sticky Footer */}
-          <div className="px-5 sm:px-6 py-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
-            <div className="text-[11px] text-slate-500">
-              Intestatario: <strong className="text-[#0B1F42]">{intestatario || '—'}</strong>
-              <span aria-hidden="true"> · </span>
-              Campagne previste:{' '}
-              <strong className="font-mono text-[#0B1F42]">
-                {formatEuro(totaleCampagneAtteso)}
-              </strong>
-            </div>
+          {/* Sticky Full-Screen Footer */}
+          <footer className="px-4 sm:px-8 py-3.5 bg-white border-t border-slate-200 shrink-0">
+            <div className="max-w-7xl mx-auto w-full flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 flex-wrap">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:border-[#0B1F42] text-xs font-bold text-slate-700 hover:text-[#0B1F42] cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Torna indietro</span>
+                </button>
+                <div className="text-xs text-slate-500">
+                  Intestatario: <strong className="text-[#0B1F42]">{intestatario || '—'}</strong>
+                  <span aria-hidden="true"> · </span>
+                  Campagne previste:{' '}
+                  <strong className="font-mono tabular-nums text-[#0B1F42]">
+                    {formatEuro(totaleCampagneAtteso)}
+                  </strong>
+                </div>
+              </div>
 
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
-              >
-                Annulla
-              </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#B00014] hover:bg-[#8E0010] text-white text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer shadow-sm"
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#B00014] hover:bg-[#8E0010] text-white text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer shadow-sm whitespace-nowrap shrink-0"
               >
                 <Save className="w-4 h-4" />
                 <span>
@@ -706,7 +715,7 @@ export const BackOfficeManualAutoRegModal: React.FC<BackOfficeManualAutoRegModal
                 </span>
               </button>
             </div>
-          </div>
+          </footer>
         </form>
       </div>
     </div>

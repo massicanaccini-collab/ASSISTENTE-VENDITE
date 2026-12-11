@@ -1,16 +1,24 @@
 import { jsPDF } from 'jspdf';
 import type {
+  BackOfficeFiServizioItem,
+  BackOfficeFiStruttura,
+  BackOfficeFiTipoFinanziamento,
+  BackOfficeSaleChannel,
   BackOfficeSaleCompany,
   BackOfficeSaleDoc,
   BackOfficeSaleDraft,
+  BackOfficeSalePaymentMethod,
 } from '../types';
 import type { BackOfficeAnalyticsSummary } from './backOfficeAnalyticsService';
 import {
   BO_CAMPAIGN_TYPE_LABELS,
+  BO_FI_STRUTTURA_LABELS,
   BO_RIPIANAMENTO_SUMMARY_LABELS,
   BO_SALE_CHANNEL_LABELS,
   BO_SALE_COMPANY_META,
   BO_SALE_PAYMENT_LABELS,
+  computeFiScadenzaFinanziamento,
+  computeFiServiziSummary,
   getAutoImmatricolazioneLabel,
   getCampaignIncassiList,
   isAutoImmatricolazione,
@@ -1537,4 +1545,780 @@ export function printBackOfficeExecutiveReport(
   stampAllFooters(doc, meta.societa, '1 Gestione Contratti Back Office - d) Report & Statistiche');
   doc.save(`Report_Statistiche_${sanitizeFilename(meta.shortLabel)}_${todayStamp()}.pdf`);
 }
+
+// ============================================================================
+// Scheda Archiviazione Cartacea — Liquidazione Finanziamento F&I (A4 Portrait)
+// ============================================================================
+
+export interface BackOfficeFiLiquidazioneArchivioPdfInput {
+  company: BackOfficeSaleCompany;
+  protocollo: string;
+  numeroContratto: string;
+  dataContratto: string;
+  canaleVendita: BackOfficeSaleChannel;
+  clienteNome: string;
+  codiceCliente?: string;
+  comuneResidenza?: string;
+  provinciaResidenza?: string;
+  clienteTelefono?: string;
+  venditoreNome: string;
+  sede?: string;
+  marca: string;
+  modello: string;
+  allestimento?: string;
+  targa?: string;
+  telaio?: string;
+  dataImmatricolazione?: string;
+  modalitaPagamento: BackOfficeSalePaymentMethod;
+  fiFinanziaria: string;
+  fiTipoFinanziamento?: BackOfficeFiTipoFinanziamento;
+  fiStruttura?: BackOfficeFiStruttura;
+  fiProdotto?: string;
+  fiTariffa?: string;
+  fiTasso?: number;
+  fiDurataMesi?: number;
+  fiDurataPrimoPeriodo?: number;
+  fiDurataSecondoPeriodo?: number;
+  fiValoreVgf?: number;
+  fiValoreMaxirata?: number;
+  fiValoreRiscatto?: number;
+  fiImportoVendutoPrevisto?: number;
+  fiCapitaleFinanziato?: number;
+  fiAssicurazione?: string;
+  fiServizi?: string;
+  fiServiziDettaglio?: BackOfficeFiServizioItem[];
+  fiNumeroContrattoFinanziamento: string;
+  fiDataLiquidazione: string;
+  fiImportoLiquidato: number;
+  fiLiquidazioneNote?: string;
+  isManuale?: boolean;
+  operatorName: string;
+}
+
+export function buildFiLiquidazioneArchivioPdfInputFromSale(
+  sale: BackOfficeSaleDoc,
+  operatorName: string
+): BackOfficeFiLiquidazioneArchivioPdfInput {
+  return {
+    company: sale.company,
+    protocollo: sale.fiProtocolloLiquidazione || '-',
+    numeroContratto: sale.numeroContratto,
+    dataContratto: sale.dataContratto,
+    canaleVendita: sale.canaleVendita,
+    clienteNome: sale.clienteNome,
+    codiceCliente: sale.codiceCliente,
+    comuneResidenza: sale.comuneResidenza,
+    provinciaResidenza: sale.provinciaResidenza,
+    clienteTelefono: sale.clienteTelefono,
+    venditoreNome: sale.venditoreNome,
+    sede: sale.sede,
+    marca: sale.marca,
+    modello: sale.modello,
+    allestimento: sale.allestimento,
+    targa: sale.targa,
+    telaio: sale.telaio,
+    dataImmatricolazione: sale.dataImmatricolazione,
+    modalitaPagamento: sale.modalitaPagamento,
+    fiFinanziaria: sale.fiFinanziaria || sale.finanziaria || '',
+    fiTipoFinanziamento: sale.fiTipoFinanziamento,
+    fiStruttura: sale.fiStruttura,
+    fiProdotto: sale.fiProdotto,
+    fiTariffa: sale.fiTariffa,
+    fiTasso: sale.fiTasso,
+    fiDurataMesi: sale.fiDurataMesi,
+    fiDurataPrimoPeriodo: sale.fiDurataPrimoPeriodo,
+    fiDurataSecondoPeriodo: sale.fiDurataSecondoPeriodo,
+    fiValoreVgf: sale.fiValoreVgf,
+    fiValoreMaxirata: sale.fiValoreMaxirata,
+    fiValoreRiscatto: sale.fiValoreRiscatto,
+    fiImportoVendutoPrevisto:
+      sale.fiImportoDaLiquidare || sale.fiCapitaleFinanziato || sale.fiImportoFinanziato || 0,
+    fiCapitaleFinanziato: sale.fiCapitaleFinanziato,
+    fiAssicurazione: sale.fiAssicurazione,
+    fiServizi: sale.fiServizi,
+    fiServiziDettaglio: sale.fiServiziDettaglio,
+    fiNumeroContrattoFinanziamento: sale.fiNumeroContrattoFinanziamento || '',
+    fiDataLiquidazione: sale.fiDataLiquidazione || '',
+    fiImportoLiquidato: sale.fiImportoLiquidato ?? 0,
+    fiLiquidazioneNote: sale.fiLiquidazioneNote,
+    isManuale: sale.tipoMovimento === 'LIQUIDAZIONE_MANUALE_FI',
+    operatorName: sale.fiLiquidazioneByName || operatorName,
+  };
+}
+
+/**
+ * Genera e scarica una scheda A4 verticale stampabile dedicata all'archiviazione cartacea
+ * della pratica di liquidazione F&I, con il Protocollo di Liquidazione in massima evidenza.
+ */
+export function printBackOfficeFiLiquidazioneArchivioPdf(
+  data: BackOfficeFiLiquidazioneArchivioPdfInput
+): void {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const meta = BO_SALE_COMPANY_META[data.company];
+  const pageW = doc.internal.pageSize.getWidth(); // 210mm
+  const pageH = doc.internal.pageSize.getHeight(); // 297mm
+  const margin = 14;
+  const contentW = pageW - margin * 2; // 182mm
+
+  // Top brand rule
+  doc.setFillColor(...NAVY);
+  doc.rect(margin, 10, contentW, 1.6, 'F');
+  doc.setFillColor(...CRIMSON);
+  doc.rect(margin, 10, 40, 1.6, 'F');
+
+  // Top Header: Company + Document Title + Quick Corner Protocol Tag (for physical binder flipping)
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(...CRIMSON);
+  doc.text(
+    safeText(`GRUPPO PALMUCCI | ${meta.societa} | UFFICIO F&I MANAGER`).toUpperCase(),
+    margin,
+    17
+  );
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.setTextColor(...NAVY);
+  doc.text('SCHEDA ARCHIVIO LIQUIDAZIONE FINANZIAMENTO', margin, 24);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(...SLATE_MUTED);
+  doc.text(
+    safeText(
+      `Documento di riepilogo essenziale per archiviazione cartacea pratica${data.isManuale ? ' (Inserimento Manuale)' : ''}`
+    ),
+    margin,
+    29
+  );
+
+  // Corner reference (top-right, immediately visible when leafing through paper binders)
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7);
+  doc.setTextColor(...SLATE_MUTED);
+  doc.text('RIF. PROTOCOLLO ARCHIVIO', pageW - margin, 16.5, { align: 'right' });
+
+  doc.setFont('courier', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(...NAVY);
+  doc.text(safeText(data.protocollo), pageW - margin, 22.5, { align: 'right' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...SLATE_MUTED);
+  doc.text(safeText(`Emessa il ${fmtNowIT()}`), pageW - margin, 27.5, { align: 'right' });
+
+  doc.setDrawColor(...NAVY);
+  doc.setLineWidth(0.45);
+  doc.line(margin, 32, pageW - margin, 32);
+
+  // ============================================================================
+  // HERO FOCAL ANCHOR: PROTOCOLLO IN MASSIMA EVIDENZA (printer-friendly high contrast)
+  // ============================================================================
+  let y = 37;
+  const heroH = 31;
+
+  doc.setFillColor(...SLATE_LIGHT);
+  doc.setDrawColor(...NAVY);
+  doc.setLineWidth(1.1);
+  doc.roundedRect(margin, y, contentW, heroH, 2.5, 2.5, 'FD');
+
+  // Subtle top stripe inside hero box
+  doc.setFillColor(...NAVY);
+  doc.rect(margin, y, contentW, 6.5, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(255, 255, 255);
+  doc.text('PROTOCOLLO UFFICIALE DI REGISTRAZIONE / LIQUIDAZIONE', margin + 4, y + 4.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(167, 243, 208); // soft emerald on navy
+  doc.text('STATO: LIQUIDAZIONE REGISTRATA', pageW - margin - 4, y + 4.5, { align: 'right' });
+
+  // Huge bold protocol number — unmistakably legible even from a distance / on B&W prints
+  doc.setFont('courier', 'bold');
+  doc.setFontSize(28);
+  doc.setTextColor(...NAVY);
+  doc.text(safeText(data.protocollo), margin + 5, y + 20.5);
+
+  // Key metadata stacked cleanly on right side of hero box
+  const heroRightX = pageW - margin - 5;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(...SLATE_MUTED);
+  doc.text('FINANZIARIA', heroRightX, y + 12, { align: 'right' });
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(...NAVY);
+  doc.text(clampText(doc, data.fiFinanziaria || 'Non indicata', 70), heroRightX, y + 17, {
+    align: 'right',
+  });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(...SLATE_TEXT);
+  doc.text(
+    safeText(`Data Liquidazione: ${fmtDateIT(data.fiDataLiquidazione)}`),
+    heroRightX,
+    y + 23.5,
+    { align: 'right' }
+  );
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(...EMERALD);
+  doc.text(
+    safeText(`N. Contratto Finanziamento: ${data.fiNumeroContrattoFinanziamento || '-'}`),
+    margin + 5,
+    y + 27.5
+  );
+
+  y += heroH + 8;
+
+  // Helper for clean section title & key-value grid
+  const drawSectionTitle = (num: string, title: string) => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(...NAVY);
+    doc.text(safeText(`${num}. ${title}`).toUpperCase(), margin, y);
+    doc.setDrawColor(...SLATE_BORDER);
+    doc.setLineWidth(0.35);
+    doc.line(margin, y + 2, pageW - margin, y + 2);
+    y += 7;
+  };
+
+  const drawFieldGrid = (
+    rows: Array<
+      Array<{
+        label: string;
+        value: string;
+        span?: number;
+        bold?: boolean;
+        large?: boolean;
+        color?: [number, number, number];
+        mono?: boolean;
+      }>
+    >
+  ) => {
+    const colCount = 4;
+    const colGap = 4;
+    const singleColW = (contentW - colGap * (colCount - 1)) / colCount;
+
+    for (const row of rows) {
+      let colCursor = 0;
+      const rowH = row.some((c) => c.large) ? 14 : 11.5;
+
+      for (const cell of row) {
+        const span = Math.min(colCount - colCursor, cell.span || 1);
+        const x = margin + colCursor * (singleColW + colGap);
+        const w = singleColW * span + colGap * (span - 1);
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(6.8);
+        doc.setTextColor(...SLATE_MUTED);
+        doc.text(clampText(doc, cell.label.toUpperCase(), w), x, y);
+
+        doc.setFont(cell.mono ? 'courier' : 'helvetica', cell.bold || cell.large ? 'bold' : 'normal');
+        doc.setFontSize(cell.large ? 11.5 : 9.5);
+        doc.setTextColor(...(cell.color || SLATE_TEXT));
+        doc.text(clampText(doc, cell.value, w), x, y + (cell.large ? 5.6 : 4.8));
+
+        colCursor += span;
+      }
+
+      y += rowH;
+    }
+  };
+
+  // ============================================================================
+  // 01. CLIENTE & CONTRATTO DI VENDITA VETTURA
+  // ============================================================================
+  drawSectionTitle('01', 'Cliente e Contratto di Vendita Vettura');
+
+  const residenzaStr = [
+    data.comuneResidenza || '',
+    data.provinciaResidenza ? `(${data.provinciaResidenza})` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  drawFieldGrid([
+    [
+      {
+        label: 'Cognome e Nome / Ragione Sociale',
+        value: data.clienteNome,
+        span: 2,
+        bold: true,
+        large: true,
+        color: NAVY,
+      },
+      {
+        label: 'N. Contratto Vendita Vettura',
+        value: data.numeroContratto,
+        span: 1,
+        bold: true,
+        large: true,
+        color: NAVY,
+        mono: true,
+      },
+      {
+        label: 'Data Contratto',
+        value: fmtDateIT(data.dataContratto),
+        span: 1,
+        bold: true,
+        mono: true,
+      },
+    ],
+    [
+      {
+        label: 'Vettura (Marca / Modello / Allestimento)',
+        value: [data.marca, data.modello, data.allestimento].filter(Boolean).join(' '),
+        span: 2,
+        bold: true,
+      },
+      {
+        label: 'Targa',
+        value: data.targa || 'In attesa targa',
+        span: 1,
+        bold: true,
+        color: NAVY,
+        mono: true,
+      },
+      {
+        label: 'Canale / Data Imm.',
+        value: `${BO_SALE_CHANNEL_LABELS[data.canaleVendita]} | ${fmtDateIT(data.dataImmatricolazione)}`,
+        span: 1,
+      },
+    ],
+    [
+      {
+        label: 'Telaio (VIN)',
+        value: data.telaio || '-',
+        span: 2,
+        mono: true,
+        bold: Boolean(data.telaio),
+      },
+      {
+        label: 'Venditore / Sede',
+        value: [data.venditoreNome, data.sede].filter(Boolean).join(' - '),
+        span: 1,
+      },
+      {
+        label: 'Residenza / Tel.',
+        value: [residenzaStr, data.clienteTelefono].filter(Boolean).join(' | ') || '-',
+        span: 1,
+      },
+    ],
+  ]);
+
+  y += 3;
+
+  // ============================================================================
+  // 02. DATI ESSENZIALI FINANZIAMENTO & LIQUIDAZIONE
+  // ============================================================================
+  drawSectionTitle('02', 'Dati Essenziali del Finanziamento e Liquidazione');
+
+  const expectedVenduto = Number(data.fiImportoVendutoPrevisto) || 0;
+  const liquidato = Number(data.fiImportoLiquidato) || 0;
+  const diff = Math.round((liquidato - expectedVenduto) * 100) / 100;
+  const checkText =
+    expectedVenduto > 0
+      ? Math.abs(diff) < 0.01
+        ? 'CHECK OK (coincidente con Venduto)'
+        : `SCOSTAMENTO ${diff > 0 ? '+' : ''}${fmtEuro(diff)} vs Venduto`
+      : 'Importo Venduto non indicato';
+  const checkColor: [number, number, number] =
+    expectedVenduto > 0
+      ? Math.abs(diff) < 0.01
+        ? EMERALD
+        : CRIMSON
+      : SLATE_MUTED;
+
+  const strutturaLabel = data.fiStruttura
+    ? BO_FI_STRUTTURA_LABELS[data.fiStruttura]
+    : BO_SALE_PAYMENT_LABELS[data.modalitaPagamento];
+  const tipoLabel =
+    data.fiTipoFinanziamento === 'CAMPAGNA'
+      ? 'Campagna'
+      : data.fiTipoFinanziamento === 'STANDARD'
+        ? 'Standard'
+        : '-';
+
+  // Highlighted financial strip for Importo Liquidato & Check
+  const finBoxH = 19;
+  doc.setFillColor(...SLATE_HEAD);
+  doc.setDrawColor(...SLATE_BORDER);
+  doc.setLineWidth(0.35);
+  doc.roundedRect(margin, y, contentW, finBoxH, 2, 2, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7);
+  doc.setTextColor(...SLATE_MUTED);
+  doc.text('IMPORTO LIQUIDATO', margin + 4, y + 5);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14);
+  doc.setTextColor(...EMERALD);
+  doc.text(fmtEuro(liquidato), margin + 4, y + 12.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7);
+  doc.setTextColor(...SLATE_MUTED);
+  doc.text('IMPORTO PREVISTO IN VENDUTO', margin + 62, y + 5);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(...NAVY);
+  doc.text(expectedVenduto > 0 ? fmtEuro(expectedVenduto) : '-', margin + 62, y + 12);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7);
+  doc.setTextColor(...SLATE_MUTED);
+  doc.text('VERIFICA IMPORTO', margin + 120, y + 5);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(...checkColor);
+  doc.text(clampText(doc, checkText, 58), margin + 120, y + 11.8);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...SLATE_MUTED);
+  doc.text(
+    safeText(
+      `Data Liquidazione: ${fmtDateIT(data.fiDataLiquidazione)}  |  N. Contratto Finanziaria: ${data.fiNumeroContrattoFinanziamento || '-'}`
+    ),
+    margin + 4,
+    y + 17
+  );
+
+  y += finBoxH + 6;
+
+  drawFieldGrid([
+    [
+      {
+        label: 'Finanziaria',
+        value: data.fiFinanziaria || '-',
+        span: 1,
+        bold: true,
+        color: NAVY,
+      },
+      {
+        label: 'Tipo Finanziamento',
+        value: tipoLabel,
+        span: 1,
+        bold: true,
+      },
+      {
+        label: 'Struttura / Prodotto',
+        value: [strutturaLabel, data.fiProdotto].filter(Boolean).join(' - '),
+        span: 2,
+        bold: true,
+      },
+    ],
+    [
+      {
+        label: 'Tariffa',
+        value: data.fiTariffa || '-',
+        span: 1,
+        mono: true,
+      },
+      {
+        label: 'Tasso TAN (%)',
+        value: data.fiTasso && data.fiTasso > 0 ? `${data.fiTasso.toFixed(2)}%` : '-',
+        span: 1,
+        mono: true,
+      },
+      {
+        label: 'Durata (Mesi)',
+        value: data.fiDurataMesi && data.fiDurataMesi > 0 ? `${data.fiDurataMesi} mesi` : '-',
+        span: 1,
+        mono: true,
+      },
+      {
+        label: 'Capitale Finanziato',
+        value:
+          data.fiCapitaleFinanziato && data.fiCapitaleFinanziato > 0
+            ? fmtEuro(data.fiCapitaleFinanziato)
+            : '-',
+        span: 1,
+        mono: true,
+      },
+    ],
+  ]);
+
+  // Scadenza Finanziamento & Valori Finali (VGF / Maxirata / Riscatto / 2° Periodo)
+  const scadenzaInfo = computeFiScadenzaFinanziamento({
+    fiDataLiquidazione: data.fiDataLiquidazione,
+    fiStruttura: data.fiStruttura,
+    modalitaPagamento: data.modalitaPagamento,
+    fiDurataMesi: data.fiDurataMesi,
+    fiDurataPrimoPeriodo: data.fiDurataPrimoPeriodo,
+    fiDurataSecondoPeriodo: data.fiDurataSecondoPeriodo,
+    fiValoreVgf: data.fiValoreVgf,
+    fiValoreMaxirata: data.fiValoreMaxirata,
+    fiValoreRiscatto: data.fiValoreRiscatto,
+  });
+
+  if (scadenzaInfo.hasDataLiquidazione) {
+    const scadBoxH = 15.5;
+    doc.setFillColor(...AMBER_BG);
+    doc.setDrawColor(...NAVY);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(margin, y, contentW, scadBoxH, 1.8, 1.8, 'FD');
+
+    // Col 1: 1a Rata / 1o Canone (+30gg)
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.4);
+    doc.setTextColor(...SLATE_MUTED);
+    doc.text(safeText(scadenzaInfo.primaRataLabel).toUpperCase(), margin + 3.5, y + 4.8);
+    doc.setFont('courier', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(...NAVY);
+    doc.text(fmtDateIT(scadenzaInfo.dataPrimaRata), margin + 3.5, y + 10.6);
+
+    // Col 2: Scadenza 1o Periodo / Finanziamento
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.4);
+    doc.setTextColor(...SLATE_MUTED);
+    doc.text(safeText(scadenzaInfo.scadenzaLabel).toUpperCase(), margin + 45, y + 4.8);
+    doc.setFont('courier', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(...CRIMSON);
+    doc.text(
+      scadenzaInfo.dataScadenza
+        ? `${fmtDateIT(scadenzaInfo.dataScadenza)} (${scadenzaInfo.durataPrimoPeriodoMesi}m)`
+        : 'Durata n.d.',
+      margin + 45,
+      y + 10.8
+    );
+
+    // Col 3: Scadenza 2o Periodo (se Doppio Periodo) oppure Struttura
+    if (scadenzaInfo.struttura === 'DOPPIO_PERIODO') {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.4);
+      doc.setTextColor(...SLATE_MUTED);
+      doc.text('SCADENZA 2° PERIODO', margin + 98, y + 4.8);
+      doc.setFont('courier', 'bold');
+      doc.setFontSize(10);
+      doc.setTextColor(...NAVY);
+      doc.text(
+        scadenzaInfo.dataScadenzaSecondoPeriodo
+          ? `${fmtDateIT(scadenzaInfo.dataScadenzaSecondoPeriodo)} (+${scadenzaInfo.durataSecondoPeriodoMesi}m)`
+          : 'Da definire',
+        margin + 98,
+        y + 10.8
+      );
+    }
+
+    // Right highlight: VGF / Maxirata / Riscatto
+    if (scadenzaInfo.highlights.length > 0) {
+      const hlText = scadenzaInfo.highlights
+        .map((h) => `${h.shortLabel}: ${fmtEuro(h.amount)}`)
+        .join(' | ');
+      const hlTitle = scadenzaInfo.highlights.map((h) => h.shortLabel).join(' / ').toUpperCase();
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.4);
+      doc.setTextColor(...CRIMSON);
+      doc.text(safeText(`EVIDENZA ${hlTitle}`), pageW - margin - 3.5, y + 4.8, { align: 'right' });
+      doc.setFont('courier', 'bold');
+      doc.setFontSize(9.5);
+      doc.setTextColor(...NAVY);
+      doc.text(clampText(doc, hlText, 58), pageW - margin - 3.5, y + 10.8, { align: 'right' });
+    }
+
+    y += scadBoxH + 4;
+  } else {
+    y += 2;
+  }
+
+  // ============================================================================
+  // 03. SERVIZI ASSICURATIVI E ACCESSORI SU FINANZIAMENTO
+  // ============================================================================
+  drawSectionTitle(
+    '03',
+    `Servizi Caricati sul Finanziamento${data.fiAssicurazione ? ` (${data.fiAssicurazione})` : ''}`
+  );
+
+  const serviziSummary = computeFiServiziSummary({
+    fiAssicurazione: data.fiAssicurazione || '',
+    fiServiziDettaglio: Array.isArray(data.fiServiziDettaglio) ? data.fiServiziDettaglio : [],
+    fiFinanziaria: data.fiFinanziaria || '',
+    fiImportoDaLiquidare: expectedVenduto || liquidato,
+  });
+  const activeServizi = serviziSummary.items.filter((row) => row.item.attivo);
+
+  if (activeServizi.length > 0) {
+    // Compact single-page services table (cap to keep everything on 1 crisp A4 sheet)
+    const maxRows = 10;
+    const shown = activeServizi.slice(0, maxRows);
+    const cols = [
+      { header: 'Servizio', w: 72, align: 'left' as const },
+      { header: 'Tipo / Opzione', w: 46, align: 'left' as const },
+      { header: 'Durata', w: 26, align: 'right' as const },
+      { header: 'Importo', w: 38, align: 'right' as const },
+    ];
+
+    // Header row
+    doc.setFillColor(...NAVY);
+    doc.rect(margin, y, contentW, 6.5, 'F');
+    let cx = margin;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(255, 255, 255);
+    for (const c of cols) {
+      doc.text(
+        c.header,
+        c.align === 'right' ? cx + c.w - 2.5 : cx + 2.5,
+        y + 4.4,
+        { align: c.align }
+      );
+      cx += c.w;
+    }
+    y += 6.5;
+
+    shown.forEach((row, idx) => {
+      const rh = 6.2;
+      if (idx % 2 === 1) {
+        doc.setFillColor(...SLATE_LIGHT);
+        doc.rect(margin, y, contentW, rh, 'F');
+      }
+      doc.setDrawColor(...SLATE_BORDER);
+      doc.setLineWidth(0.2);
+      doc.line(margin, y + rh, pageW - margin, y + rh);
+
+      let rx = margin;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(...SLATE_TEXT);
+      doc.text(clampText(doc, row.item.nome, cols[0].w - 4), rx + 2.5, y + 4.2);
+      rx += cols[0].w;
+
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(...SLATE_MUTED);
+      doc.text(clampText(doc, row.item.tipo || '-', cols[1].w - 4), rx + 2.5, y + 4.2);
+      rx += cols[1].w;
+
+      doc.setTextColor(...SLATE_TEXT);
+      doc.text(
+        row.item.durataMesi > 0 ? `${row.item.durataMesi} mesi` : '-',
+        rx + cols[2].w - 2.5,
+        y + 4.2,
+        { align: 'right' }
+      );
+      rx += cols[2].w;
+
+      doc.setFont('helvetica', 'bold');
+      doc.text(
+        row.isDurationOnly ? 'Solo durata' : fmtEuro(row.item.importo),
+        rx + cols[3].w - 2.5,
+        y + 4.2,
+        { align: 'right' }
+      );
+
+      y += rh;
+    });
+
+    if (activeServizi.length > maxRows) {
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(7.5);
+      doc.setTextColor(...SLATE_MUTED);
+      doc.text(
+        `+ altri ${activeServizi.length - maxRows} servizi registrati a sistema.`,
+        margin,
+        y + 4.5
+      );
+      y += 6;
+    }
+
+    // Total services strip
+    doc.setFillColor(...SLATE_HEAD);
+    doc.rect(margin, y, contentW, 6.5, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(...NAVY);
+    doc.text(
+      `Totale servizi caricati (${activeServizi.length})`,
+      margin + 2.5,
+      y + 4.4
+    );
+    doc.text(fmtEuro(serviziSummary.totaleImportoServizi), pageW - margin - 2.5, y + 4.4, {
+      align: 'right',
+    });
+    y += 10;
+  } else if (data.fiServizi?.trim()) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...SLATE_TEXT);
+    const lines = doc.splitTextToSize(safeText(data.fiServizi), contentW - 4);
+    doc.text(lines.slice(0, 4), margin + 2, y + 1);
+    y += Math.min(lines.length, 4) * 4.5 + 4;
+  } else {
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...SLATE_MUTED);
+    doc.text('Nessun servizio assicurativo o accessorio caricato su questo finanziamento.', margin, y + 1);
+    y += 8;
+  }
+
+  // Optional liquidation notes
+  if (data.fiLiquidazioneNote?.trim() && y < pageH - 52) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(...NAVY);
+    doc.text('NOTE LIQUIDAZIONE:', margin, y);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(...SLATE_TEXT);
+    const noteLines = doc.splitTextToSize(safeText(data.fiLiquidazioneNote), contentW);
+    doc.text(noteLines.slice(0, 3), margin, y + 4.2);
+  }
+
+  // ============================================================================
+  // BOTTOM PAPER ARCHIVE SIGN-OFF BOX (pinned cleanly above footer)
+  // ============================================================================
+  const signBoxY = pageH - 42;
+  doc.setFillColor(...SLATE_LIGHT);
+  doc.setDrawColor(...SLATE_BORDER);
+  doc.setLineWidth(0.35);
+  doc.roundedRect(margin, signBoxY, contentW, 24, 2, 2, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...NAVY);
+  doc.text('ARCHIVIAZIONE CARTACEA PRATICA F&I', margin + 4, signBoxY + 5.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(...SLATE_TEXT);
+  doc.text(
+    safeText(`Convalidata da: ${data.operatorName || 'F&I Manager'}`),
+    margin + 4,
+    signBoxY + 11.5
+  );
+  doc.text(
+    safeText(`Protocollo: ${data.protocollo}  |  Contratto: ${data.numeroContratto}`),
+    margin + 4,
+    signBoxY + 17
+  );
+
+  // Signature line on the right
+  const sigStartX = pageW - margin - 66;
+  const sigEndX = pageW - margin - 5;
+  doc.setDrawColor(...SLATE_MUTED);
+  doc.setLineWidth(0.3);
+  doc.line(sigStartX, signBoxY + 16, sigEndX, signBoxY + 16);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7);
+  doc.setTextColor(...SLATE_MUTED);
+  doc.text('Timbro / Firma Archiviazione Ufficio F&I', (sigStartX + sigEndX) / 2, signBoxY + 20, {
+    align: 'center',
+  });
+
+  // Footer
+  stampAllFooters(doc, meta.societa, '2 Gestione Finanziamenti F&I Manager - Scheda Archivio Liquidazione');
+
+  const protoFile = sanitizeFilename(data.protocollo || 'PROTOCOLLO');
+  const clientFile = sanitizeFilename(data.clienteNome || 'CLIENTE');
+  doc.save(`Scheda_Liquidazione_${protoFile}_${clientFile}.pdf`);
+}
+
 

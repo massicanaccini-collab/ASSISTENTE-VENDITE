@@ -281,6 +281,21 @@ export function downloadRiepilogoScontiUsatoPdf(
     ] as Array<[string, number, string]>
   ).filter(([, val, desc]) => (Number(val) || 0) > 0 || String(desc || '').trim() !== '');
 
+  if (data.hasMediazione) {
+    costRows.push([
+      'Mediazione',
+      totals.costoMediazione,
+      `Salonista: ${(data.mediazioneNomeSalonista || '').trim() || 'Non indicato'}`,
+    ]);
+  }
+  if (data.hasPresentazione) {
+    costRows.push([
+      'Presentazione (Costo Fisso)',
+      totals.costoPresentazione,
+      `Presentatore: ${(data.presentazioneNome || '').trim() || 'Non indicato'}`,
+    ]);
+  }
+
   costRows.forEach(([lbl, val, desc], idx) => {
     drawCostRow(lbl, val, desc, { striped: idx % 2 === 1 });
   });

@@ -123,11 +123,30 @@ export function mapConcessionariaToCompany(
   return 'PALMUCCI SPA';
 }
 
+export function canUserCreateFinancingApplication(
+  userProfile: UserProfileDoc | null | undefined
+): boolean {
+  if (!userProfile || !userProfile.active) return false;
+  if (
+    userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'referente_bdc'
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function canUserEvaluateFinancingApplication(
   userProfile: UserProfileDoc | null | undefined,
   company: TradeInCompany
 ): boolean {
   if (!userProfile || !userProfile.active) return false;
+  if (
+    userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'referente_bdc'
+  ) {
+    return false;
+  }
   if (isBootstrappedAdminEmail(userProfile.email)) return true;
   return canEmailEvaluateFinancingCompany(userProfile.email, company);
 }
@@ -137,6 +156,12 @@ export function canUserEditFinancingApplication(
   app: FinancingApplicationDoc
 ): boolean {
   if (!userProfile || !userProfile.active) return false;
+  if (
+    userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'referente_bdc'
+  ) {
+    return false;
+  }
   if (app.status !== 'BOZZA' && app.status !== 'INTEGRAZIONE_RICHIESTA') return false;
   return app.sellerUid === userProfile.uid || isBootstrappedAdminEmail(userProfile.email);
 }
@@ -228,10 +253,11 @@ export function subscribeFinancingApplications(
 ): Unsubscribe {
   const colRef = collection(db, FINANCING_APPS_COLLECTION);
   const isOwnerAdmin = isBootstrappedAdminEmail(userProfile.email);
+  const isReadOnlyDirector = userProfile.role === 'direttore_amministrativo';
   const isPalmucciEval = isFinancingPalmucciEvaluatorEmail(userProfile.email);
   const isNuova4mEval = isFinancingNuova4mEvaluatorEmail(userProfile.email);
 
-  if (isOwnerAdmin) {
+  if (isOwnerAdmin || isReadOnlyDirector) {
     const q = query(colRef, where('status', 'in', ALL_STATUSES));
     return onSnapshot(
       q,

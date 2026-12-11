@@ -69,12 +69,30 @@ service cloud.firestore {
 
     function canManageExcelCatalog() {
       return isAdmin()
-        || (isSignedIn() && hasUserDoc() && ('active' in getUserDoc()) && getUserDoc().active == true && ('canManageExcel' in getUserDoc()) && getUserDoc().canManageExcel == true);
+        || (
+          isSignedIn()
+          && hasUserDoc()
+          && ('active' in getUserDoc()) && getUserDoc().active == true
+          && ('canManageExcel' in getUserDoc()) && getUserDoc().canManageExcel == true
+          && (!('role' in getUserDoc()) || !(getUserDoc().role in ['direttore_amministrativo', 'referente_bdc']))
+        );
     }
 
     function isActiveSuiteUser() {
       return isBootstrappedAdmin()
         || (isSignedIn() && hasUserDoc() && ('active' in getUserDoc()) && getUserDoc().active == true);
+    }
+
+    function isDirettoreAmministrativo() {
+      return isSignedIn() && hasUserDoc() && userDocHasRole(getUserDoc(), ['direttore_amministrativo']);
+    }
+
+    function isReferenteBdc() {
+      return isSignedIn() && hasUserDoc() && userDocHasRole(getUserDoc(), ['referente_bdc']);
+    }
+
+    function isNonBdcActiveSuiteUser() {
+      return isActiveSuiteUser() && !isReferenteBdc();
     }
 
     function isRespNuovo() {
@@ -97,8 +115,24 @@ service cloud.firestore {
       return isSignedIn() && hasUserDoc() && userDocHasRole(getUserDoc(), ['back_office_palmucci']);
     }
 
+    function isAllowedBackOfficePalmucciContractsUser() {
+      return isSignedIn()
+        && hasUserDoc()
+        && userDocHasRole(getUserDoc(), ['back_office_palmucci'])
+        && userDocHasEmail(getUserDoc(), [
+          'matteo.pacini@palmucci.it',
+          'giuseppe.ciruolo@palmucci.it',
+          'daniel.moschetti@palmucci.it'
+        ]);
+    }
+
     function isBackOfficeNuova4m() {
       return isSignedIn() && hasUserDoc() && userDocHasRole(getUserDoc(), ['back_office_nuova4m']);
+    }
+
+    function canManagePlatform1Company(company) {
+      return (company == 'PALMUCCI SPA' && isAllowedBackOfficePalmucciContractsUser())
+        || (company == 'NUOVA 4M SRL' && isBackOfficeNuova4m());
     }
 
     function isBackOffice() {
@@ -200,7 +234,7 @@ service cloud.firestore {
     function userCanReadDiscountSummary(u, company, needsUsed) {
       let em = u.email.lower();
       return u.active == true && (
-        u.role in ['admin', 'titolare', 'back_office']
+        u.role in ['admin', 'titolare', 'back_office', 'direttore_amministrativo']
         || (needsUsed && em in ['stefano.palmucci@palmucci.it', 'christian.mendola@palmucci.it'])
         || (company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && (u.role == 'back_office_palmucci' || em in ['simone.petroni@palmucci.it', 'maurizio.meoni@palmucci.it', 'stefano.palmucci@palmucci.it']))
         || (company == 'NUOVA 4M SRL' && (u.role == 'back_office_nuova4m' || em in ['massimiliano.parenti@palmucci.it', 'maurizio.muffi@nuova4m.it']))
@@ -209,7 +243,7 @@ service cloud.firestore {
 
     function isGlobalDiscountSummaryReader() {
       return isBootstrappedAdmin()
-        || (isSignedIn() && hasUserDoc() && userDocHasRole(getUserDoc(), ['admin', 'titolare', 'back_office']));
+        || (isSignedIn() && hasUserDoc() && userDocHasRole(getUserDoc(), ['admin', 'titolare', 'back_office', 'direttore_amministrativo']));
     }
 
     function isPalmucciDiscountSummaryReader() {
@@ -230,11 +264,12 @@ service cloud.firestore {
           isSignedIn()
           && hasUserDoc()
           && (
-            userDocHasRole(getUserDoc(), ['admin'])
+            userDocHasRole(getUserDoc(), ['admin', 'back_office', 'back_office_palmucci'])
             || userDocHasEmail(getUserDoc(), [
               'simone.petroni@palmucci.it',
               'massimiliano.parenti@palmucci.it',
               'stefano.palmucci@palmucci.it',
+              'christian.mendola@palmucci.it',
               'maurizio.muffi@nuova4m.it'
             ])
           )
@@ -243,7 +278,14 @@ service cloud.firestore {
 
     function userCanCreateOperationalDoc(u) {
       return ('active' in u) && u.active == true
-        && (!('role' in u) || !(u.role in ['titolare', 'back_office', 'back_office_palmucci', 'back_office_nuova4m']));
+        && (!('role' in u) || !(u.role in [
+          'titolare',
+          'back_office',
+          'back_office_palmucci',
+          'back_office_nuova4m',
+          'direttore_amministrativo',
+          'referente_bdc'
+        ]));
     }
 
     function canCreateRiepilogoSummary() {
@@ -280,6 +322,8 @@ service cloud.firestore {
         'back_office_palmucci',
         'back_office_nuova4m',
         'titolare',
+        'direttore_amministrativo',
+        'referente_bdc',
         'admin'
       ];
     }
@@ -847,7 +891,7 @@ service cloud.firestore {
                 && (
                   (!isNuova4mVgf(e) && (isRespNuovo() || isRespUsato()))
                   || (isNuova4mVgf(e) && isNuova4mCertifier())
-                  || (!isTitolare() && !isBackOffice() && e.venditoreUid == request.auth.uid && e.stato in ['IN_ATTESA', 'RETTIFICA_RICHIESTA'])
+                  || (!isTitolare() && !isBackOffice() && !isDirettoreAmministrativo() && !isReferenteBdc() && e.venditoreUid == request.auth.uid && e.stato in ['IN_ATTESA', 'RETTIFICA_RICHIESTA'])
                 )
                 && d.diff(e).affectedKeys().hasOnly([
                   'azienda', 'clienteNome', 'clienteNomeProp', 'clienteCognome', 'tipoVgf',
@@ -1075,8 +1119,8 @@ service cloud.firestore {
     // Collection: /brands/{brandId} (Assistente Vendite Catalog)
     // =========================================================================
     match /brands/{brandId} {
-      allow get: if isActiveSuiteUser() && isValidId(brandId);
-      allow list: if isActiveSuiteUser() && resource.data.dealershipId == 'gruppo-palmucci';
+      allow get: if isNonBdcActiveSuiteUser() && isValidId(brandId);
+      allow list: if isNonBdcActiveSuiteUser() && resource.data.dealershipId == 'gruppo-palmucci';
 
       allow create: if isSignedIn()
         && isValidId(brandId)
@@ -1104,12 +1148,12 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(brandId) && canManageExcelCatalog();
 
       match /tables/{formulaId} {
-        allow get: if isActiveSuiteUser()
+        allow get: if isNonBdcActiveSuiteUser()
           && isValidId(brandId)
           && formulaId in ['L', 'V', 'D', 'E']
           && exists(/databases/$(database)/documents/brands/$(brandId));
 
-        allow list: if isActiveSuiteUser()
+        allow list: if isNonBdcActiveSuiteUser()
           && resource.data.dealershipId == 'gruppo-palmucci'
           && resource.data.brandId == brandId;
 
@@ -1153,7 +1197,7 @@ service cloud.firestore {
     // Collection: /settings/{settingId}
     // =========================================================================
     match /settings/{settingId} {
-      allow get: if isActiveSuiteUser() && isValidId(settingId) && settingId == 'dealership';
+      allow get: if isNonBdcActiveSuiteUser() && isValidId(settingId) && settingId == 'dealership';
       allow list: if false;
 
       allow create: if isSignedIn()
@@ -1183,7 +1227,7 @@ service cloud.firestore {
     // Collection: /buyback_settings/{settingId} (Admin-only legal clause defaults)
     // =========================================================================
     match /buyback_settings/{settingId} {
-      allow get: if isActiveSuiteUser() && isValidId(settingId) && settingId == 'default';
+      allow get: if isNonBdcActiveSuiteUser() && isValidId(settingId) && settingId == 'default';
       allow list: if false;
 
       allow create: if isSignedIn()
@@ -1215,7 +1259,7 @@ service cloud.firestore {
     //   - 'palmucci_spa_models': Owner + Back Office Palmucci models & auto discount codes
     // =========================================================================
     match /riepilogo_sconti_settings/{settingId} {
-      allow get: if isActiveSuiteUser()
+      allow get: if isNonBdcActiveSuiteUser()
         && isValidId(settingId)
         && settingId in ['default', 'palmucci_spa_models'];
       allow list: if false;
@@ -1258,7 +1302,7 @@ service cloud.firestore {
     // Collection: /whatsapp_confermatori/{side}
     // =========================================================================
     match /whatsapp_confermatori/{side} {
-      allow get: if isActiveSuiteUser()
+      allow get: if isNonBdcActiveSuiteUser()
         && side in ['nuovo', 'usato', 'nuova4m_muffi', 'nuova4m_parenti']
         && (isAdmin() || isStaffActive() || isNuova4mCertifier());
       allow list: if false;
@@ -1283,11 +1327,12 @@ service cloud.firestore {
     // Collection: /vgf_requests/{requestId}
     // =========================================================================
     match /vgf_requests/{requestId} {
-      allow get: if isActiveSuiteUser()
+      allow get: if isNonBdcActiveSuiteUser()
         && isValidId(requestId)
         && (
           isAdmin()
           || isTitolare()
+          || isDirettoreAmministrativo()
           || isBackOffice()
           || existing().venditoreUid == request.auth.uid
           || request.auth.uid in existing().reviewerUids
@@ -1295,11 +1340,12 @@ service cloud.firestore {
           || (isNuova4mCertifier() && isNuova4mVgf(existing()))
         );
 
-      allow list: if isActiveSuiteUser()
+      allow list: if isNonBdcActiveSuiteUser()
         && (
           isBootstrappedAdmin()
           || isAdmin()
           || isTitolare()
+          || isDirettoreAmministrativo()
           || isBackOfficeGeneral()
           || resource.data.venditoreUid == request.auth.uid
           || request.auth.uid in resource.data.reviewerUids
@@ -1307,23 +1353,25 @@ service cloud.firestore {
           || ((isNuova4mCertifier() || isBackOfficeNuova4m()) && resource.data.azienda == 'NUOVA 4M SRL')
         );
 
-      allow create: if isActiveSuiteUser()
+      allow create: if isNonBdcActiveSuiteUser()
         && isValidVgfCreate(requestId, request.resource.data)
         && canCreateVgfRole();
 
-      allow update: if isActiveSuiteUser()
+      allow update: if isNonBdcActiveSuiteUser()
+        && !isDirettoreAmministrativo()
         && canUpdateVgfRequest(requestId, request.resource.data, resource.data);
 
       allow delete: if isSignedIn() && isValidId(requestId) && isBootstrappedAdmin();
 
       match /audit_log/{logId} {
-        allow get: if isActiveSuiteUser()
+        allow get: if isNonBdcActiveSuiteUser()
           && isValidId(requestId)
           && isValidId(logId)
           && exists(/databases/$(database)/documents/vgf_requests/$(requestId))
           && (
             isAdmin()
             || isTitolare()
+            || isDirettoreAmministrativo()
             || isBackOffice()
             || get(/databases/$(database)/documents/vgf_requests/$(requestId)).data.venditoreUid == request.auth.uid
             || request.auth.uid in get(/databases/$(database)/documents/vgf_requests/$(requestId)).data.reviewerUids
@@ -1331,18 +1379,20 @@ service cloud.firestore {
             || (isNuova4mCertifier() && isNuova4mVgf(get(/databases/$(database)/documents/vgf_requests/$(requestId)).data))
           );
 
-        allow list: if isActiveSuiteUser()
+        allow list: if isNonBdcActiveSuiteUser()
           && (
             isBootstrappedAdmin()
             || isAdmin()
             || isTitolare()
+            || isDirettoreAmministrativo()
             || isBackOfficeGeneral()
             || request.auth.uid in resource.data.visibleToUids
             || ((isRespNuovo() || isRespUsato() || isBackOfficePalmucci()) && resource.data.azienda in ['PALMUCCI SPA', 'PALMUCCI SRL'])
             || ((isNuova4mCertifier() || isBackOfficeNuova4m()) && resource.data.azienda == 'NUOVA 4M SRL')
           );
 
-        allow create: if isActiveSuiteUser()
+        allow create: if isNonBdcActiveSuiteUser()
+          && !isDirettoreAmministrativo()
           && isValidId(requestId)
           && isValidId(logId)
           && isValidAuditLog(incoming())
@@ -1649,11 +1699,11 @@ service cloud.firestore {
     // Collection: /tradeIns/{tradeInId}
     // =========================================================================
     match /tradeIns/{tradeInId} {
-      allow get: if isActiveSuiteUser()
+      allow get: if isNonBdcActiveSuiteUser()
         && isValidTradeInId(tradeInId)
         && existing().status in ['IN ATTESA', 'CERTIFICATO'];
 
-      allow list: if isActiveSuiteUser()
+      allow list: if isNonBdcActiveSuiteUser()
         && resource.data.status in ['IN ATTESA', 'CERTIFICATO'];
 
       allow create: if isSignedIn()
@@ -1721,13 +1771,13 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidTradeInId(tradeInId) && isBootstrappedAdmin();
 
       match /photos/{slotKey} {
-        allow get: if isActiveSuiteUser()
+        allow get: if isNonBdcActiveSuiteUser()
           && isValidTradeInId(tradeInId)
           && isValidTradeInPhotoSlot(slotKey)
           && exists(/databases/$(database)/documents/tradeIns/$(tradeInId))
           && isValidTradeInPhotoSlot(existing().slot);
 
-        allow list: if isActiveSuiteUser()
+        allow list: if isNonBdcActiveSuiteUser()
           && resource.data.slot in [
             'frontale',
             'retro',
@@ -1741,6 +1791,7 @@ service cloud.firestore {
           ];
 
         allow create: if isSignedIn()
+          && canCreateTradeIn()
           && isValidTradeInId(tradeInId)
           && isValidTradeInPhotoDoc(incoming(), slotKey)
           && (
@@ -1937,6 +1988,7 @@ service cloud.firestore {
           'palmucciCertifierWhatsappNumber',
           'nuova4mCertifierWhatsappNumber',
           'palmucciUsatoCertifierWhatsappNumber',
+          'palmucciUsatoBackupWhatsappNumber',
           'nuova4mUsatoCertifierWhatsappNumber',
           'updatedAt'
         ])
@@ -1950,6 +2002,11 @@ service cloud.firestore {
           data.palmucciUsatoCertifierWhatsappNumber is string
           && data.palmucciUsatoCertifierWhatsappNumber.size() <= 20
           && data.palmucciUsatoCertifierWhatsappNumber.matches('^$|^[0-9]{8,15}$')
+        ))
+        && (!('palmucciUsatoBackupWhatsappNumber' in data) || (
+          data.palmucciUsatoBackupWhatsappNumber is string
+          && data.palmucciUsatoBackupWhatsappNumber.size() <= 20
+          && data.palmucciUsatoBackupWhatsappNumber.matches('^$|^[0-9]{8,15}$')
         ))
         && (!('nuova4mUsatoCertifierWhatsappNumber' in data) || (
           data.nuova4mUsatoCertifierWhatsappNumber is string
@@ -2126,7 +2183,8 @@ service cloud.firestore {
               'tipoVettura', 'tipoPagamento', 'dataContratto', 'totaleTeorico', 'totaleEffettivo',
               'delta', 'payload', 'requiresUsedCertification', 'revisionCount', 'updatedAt'
             ])
-            && isActiveSuiteUser()
+            && isNonBdcActiveSuiteUser()
+            && !isDirettoreAmministrativo()
           )
           // Action 7: Freeze / Unfreeze — STRICTLY Titolare ONLY
           || (
@@ -2157,7 +2215,7 @@ service cloud.firestore {
     }
 
     match /discount_summaries/{summaryId} {
-      allow get: if isSignedIn()
+      allow get: if isNonBdcActiveSuiteUser()
         && isValidDiscountSummaryId(summaryId)
         && (
           isBootstrappedAdmin()
@@ -2172,7 +2230,7 @@ service cloud.firestore {
           )
         );
 
-      allow list: if isSignedIn()
+      allow list: if isNonBdcActiveSuiteUser()
         && (
           resource.data.sellerUid == request.auth.uid
           || (resource.data.status in ['IN_VERIFICA_BO', 'RIAPERTO_VENDITORE', 'IN_ATTESA', 'CERTIFICATO', 'MODIFICATO_BO', 'RESPINTO'] && isGlobalDiscountSummaryReader())
@@ -2181,12 +2239,13 @@ service cloud.firestore {
           || (resource.data.requiresUsedCertification == true && isRiepilogoUsedCertifier())
         );
 
-      allow create: if isSignedIn()
+      allow create: if isNonBdcActiveSuiteUser()
         && isValidDiscountSummaryId(summaryId)
         && isValidNewDiscountSummary(incoming(), summaryId)
         && canCreateRiepilogoSummary();
 
-      allow update: if isSignedIn()
+      allow update: if isNonBdcActiveSuiteUser()
+        && !isDirettoreAmministrativo()
         && isValidDiscountSummaryId(summaryId)
         && isValidDiscountSummaryUpdateAction(incoming(), existing());
 
@@ -2197,7 +2256,7 @@ service cloud.firestore {
     // Collection: /appSettings/{configId} (WhatsApp Recipient Configs)
     // =========================================================================
     match /appSettings/{configId} {
-      allow get: if isActiveSuiteUser() && configId in ['whatsapp', 'riepilogo_sconti_whatsapp'];
+      allow get: if isNonBdcActiveSuiteUser() && configId in ['whatsapp', 'riepilogo_sconti_whatsapp'];
       allow list: if false;
 
       allow create, update: if isSignedIn()
@@ -2310,7 +2369,8 @@ service cloud.firestore {
               )
             )
             && diff.hasOnly(['status', 'readAt', 'sellerReply', 'sellerRepliedAt', 'updatedAt'])
-            && isActiveSuiteUser()
+            && isNonBdcActiveSuiteUser()
+            && !isDirettoreAmministrativo()
           )
           // Action 2: Back Office (scoped to company) or Admin resolves / reopens / sends follow-up
           || (
@@ -2336,37 +2396,40 @@ service cloud.firestore {
               'status', 'priorita', 'resolvedAt', 'resolvedByUid', 'resolvedByName',
               'backOfficeFollowUp', 'backOfficeFollowUpAt', 'updatedAt'
             ])
-            && (isBackOfficeMessageAdmin() || (!isTitolare() && canBackOfficeHandleCompany(e.company)))
+            && (isBackOfficeMessageAdmin() || (!isTitolare() && !isDirettoreAmministrativo() && !isReferenteBdc() && canBackOfficeHandleCompany(e.company)))
           )
         );
     }
 
     match /backoffice_messages/{messageId} {
-      allow get: if isSignedIn()
+      allow get: if isNonBdcActiveSuiteUser()
         && isValidBackOfficeMessageId(messageId)
         && (
           existing().recipientUid == request.auth.uid
           || isBackOfficeMessageAdmin()
+          || isDirettoreAmministrativo()
           || (!isTitolare() && existing().senderUid == request.auth.uid)
           || (!isTitolare() && canBackOfficeHandleCompany(existing().company))
         );
 
-      allow list: if isSignedIn()
+      allow list: if isNonBdcActiveSuiteUser()
         && (
           resource.data.recipientUid == request.auth.uid
           || (!isTitolare() && resource.data.senderUid == request.auth.uid)
-          || (resource.data.status in ['APERTO', 'LETTO', 'RISPOSTO', 'RISOLTO'] && (isBackOfficeMessageAdmin() || (!isTitolare() && isBackOfficeGeneral())))
+          || (resource.data.status in ['APERTO', 'LETTO', 'RISPOSTO', 'RISOLTO'] && (isBackOfficeMessageAdmin() || isDirettoreAmministrativo() || (!isTitolare() && isBackOfficeGeneral())))
           || (resource.data.company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && !isTitolare() && isBackOfficePalmucci())
           || (resource.data.company == 'NUOVA 4M SRL' && !isTitolare() && isBackOfficeNuova4m())
         );
 
-      allow create: if isSignedIn()
+      allow create: if isNonBdcActiveSuiteUser()
+        && !isDirettoreAmministrativo()
         && isValidBackOfficeMessageId(messageId)
         && isValidNewBackOfficeMessage(incoming(), messageId)
         && (isBackOfficeMessageAdmin() || (!isTitolare() && canBackOfficeHandleCompany(incoming().company)))
         && exists(/databases/$(database)/documents/users/$(incoming().recipientUid));
 
-      allow update: if isSignedIn()
+      allow update: if isNonBdcActiveSuiteUser()
+        && !isDirettoreAmministrativo()
         && isValidBackOfficeMessageId(messageId)
         && isValidBackOfficeMessageUpdateAction(incoming(), existing());
 
@@ -2504,7 +2567,8 @@ service cloud.firestore {
               'payload', 'docCounts', 'totalDocsCount', 'assignedEvaluatorEmails', 'updatedAt'
             ])
             && (e.sellerUid == request.auth.uid || isBootstrappedAdmin())
-            && isActiveSuiteUser()
+            && isNonBdcActiveSuiteUser()
+            && !isDirettoreAmministrativo()
           )
           // Action 2: Seller submits saved practice with >= 1 document including mandatory SECCI for evaluation
           || (
@@ -2523,7 +2587,8 @@ service cloud.firestore {
               'submittedAt', 'updatedAt'
             ])
             && (e.sellerUid == request.auth.uid || isBootstrappedAdmin())
-            && isActiveSuiteUser()
+            && isNonBdcActiveSuiteUser()
+            && !isDirettoreAmministrativo()
           )
           // Action 3: Authorized company evaluator (or Admin) updates evaluation status & notes
           || (
@@ -2538,6 +2603,8 @@ service cloud.firestore {
               'status', 'evaluatedAt', 'evaluatedByUid', 'evaluatedByName',
               'evaluatedByEmail', 'evaluatorNotes', 'updatedAt'
             ])
+            && !isDirettoreAmministrativo()
+            && !isReferenteBdc()
             && (canEvaluateFinancingCompany(e.company) || isBootstrappedAdmin())
           )
         );
@@ -2565,15 +2632,16 @@ service cloud.firestore {
     }
 
     match /financing_applications/{applicationId} {
-      allow get: if isSignedIn()
+      allow get: if isNonBdcActiveSuiteUser()
         && isValidFinancingAppId(applicationId)
         && (
           existing().sellerUid == request.auth.uid
           || canEvaluateFinancingCompany(existing().company)
+          || isDirettoreAmministrativo()
           || isBootstrappedAdmin()
         );
 
-      allow list: if isSignedIn()
+      allow list: if isNonBdcActiveSuiteUser()
         && (
           resource.data.sellerUid == request.auth.uid
           || (resource.data.company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && isFinancingPalmucciEvaluator())
@@ -2583,20 +2651,22 @@ service cloud.firestore {
               'BOZZA', 'IN_VALUTAZIONE', 'IN_LAVORAZIONE',
               'APPROVATA', 'INTEGRAZIONE_RICHIESTA', 'RESPINTA'
             ]
-            && isBootstrappedAdmin()
+            && (isBootstrappedAdmin() || isDirettoreAmministrativo())
           )
         );
 
-      allow create: if isSignedIn()
+      allow create: if isNonBdcActiveSuiteUser()
+        && !isDirettoreAmministrativo()
         && isValidFinancingAppId(applicationId)
-        && isValidNewFinancingApplication(incoming(), applicationId)
-        && isActiveSuiteUser();
+        && isValidNewFinancingApplication(incoming(), applicationId);
 
-      allow update: if isSignedIn()
+      allow update: if isNonBdcActiveSuiteUser()
+        && !isDirettoreAmministrativo()
         && isValidFinancingAppId(applicationId)
         && isValidFinancingUpdateAction(incoming(), existing());
 
-      allow delete: if isSignedIn()
+      allow delete: if isNonBdcActiveSuiteUser()
+        && !isDirettoreAmministrativo()
         && isValidFinancingAppId(applicationId)
         && (
           isBootstrappedAdmin()
@@ -2604,16 +2674,18 @@ service cloud.firestore {
         );
 
       match /documents/{docId} {
-        allow get, list: if isSignedIn()
+        allow get, list: if isNonBdcActiveSuiteUser()
           && isValidFinancingAppId(applicationId)
           && exists(/databases/$(database)/documents/financing_applications/$(applicationId))
           && (
             get(/databases/$(database)/documents/financing_applications/$(applicationId)).data.sellerUid == request.auth.uid
             || canEvaluateFinancingCompany(get(/databases/$(database)/documents/financing_applications/$(applicationId)).data.company)
+            || isDirettoreAmministrativo()
             || isBootstrappedAdmin()
           );
 
-        allow create: if isSignedIn()
+        allow create: if isNonBdcActiveSuiteUser()
+          && !isDirettoreAmministrativo()
           && isValidFinancingAppId(applicationId)
           && isValidFinancingDocId(docId)
           && isValidFinancingDocument(incoming(), applicationId, docId)
@@ -2622,12 +2694,12 @@ service cloud.firestore {
           && (
             get(/databases/$(database)/documents/financing_applications/$(applicationId)).data.sellerUid == request.auth.uid
             || isBootstrappedAdmin()
-          )
-          && isActiveSuiteUser();
+          );
 
         allow update: if false;
 
-        allow delete: if isSignedIn()
+        allow delete: if isNonBdcActiveSuiteUser()
+          && !isDirettoreAmministrativo()
           && isValidFinancingAppId(applicationId)
           && isValidFinancingDocId(docId)
           && exists(/databases/$(database)/documents/financing_applications/$(applicationId))
@@ -2701,12 +2773,10 @@ service cloud.firestore {
     }
 
     match /dip_documents/{docId} {
-      allow get: if isSignedIn()
-        && isValidDipDocId(docId)
-        && isActiveSuiteUser();
+      allow get: if isNonBdcActiveSuiteUser()
+        && isValidDipDocId(docId);
 
-      allow list: if isSignedIn()
-        && isActiveSuiteUser()
+      allow list: if isNonBdcActiveSuiteUser()
         && resource.data.provider in [
           'inside_2_0', 'stellantis_fs', 'avvera', 'deutsche_bank',
           'santander', 'findomestic', 'ca_autobank'
@@ -2732,6 +2802,8 @@ service cloud.firestore {
       return company in ['PALMUCCI SPA', 'NUOVA 4M SRL'] && (
         isAdmin()
         || isTitolare()
+        || isDirettoreAmministrativo()
+        || isReferenteBdc()
         || isRespNuovo()
         || isRespUsato()
         || isBackOfficeGeneral()
@@ -2740,13 +2812,11 @@ service cloud.firestore {
       );
     }
 
+    // STRICT PLATFORM 1 RULE:
+    // ONLY Back Office Palmucci allowlisted emails (for PALMUCCI SPA) and Back Office Nuova 4M (for NUOVA 4M SRL)
+    // can manage Platform 1 contracts and catalogs.
     function canWriteBackOfficeSaleCompany(company) {
-      return company in ['PALMUCCI SPA', 'NUOVA 4M SRL'] && (
-        isAdmin()
-        || isBackOfficeGeneral()
-        || (company == 'PALMUCCI SPA' && isBackOfficePalmucci())
-        || (company == 'NUOVA 4M SRL' && isBackOfficeNuova4m())
-      );
+      return canManagePlatform1Company(company);
     }
 
     match /backoffice_sales/{saleId} {
@@ -2758,67 +2828,42 @@ service cloud.firestore {
       }
 
       function hasEmptyBackOfficeFiFields(d) {
-        return d.fiFinanziaria == ''
-          && d.fiImportoFinanziato == 0
-          && d.fiDurataMesi == 0
-          && d.fiServizi == ''
-          && d.fiRemunerativita == 0
-          && d.fiNote == ''
-          && d.fiUpdatedByUid == ''
-          && d.fiUpdatedByName == ''
-          && (!('fiImportoDaLiquidare' in d) || d.fiImportoDaLiquidare == 0)
-          && (!('fiTipoFinanziamento' in d) || d.fiTipoFinanziamento == '')
-          && (!('fiStruttura' in d) || d.fiStruttura == '')
-          && (!('fiProdotto' in d) || d.fiProdotto == '')
-          && (!('fiTariffa' in d) || d.fiTariffa == '')
-          && (!('fiTasso' in d) || d.fiTasso == 0)
-          && (!('fiRataUnica' in d) || d.fiRataUnica == 0)
-          && (!('fiRataPrimoPeriodo' in d) || d.fiRataPrimoPeriodo == 0)
-          && (!('fiValoreMaxirata' in d) || d.fiValoreMaxirata == 0)
-          && (!('fiValoreVgf' in d) || d.fiValoreVgf == 0)
-          && (!('fiRataSecondoPeriodo' in d) || d.fiRataSecondoPeriodo == 0)
-          && (!('fiCanonePrimoPeriodo' in d) || d.fiCanonePrimoPeriodo == 0)
-          && (!('fiValoreRiscatto' in d) || d.fiValoreRiscatto == 0)
-          && (!('fiDurataPrimoPeriodo' in d) || d.fiDurataPrimoPeriodo == 0)
-          && (!('fiDurataSecondoPeriodo' in d) || d.fiDurataSecondoPeriodo == 0)
-          && (!('fiCapitaleFinanziato' in d) || d.fiCapitaleFinanziato == 0)
-          && (!('fiMonteInteressi' in d) || d.fiMonteInteressi == 0)
-          && (!('fiRistornoSpese' in d) || d.fiRistornoSpese == 0)
-          && (!('fiGettoniExtra' in d) || d.fiGettoniExtra == 0)
-          && (!('fiRemunerazionePercApplicata' in d) || d.fiRemunerazionePercApplicata == 0)
-          && (!('fiBaseCalcoloApplicata' in d) || d.fiBaseCalcoloApplicata == 'AUTO')
-          && (!('fiMoltiplicatoreDurataApplicato' in d) || d.fiMoltiplicatoreDurataApplicato == 0)
-          && (!('fiProvvigioneFinanziamento' in d) || d.fiProvvigioneFinanziamento == 0)
-          && (!('fiTotaleRemunerazione' in d) || d.fiTotaleRemunerazione == 0);
+        return d.get('fiUpdatedByUid', '') == ''
+          && d.get('fiImportoFinanziato', 0) == 0
+          && d.get('fiImportoDaLiquidare', 0) == 0
+          && d.get('fiRemunerativita', 0) == 0
+          && d.get('fiTotaleRemunerazione', 0) == 0
+          && d.get('fiTotaleRemunerazioneServizi', 0) == 0
+          && d.get('fiScontoPush', 0) == 0
+          && d.get('fiMargineNettoPratica', 0) == 0
+          && d.get('fiServiziDettaglio', []).size() == 0;
       }
 
       function isValidBackOfficeFiAnagraficaFields(d) {
-        return (!('fiFinanziaria' in d) || (d.fiFinanziaria is string && d.fiFinanziaria.size() <= 80))
-          && (!('fiImportoDaLiquidare' in d) || (d.fiImportoDaLiquidare is number && d.fiImportoDaLiquidare >= 0 && d.fiImportoDaLiquidare <= 10000000))
-          && (!('fiTipoFinanziamento' in d) || d.fiTipoFinanziamento in ['', 'CAMPAGNA', 'STANDARD'])
-          && (!('fiStruttura' in d) || d.fiStruttura in ['', 'LINEARE', 'DOPPIO_PERIODO', 'FIDELIZZANTE', 'LEASING', 'NOLEGGIO'])
-          && (!('fiProdotto' in d) || (d.fiProdotto is string && d.fiProdotto.size() <= 80))
-          && (!('fiTariffa' in d) || (d.fiTariffa is string && d.fiTariffa.size() <= 80))
-          && (!('fiTasso' in d) || (d.fiTasso is number && d.fiTasso >= 0 && d.fiTasso <= 100))
-          && (!('fiRataUnica' in d) || (d.fiRataUnica is number && d.fiRataUnica >= 0 && d.fiRataUnica <= 1000000))
-          && (!('fiRataPrimoPeriodo' in d) || (d.fiRataPrimoPeriodo is number && d.fiRataPrimoPeriodo >= 0 && d.fiRataPrimoPeriodo <= 1000000))
-          && (!('fiValoreMaxirata' in d) || (d.fiValoreMaxirata is number && d.fiValoreMaxirata >= 0 && d.fiValoreMaxirata <= 10000000))
-          && (!('fiValoreVgf' in d) || (d.fiValoreVgf is number && d.fiValoreVgf >= 0 && d.fiValoreVgf <= 10000000))
-          && (!('fiRataSecondoPeriodo' in d) || (d.fiRataSecondoPeriodo is number && d.fiRataSecondoPeriodo >= 0 && d.fiRataSecondoPeriodo <= 1000000))
-          && (!('fiCanonePrimoPeriodo' in d) || (d.fiCanonePrimoPeriodo is number && d.fiCanonePrimoPeriodo >= 0 && d.fiCanonePrimoPeriodo <= 1000000))
-          && (!('fiValoreRiscatto' in d) || (d.fiValoreRiscatto is number && d.fiValoreRiscatto >= 0 && d.fiValoreRiscatto <= 10000000))
-          && (!('fiDurataMesi' in d) || (d.fiDurataMesi is number && d.fiDurataMesi >= 0 && d.fiDurataMesi <= 240))
-          && (!('fiDurataPrimoPeriodo' in d) || (d.fiDurataPrimoPeriodo is number && d.fiDurataPrimoPeriodo >= 0 && d.fiDurataPrimoPeriodo <= 240))
-          && (!('fiDurataSecondoPeriodo' in d) || (d.fiDurataSecondoPeriodo is number && d.fiDurataSecondoPeriodo >= 0 && d.fiDurataSecondoPeriodo <= 240))
-          && (!('fiCapitaleFinanziato' in d) || (d.fiCapitaleFinanziato is number && d.fiCapitaleFinanziato >= 0 && d.fiCapitaleFinanziato <= 10000000))
-          && (!('fiMonteInteressi' in d) || (d.fiMonteInteressi is number && d.fiMonteInteressi >= 0 && d.fiMonteInteressi <= 10000000))
-          && (!('fiRistornoSpese' in d) || (d.fiRistornoSpese is number && d.fiRistornoSpese >= 0 && d.fiRistornoSpese <= 1000000))
-          && (!('fiGettoniExtra' in d) || (d.fiGettoniExtra is number && d.fiGettoniExtra >= 0 && d.fiGettoniExtra <= 1000000))
-          && (!('fiRemunerazionePercApplicata' in d) || (d.fiRemunerazionePercApplicata is number && d.fiRemunerazionePercApplicata >= 0 && d.fiRemunerazionePercApplicata <= 100))
-          && (!('fiBaseCalcoloApplicata' in d) || d.fiBaseCalcoloApplicata in ['AUTO', 'CAPITALE_FINANZIATO', 'MONTE_INTERESSI'])
-          && (!('fiMoltiplicatoreDurataApplicato' in d) || (d.fiMoltiplicatoreDurataApplicato is number && d.fiMoltiplicatoreDurataApplicato >= 0 && d.fiMoltiplicatoreDurataApplicato <= 10))
-          && (!('fiProvvigioneFinanziamento' in d) || (d.fiProvvigioneFinanziamento is number && d.fiProvvigioneFinanziamento >= 0 && d.fiProvvigioneFinanziamento <= 10000000))
-          && (!('fiTotaleRemunerazione' in d) || (d.fiTotaleRemunerazione is number && d.fiTotaleRemunerazione >= 0 && d.fiTotaleRemunerazione <= 10000000));
+        return d.get('fiFinanziaria', '') is string && d.get('fiFinanziaria', '').size() <= 80
+          && d.get('fiTipoFinanziamento', '') in ['', 'CAMPAGNA', 'STANDARD']
+          && d.get('fiStruttura', '') in ['', 'LINEARE', 'DOPPIO_PERIODO', 'FIDELIZZANTE', 'LEASING', 'NOLEGGIO']
+          && d.get('fiProdotto', '') is string && d.get('fiProdotto', '').size() <= 80
+          && d.get('fiTariffa', '') is string && d.get('fiTariffa', '').size() <= 80
+          && d.get('fiBaseCalcoloApplicata', 'AUTO') in ['AUTO', 'CAPITALE_FINANZIATO', 'MONTE_INTERESSI']
+          && d.get('fiAssicurazione', '') is string && d.get('fiAssicurazione', '').size() <= 80
+          && d.get('fiServizi', '') is string && d.get('fiServizi', '').size() <= 400
+          && d.get('fiServiziDettaglio', []) is list && d.get('fiServiziDettaglio', []).size() <= 30
+          && d.get('fiImportoDaLiquidare', 0) >= 0
+          && d.get('fiTasso', 0) >= 0
+          && d.get('fiDurataMesi', 0) >= 0
+          && d.get('fiRemunerazionePercApplicata', 0) >= 0
+          && d.get('fiTotaleRemunerazione', 0) >= 0
+          && d.get('fiTotaleRemunerazioneServizi', 0) >= 0
+          && d.get('fiScontoPush', 0) >= 0
+          && d.get('fiMargineNettoPratica', 0) is number
+          && d.get('fiRemunerativita', 0) is number
+          && d.get('fiNumeroContrattoFinanziamento', '') is string && d.get('fiNumeroContrattoFinanziamento', '').size() <= 60
+          && d.get('fiDataLiquidazione', '') is string && d.get('fiDataLiquidazione', '').size() <= 10
+          && d.get('fiImportoLiquidato', 0) >= 0
+          && d.get('fiProtocolloLiquidazione', '') is string && d.get('fiProtocolloLiquidazione', '').size() <= 40
+          && d.get('fiLiquidazioneRegistrata', false) is bool
+          && d.get('fiLiquidazioneNote', '') is string && d.get('fiLiquidazioneNote', '').size() <= 1500;
       }
 
       function isValidBackOfficeSaleFields(d) {
@@ -2831,20 +2876,19 @@ service cloud.firestore {
           && d.dataContratto is string && d.dataContratto.size() == 10
           && d.meseCompetenza is string && d.meseCompetenza.size() == 7
           && d.canaleVendita in ['NUOVO', 'KM0', 'USATO', 'NOLEGGIO_LT']
-          && (!('usatoInCaricoA' in d) || d.usatoInCaricoA in ['', 'DOTT.M.PALMUCCI SPA', 'PALMUCCI SRL'])
+          && d.get('usatoInCaricoA', '') in ['', 'DOTT.M.PALMUCCI SPA', 'PALMUCCI SRL']
           && d.statoPratica in ['CONTRATTO', 'IMMATRICOLATA', 'CONSEGNATA', 'FATTURATA', 'ANNULLATA']
           && d.clienteNome is string && d.clienteNome.size() >= 1 && d.clienteNome.size() <= 140
           && d.venditoreNome is string && d.venditoreNome.size() >= 1 && d.venditoreNome.size() <= 120
           && d.marca is string && d.marca.size() >= 1 && d.marca.size() <= 60
           && d.modello is string && d.modello.size() >= 1 && d.modello.size() <= 120
           && d.modalitaPagamento in ['CONTANTI', 'FINANZIAMENTO', 'LEASING', 'NOLEGGIO']
-          && d.fatturato is number && d.fatturato >= -10000000 && d.fatturato <= 10000000
-          && (!('tipoMovimento' in d) || d.tipoMovimento in ['NORMALE', 'STORNO_VARIAZIONE', 'STORNO_ANNULLAMENTO', 'VARIAZIONE', 'AUTO_IMMATRICOLAZIONE_KM0', 'AUTO_IMMATRICOLAZIONE_DEMO'])
-          && d.campagne is list && d.campagne.size() <= 12
-          && d.campagneCount is number && d.campagneCount == d.campagne.size()
-          && (!('serviziAccessori' in d) || (d.serviziAccessori is list && d.serviziAccessori.size() <= 20))
-          && d.statoRipianamento in ['NESSUNA', 'DA_GESTIRE', 'IN_ATTESA_CASA_MADRE', 'PARZIALE', 'SALDATO', 'CONTESTATO']
-          && d.noteBackOffice is string && d.noteBackOffice.size() <= 1500
+          && d.get('fatturato', 0) is number
+          && d.get('tipoMovimento', 'NORMALE') in ['NORMALE', 'STORNO_VARIAZIONE', 'STORNO_ANNULLAMENTO', 'VARIAZIONE', 'AUTO_IMMATRICOLAZIONE_KM0', 'AUTO_IMMATRICOLAZIONE_DEMO', 'LIQUIDAZIONE_MANUALE_FI']
+          && d.get('campagne', []) is list && d.get('campagne', []).size() <= 12
+          && d.get('serviziAccessori', []) is list && d.get('serviziAccessori', []).size() <= 20
+          && d.get('statoRipianamento', 'NESSUNA') in ['NESSUNA', 'DA_GESTIRE', 'IN_ATTESA_CASA_MADRE', 'PARZIALE', 'SALDATO', 'CONTESTATO']
+          && d.get('noteBackOffice', '') is string && d.get('noteBackOffice', '').size() <= 1500
           && isValidBackOfficeFiAnagraficaFields(d)
           && d.updatedByUid == request.auth.uid
           && d.updatedByName is string && d.updatedByName.size() >= 1 && d.updatedByName.size() <= 120
@@ -2852,40 +2896,7 @@ service cloud.firestore {
       }
 
       function isValidBackOfficeSaleCreate(d, id) {
-        return d.keys().hasOnly([
-            'id', 'company', 'societa', 'numeroContratto', 'dataContratto', 'meseCompetenza',
-            'canaleVendita', 'tipoUsato', 'usatoInCaricoA', 'statoPratica',
-            'codiceCliente', 'clienteNome', 'comuneResidenza', 'provinciaResidenza',
-            'clienteTelefono', 'clienteEmail',
-            'venditoreNome', 'hasMediazione', 'salonistaNome', 'sede',
-            'marca', 'codiceMvs', 'modello', 'codiceModello', 'allestimento', 'codiceAllestimento',
-            'disponibilitaVeicolo', 'telaio', 'targa',
-            'dataImmatricolazione', 'numeroCcf', 'dataCcf', 'dataConsegna',
-            'serviziAccessori', 'totaleServiziAccessori', 'totaleMargineServiziAccessori',
-            'modalitaPagamento', 'finanziaria', 'prezzoListino', 'prezzoVendita',
-            'fatturato', 'delta', 'scontoApplicato',
-            'hasPermuta', 'valorePermuta', 'hasRottamazione',
-            'permutaMarca', 'permutaModello', 'permutaTarga', 'permutaDataImmatricolazione',
-            'permutaDestinazione', 'permutaIntestatarioDiverso', 'permutaGradoParentela',
-            'permutaIntestatarioNome',
-            'dataOcf', 'importoFatturaAcquisto',
-            'campagne', 'campagneCount',
-            'totaleCampagneAtteso', 'totaleCampagneIncassato', 'totaleRipianamentoResiduo',
-            'statoRipianamento', 'noteBackOffice',
-            'fiFinanziaria', 'fiImportoDaLiquidare', 'fiTipoFinanziamento', 'fiStruttura',
-            'fiProdotto', 'fiTariffa', 'fiTasso', 'fiRataUnica', 'fiRataPrimoPeriodo',
-            'fiValoreMaxirata', 'fiValoreVgf', 'fiRataSecondoPeriodo', 'fiCanonePrimoPeriodo',
-            'fiValoreRiscatto', 'fiDurataPrimoPeriodo', 'fiDurataSecondoPeriodo',
-            'fiCapitaleFinanziato', 'fiMonteInteressi', 'fiRistornoSpese', 'fiGettoniExtra',
-            'fiRemunerazionePercApplicata', 'fiBaseCalcoloApplicata',
-            'fiMoltiplicatoreDurataApplicato', 'fiProvvigioneFinanziamento', 'fiTotaleRemunerazione',
-            'fiImportoFinanziato', 'fiDurataMesi', 'fiServizi',
-            'fiRemunerativita', 'fiNote', 'fiUpdatedByUid', 'fiUpdatedByName',
-            'tipoMovimento', 'contrattoOrigineId', 'contrattoOrigineNumero',
-            'stornoSaleId', 'stornoNumeroContratto', 'nuovoContrattoNumero', 'motivoStorno',
-            'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
-            'createdAt', 'updatedAt'
-          ])
+        return d.keys().size() <= 165
           && d.id == id
           && d.numeroContratto is string && d.numeroContratto.size() >= 6
           && d.createdByUid == request.auth.uid
@@ -2894,46 +2905,35 @@ service cloud.firestore {
           && (
             isAdmin()
             || hasEmptyBackOfficeFiFields(d)
-            || ('tipoMovimento' in d && d.tipoMovimento in ['STORNO_VARIAZIONE', 'STORNO_ANNULLAMENTO'])
+            || d.get('tipoMovimento', '') in ['STORNO_VARIAZIONE', 'STORNO_ANNULLAMENTO']
           )
           && isValidBackOfficeSaleFields(d);
       }
 
+      function isFiOnlyBackOfficeSaleDiff(diff) {
+        return diff.hasOnly([
+          'fiFinanziaria', 'fiImportoDaLiquidare', 'fiTipoFinanziamento', 'fiStruttura',
+          'fiProdotto', 'fiTariffa', 'fiTasso', 'fiRataUnica', 'fiRataPrimoPeriodo',
+          'fiValoreMaxirata', 'fiValoreVgf', 'fiRataSecondoPeriodo', 'fiCanonePrimoPeriodo',
+          'fiValoreRiscatto', 'fiDurataPrimoPeriodo', 'fiDurataSecondoPeriodo',
+          'fiCapitaleFinanziato', 'fiMonteInteressi', 'fiRistornoSpese', 'fiGettoniExtra',
+          'fiRemunerazionePercApplicata', 'fiBaseCalcoloApplicata',
+          'fiMoltiplicatoreDurataApplicato', 'fiProvvigioneFinanziamento', 'fiTotaleRemunerazione',
+          'fiAssicurazione', 'fiServiziDettaglio', 'fiTotaleImportoServizi', 'fiTotaleRemunerazioneServizi',
+          'fiScontoPush', 'fiMargineNettoPratica',
+          'fiImportoFinanziato', 'fiDurataMesi', 'fiServizi',
+          'fiRemunerativita', 'fiNote', 'fiUpdatedByUid', 'fiUpdatedByName',
+          'fiNumeroContrattoFinanziamento', 'fiDataLiquidazione', 'fiImportoLiquidato',
+          'fiProtocolloLiquidazione', 'fiLiquidazioneRegistrata',
+          'fiLiquidazioneByUid', 'fiLiquidazioneByName', 'fiLiquidazioneNote',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
+      }
+
       function isValidBackOfficeSaleUpdate(d, e) {
         let diff = d.diff(e).affectedKeys();
-        return d.id == e.id
-          && d.company == e.company
-          && d.societa == e.societa
-          && d.createdByUid == e.createdByUid
-          && d.createdByName == e.createdByName
-          && d.createdAt == e.createdAt
-          && diff.hasOnly([
-            'numeroContratto', 'dataContratto', 'meseCompetenza', 'canaleVendita', 'tipoUsato', 'usatoInCaricoA',
-            'statoPratica', 'codiceCliente', 'clienteNome', 'comuneResidenza', 'provinciaResidenza',
-            'clienteTelefono', 'clienteEmail', 'venditoreNome', 'hasMediazione', 'salonistaNome',
-            'sede', 'marca', 'codiceMvs', 'modello', 'codiceModello', 'allestimento', 'codiceAllestimento',
-            'disponibilitaVeicolo', 'telaio', 'targa', 'dataImmatricolazione', 'numeroCcf', 'dataCcf',
-            'dataConsegna', 'serviziAccessori', 'totaleServiziAccessori', 'totaleMargineServiziAccessori',
-            'modalitaPagamento', 'finanziaria', 'prezzoListino', 'prezzoVendita',
-            'fatturato', 'delta', 'scontoApplicato', 'hasPermuta', 'valorePermuta',
-            'hasRottamazione', 'permutaMarca', 'permutaModello', 'permutaTarga',
-            'permutaDataImmatricolazione', 'permutaDestinazione', 'permutaIntestatarioDiverso',
-            'permutaGradoParentela', 'permutaIntestatarioNome', 'dataOcf', 'importoFatturaAcquisto',
-            'campagne', 'campagneCount', 'totaleCampagneAtteso', 'totaleCampagneIncassato',
-            'totaleRipianamentoResiduo', 'statoRipianamento', 'noteBackOffice',
-            'fiFinanziaria', 'fiImportoDaLiquidare', 'fiTipoFinanziamento', 'fiStruttura',
-            'fiProdotto', 'fiTariffa', 'fiTasso', 'fiRataUnica', 'fiRataPrimoPeriodo',
-            'fiValoreMaxirata', 'fiValoreVgf', 'fiRataSecondoPeriodo', 'fiCanonePrimoPeriodo',
-            'fiValoreRiscatto', 'fiDurataPrimoPeriodo', 'fiDurataSecondoPeriodo',
-            'fiCapitaleFinanziato', 'fiMonteInteressi', 'fiRistornoSpese', 'fiGettoniExtra',
-            'fiRemunerazionePercApplicata', 'fiBaseCalcoloApplicata',
-            'fiMoltiplicatoreDurataApplicato', 'fiProvvigioneFinanziamento', 'fiTotaleRemunerazione',
-            'fiImportoFinanziato', 'fiDurataMesi', 'fiServizi',
-            'fiRemunerativita', 'fiNote', 'fiUpdatedByUid', 'fiUpdatedByName',
-            'tipoMovimento', 'contrattoOrigineId', 'contrattoOrigineNumero',
-            'stornoSaleId', 'stornoNumeroContratto', 'nuovoContrattoNumero', 'motivoStorno',
-            'updatedByUid', 'updatedByName', 'updatedAt'
-          ])
+        return d.keys().size() <= 165
+          && !diff.hasAny(['id', 'company', 'societa', 'createdByUid', 'createdByName', 'createdAt'])
           && (
             isAdmin()
             || !diff.hasAny([
@@ -2944,11 +2944,26 @@ service cloud.firestore {
               'fiCapitaleFinanziato', 'fiMonteInteressi', 'fiRistornoSpese', 'fiGettoniExtra',
               'fiRemunerazionePercApplicata', 'fiBaseCalcoloApplicata',
               'fiMoltiplicatoreDurataApplicato', 'fiProvvigioneFinanziamento', 'fiTotaleRemunerazione',
+              'fiAssicurazione', 'fiServiziDettaglio', 'fiTotaleImportoServizi', 'fiTotaleRemunerazioneServizi',
+              'fiScontoPush', 'fiMargineNettoPratica',
               'fiImportoFinanziato', 'fiDurataMesi', 'fiServizi',
-              'fiRemunerativita', 'fiNote', 'fiUpdatedByUid', 'fiUpdatedByName'
+              'fiRemunerativita', 'fiNote', 'fiUpdatedByUid', 'fiUpdatedByName',
+              'fiNumeroContrattoFinanziamento', 'fiDataLiquidazione', 'fiImportoLiquidato',
+              'fiProtocolloLiquidazione', 'fiLiquidazioneRegistrata',
+              'fiLiquidazioneByUid', 'fiLiquidazioneByName', 'fiLiquidazioneNote'
             ])
           )
-          && isValidBackOfficeSaleFields(d);
+          && (
+            (
+              isFiOnlyBackOfficeSaleDiff(diff)
+              && d.company in ['PALMUCCI SPA', 'NUOVA 4M SRL']
+              && isValidBackOfficeFiAnagraficaFields(d)
+              && d.updatedByUid == request.auth.uid
+              && d.updatedByName is string && d.updatedByName.size() >= 1 && d.updatedByName.size() <= 120
+              && d.updatedAt is timestamp
+            )
+            || isValidBackOfficeSaleFields(d)
+          );
       }
 
       allow get: if isSignedIn()
@@ -2957,18 +2972,26 @@ service cloud.firestore {
 
       allow list: if isSignedIn()
         && (
-          (resource.data.company == 'PALMUCCI SPA' && (isAdmin() || isTitolare() || isRespNuovo() || isRespUsato() || isBackOfficeGeneral() || isBackOfficePalmucci()))
-          || (resource.data.company == 'NUOVA 4M SRL' && (isAdmin() || isTitolare() || isRespNuovo() || isRespUsato() || isBackOfficeGeneral() || isBackOfficeNuova4m()))
+          (resource.data.company == 'PALMUCCI SPA' && (isAdmin() || isTitolare() || isDirettoreAmministrativo() || isReferenteBdc() || isRespNuovo() || isRespUsato() || isBackOfficeGeneral() || isBackOfficePalmucci()))
+          || (resource.data.company == 'NUOVA 4M SRL' && (isAdmin() || isTitolare() || isDirettoreAmministrativo() || isReferenteBdc() || isRespNuovo() || isRespUsato() || isBackOfficeGeneral() || isBackOfficeNuova4m()))
         );
 
       allow create: if isSignedIn()
         && isValidBackOfficeSaleId(saleId)
-        && canWriteBackOfficeSaleCompany(incoming().company)
+        && (
+          canWriteBackOfficeSaleCompany(incoming().company)
+          || (isAdmin() && incoming().get('tipoMovimento', '') == 'LIQUIDAZIONE_MANUALE_FI')
+        )
         && isValidBackOfficeSaleCreate(incoming(), saleId);
 
       allow update: if isSignedIn()
         && isValidBackOfficeSaleId(saleId)
-        && canWriteBackOfficeSaleCompany(existing().company)
+        && (
+          isBootstrappedAdmin()
+          || canWriteBackOfficeSaleCompany(existing().company)
+          || (isAdmin() && existing().get('tipoMovimento', '') == 'LIQUIDAZIONE_MANUALE_FI')
+          || (isAdmin() && isFiOnlyBackOfficeSaleDiff(incoming().diff(existing()).affectedKeys()))
+        )
         && isValidBackOfficeSaleUpdate(incoming(), existing());
 
       allow delete: if isSignedIn()
@@ -2977,16 +3000,27 @@ service cloud.firestore {
     }
 
     // Atomic monotonic contract number counters (Anno + VN/VD/VO + 2-letter code + 4-digit seq)
+    // plus atomic F&I liquidation protocol counters (LIQ_{YYYY}_{FIN3})
     match /backoffice_sales_counters/{counterId} {
+      function isValidCounterId(id) {
+        return id is string && (
+          id.matches('^palmucci_spa_([0-9]{4})?[A-Z]{4}$')
+          || id.matches('^nuova_4m_srl_([0-9]{4})?[A-Z]{4}$')
+          || id.matches('^palmucci_spa_LIQ_[0-9]{4}_[A-Z0-9]{3}$')
+          || id.matches('^nuova_4m_srl_LIQ_[0-9]{4}_[A-Z0-9]{3}$')
+        );
+      }
+
       function canAccessCounterId(id) {
         return id is string && (
           (id.matches('^palmucci_spa_([0-9]{4})?[A-Z]{4}$') && canWriteBackOfficeSaleCompany('PALMUCCI SPA'))
           || (id.matches('^nuova_4m_srl_([0-9]{4})?[A-Z]{4}$') && canWriteBackOfficeSaleCompany('NUOVA 4M SRL'))
+          || ((id.matches('^palmucci_spa_LIQ_[0-9]{4}_[A-Z0-9]{3}$') || id.matches('^nuova_4m_srl_LIQ_[0-9]{4}_[A-Z0-9]{3}$')) && isAdmin())
         );
       }
 
       allow get: if isSignedIn()
-        && canAccessCounterId(counterId);
+        && (canAccessCounterId(counterId) || (isBootstrappedAdmin() && isValidCounterId(counterId)));
 
       allow list: if false;
 
@@ -2994,7 +3028,7 @@ service cloud.firestore {
         && canAccessCounterId(counterId)
         && incoming().keys().hasOnly(['id', 'company', 'prefix', 'lastSeq', 'updatedByUid', 'updatedAt'])
         && incoming().id == counterId
-        && incoming().prefix is string && incoming().prefix.matches('^([0-9]{4})?[A-Z]{4}$')
+        && incoming().prefix is string && incoming().prefix.matches('^(([0-9]{4})?[A-Z]{4}|LIQ_[0-9]{4}_[A-Z0-9]{3})$')
         && (
           (incoming().company == 'PALMUCCI SPA' && counterId == 'palmucci_spa_' + incoming().prefix)
           || (incoming().company == 'NUOVA 4M SRL' && counterId == 'nuova_4m_srl_' + incoming().prefix)
@@ -3017,7 +3051,7 @@ service cloud.firestore {
 
       allow delete: if isSignedIn()
         && isBootstrappedAdmin()
-        && canAccessCounterId(counterId);
+        && isValidCounterId(counterId);
     }
 
     // Imported catalogs (Venditori, Salonisti, Modelli/Codici, Servizi Accessori) per Back Office company
@@ -3037,7 +3071,7 @@ service cloud.firestore {
       }
 
       function isValidBackOfficeCatalogPayload(d, id) {
-        return d.keys().hasOnly(['id', 'company', 'venditori', 'salonisti', 'modelli', 'serviziAccessoriCatalog', 'fiFinanziarie', 'fiTariffe', 'fiStellantisMultipliers', 'updatedByUid', 'updatedByName', 'updatedAt'])
+        return d.keys().hasOnly(['id', 'company', 'venditori', 'salonisti', 'modelli', 'serviziAccessoriCatalog', 'fiFinanziarie', 'fiAssicurazioni', 'fiTariffe', 'fiStellantisMultipliers', 'updatedByUid', 'updatedByName', 'updatedAt'])
           && d.id == id
           && (
             (id == 'palmucci_spa' && d.company == 'PALMUCCI SPA')
@@ -3055,6 +3089,17 @@ service cloud.firestore {
               && (
                 d.fiFinanziarie.size() == 0
                 || (d.fiFinanziarie[0] is string && d.fiFinanziarie[0].size() >= 1 && d.fiFinanziarie[0].size() <= 80)
+              )
+            )
+          )
+          && (
+            !('fiAssicurazioni' in d)
+            || (
+              d.fiAssicurazioni is list
+              && d.fiAssicurazioni.size() <= 50
+              && (
+                d.fiAssicurazioni.size() == 0
+                || (d.fiAssicurazioni[0] is string && d.fiAssicurazioni[0].size() >= 1 && d.fiAssicurazioni[0].size() <= 80)
               )
             )
           )
@@ -3109,15 +3154,39 @@ service cloud.firestore {
 
       allow create: if isSignedIn()
         && isValidBackOfficeCatalogId(catalogId)
-        && canWriteBackOfficeCatalogId(catalogId)
         && isValidBackOfficeCatalogPayload(incoming(), catalogId)
-        && (isAdmin() || (!('fiFinanziarie' in incoming()) && !('fiTariffe' in incoming()) && !('fiStellantisMultipliers' in incoming())));
+        && (
+          (
+            canWriteBackOfficeCatalogId(catalogId)
+            && !('fiFinanziarie' in incoming())
+            && !('fiAssicurazioni' in incoming())
+            && !('fiTariffe' in incoming())
+            && !('fiStellantisMultipliers' in incoming())
+          )
+          || (
+            isAdmin()
+            && incoming().venditori.size() == 0
+            && incoming().salonisti.size() == 0
+            && incoming().modelli.size() == 0
+          )
+        );
 
       allow update: if isSignedIn()
         && isValidBackOfficeCatalogId(catalogId)
-        && canWriteBackOfficeCatalogId(catalogId)
         && isValidBackOfficeCatalogPayload(incoming(), catalogId)
-        && (isAdmin() || !incoming().diff(existing()).affectedKeys().hasAny(['fiFinanziarie', 'fiTariffe', 'fiStellantisMultipliers']));
+        && (
+          (
+            canWriteBackOfficeCatalogId(catalogId)
+            && !incoming().diff(existing()).affectedKeys().hasAny(['fiFinanziarie', 'fiAssicurazioni', 'fiTariffe', 'fiStellantisMultipliers'])
+          )
+          || (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fiFinanziarie', 'fiAssicurazioni', 'fiTariffe', 'fiStellantisMultipliers',
+              'updatedByUid', 'updatedByName', 'updatedAt'
+            ])
+          )
+        );
 
       allow delete: if false;
     }

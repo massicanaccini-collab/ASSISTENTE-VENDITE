@@ -37,6 +37,7 @@ import {
   isBackOfficeOwnerAdmin,
   isContractReversed,
   isFiPaymentMethod,
+  isManualFiLiquidazione,
   isSameRegistrationMonth,
   isStornoContract,
   purgeBackOfficeSalesAndCounters,
@@ -363,7 +364,7 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
   const availableMonths = useMemo(() => {
     const set = new Set<string>();
     for (const s of sales) {
-      if (isAutoImmatricolazione(s)) continue;
+      if (isAutoImmatricolazione(s) || isManualFiLiquidazione(s)) continue;
       if (s.meseCompetenza) set.add(s.meseCompetenza);
     }
     return Array.from(set).sort((a, b) => b.localeCompare(a));
@@ -372,7 +373,7 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
   const filteredSales = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return sales.filter((s) => {
-      if (isAutoImmatricolazione(s)) return false;
+      if (isAutoImmatricolazione(s) || isManualFiLiquidazione(s)) return false;
       if (monthFilter !== 'ALL' && s.meseCompetenza !== monthFilter) return false;
       if (channelFilter !== 'ALL' && s.canaleVendita !== channelFilter) return false;
       if (!q) return true;

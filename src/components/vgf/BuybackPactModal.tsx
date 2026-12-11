@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   CheckCircle2,
   Download,
   Eye,
@@ -9,7 +10,6 @@ import {
   Lock,
   Save,
   Scale,
-  X,
 } from 'lucide-react';
 import {
   VGF_DURATION_OPTIONS,
@@ -327,72 +327,77 @@ export const BuybackPactModal: React.FC<BuybackPactModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[93vh] flex flex-col overflow-hidden my-auto">
-        {/* Header */}
-        <div className="bg-[#0B1F42] px-6 py-4 flex flex-wrap items-center justify-between gap-4 text-white shrink-0">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs text-amber-300 font-semibold">
-              <FileSignature className="w-4 h-4 shrink-0" />
-              <span>
-                {sourceRequest
-                  ? `Patto di Riacquisto da Certificazione VGF (${sourceRequest.tipoVendita})`
-                  : 'Scrittura Privata · Formula Free-Value'}
-              </span>
-              {form.protocolloVgf && (
-                <>
-                  <span className="text-slate-400">·</span>
-                  <span className="font-mono text-white">{form.protocolloVgf}</span>
-                </>
-              )}
-            </div>
-            <h2 className="font-display font-bold text-lg sm:text-xl mt-0.5 truncate">
-              Patto di Riacquisto Veicolo — {form.concessionariaRagioneSociale}
-            </h2>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Form / Preview Segmented Switch */}
-            <div className="flex items-center p-0.5 bg-white/10 rounded-lg">
+    <div className="fixed inset-0 z-50 bg-slate-50 flex flex-col overflow-hidden">
+      <div className="w-full h-full flex flex-col overflow-hidden">
+        {/* Full-Screen Header */}
+        <header className="bg-[#0B1F42] px-4 sm:px-8 py-3.5 border-b border-white/10 text-white shrink-0">
+          <div className="max-w-7xl mx-auto w-full flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3 sm:gap-4 min-w-0">
               <button
                 type="button"
-                onClick={() => setActiveTab('form')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                  activeTab === 'form'
-                    ? 'bg-white text-[#0B1F42]'
-                    : 'text-slate-200 hover:text-white'
-                }`}
+                onClick={onClose}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                <FileText className="w-3.5 h-3.5" />
-                Compilazione
+                <ArrowLeft className="w-4 h-4" />
+                <span>Torna indietro</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('preview')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                  activeTab === 'preview'
-                    ? 'bg-white text-[#0B1F42]'
-                    : 'text-slate-200 hover:text-white'
-                }`}
-              >
-                <Eye className="w-3.5 h-3.5" />
-                Anteprima Contratto
-              </button>
+              <div className="h-7 w-px bg-white/15 hidden sm:block shrink-0" aria-hidden="true" />
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-xs text-amber-300 font-semibold">
+                  <FileSignature className="w-4 h-4 shrink-0" />
+                  <span>
+                    {sourceRequest
+                      ? `Patto di Riacquisto da Certificazione VGF (${sourceRequest.tipoVendita})`
+                      : 'Scrittura Privata · Formula Free-Value'}
+                  </span>
+                  {form.protocolloVgf && (
+                    <>
+                      <span className="text-slate-400">·</span>
+                      <span className="font-mono text-white">{form.protocolloVgf}</span>
+                    </>
+                  )}
+                </div>
+                <h2 className="font-display font-bold text-lg sm:text-xl mt-0.5 truncate">
+                  Patto di Riacquisto Veicolo — {form.concessionariaRagioneSociale}
+                </h2>
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Chiudi"
-              className="p-1.5 text-slate-300 hover:text-white rounded-lg cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {/* Form / Preview Segmented Switch */}
+              <div className="flex items-center p-0.5 bg-white/10 rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('form')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    activeTab === 'form'
+                      ? 'bg-white text-[#0B1F42]'
+                      : 'text-slate-200 hover:text-white'
+                  }`}
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  Compilazione
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('preview')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    activeTab === 'preview'
+                      ? 'bg-white text-[#0B1F42]'
+                      : 'text-slate-200 hover:text-white'
+                  }`}
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  Anteprima Contratto
+                </button>
+              </div>
+            </div>
           </div>
-        </div>
+        </header>
 
-        {/* Body */}
-        <div className="p-6 overflow-y-auto flex-1 space-y-5 bg-[#F8FAFC]">
+        {/* Full-Screen Scrollable Body */}
+        <div className="flex-1 overflow-y-auto bg-[#F8FAFC] px-4 sm:px-8 py-6 sm:py-8">
+          <div className="max-w-7xl mx-auto w-full space-y-5">
           {sourceRequest && (
             <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-slate-800 text-xs flex items-start gap-2.5">
               <FileSignature className="w-4 h-4 text-[#0B1F42] shrink-0 mt-0.5" />
@@ -1296,63 +1301,69 @@ export const BuybackPactModal: React.FC<BuybackPactModalProps> = ({
               </div>
             </div>
           )}
+          </div>
         </div>
 
-        {/* Footer Actions */}
-        <div className="px-6 py-4 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="text-xs text-slate-600">
-            {isComplete ? (
-              <span className="font-semibold text-emerald-700">
-                Pronto per la stampa · Dati chiave in grassetto + firma venditore ({form.consulenteNome})
-              </span>
-            ) : (
-              <span className="font-semibold text-amber-800">
-                Compila tutti i {missingFields.length} campi mancanti per abilitare la stampa PDF
-              </span>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
-            >
-              Chiudi
-            </button>
-            {sourceRequest ? (
-              <>
-                <button
-                  type="button"
-                  disabled={!isComplete}
-                  onClick={() => handlePrintPdf(true)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-[#0B1F42] bg-slate-100 hover:bg-slate-200 disabled:opacity-45 disabled:cursor-not-allowed rounded-lg cursor-pointer"
-                >
-                  <Download className="w-4 h-4" />
-                  Certificato + Patto (PDF Unico)
-                </button>
+        {/* Sticky Full-Screen Footer Actions */}
+        <footer className="px-4 sm:px-8 py-3.5 bg-white border-t border-slate-200 shrink-0">
+          <div className="max-w-7xl mx-auto w-full flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 flex-wrap">
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:border-[#0B1F42] hover:text-[#0B1F42] rounded-xl cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Torna indietro</span>
+              </button>
+              <div className="text-xs text-slate-600">
+                {isComplete ? (
+                  <span className="font-semibold text-emerald-700">
+                    Pronto per la stampa · Dati chiave in grassetto + firma venditore ({form.consulenteNome})
+                  </span>
+                ) : (
+                  <span className="font-semibold text-amber-800">
+                    Compila tutti i {missingFields.length} campi mancanti per abilitare la stampa PDF
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              {sourceRequest ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={!isComplete}
+                    onClick={() => handlePrintPdf(true)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-[#0B1F42] bg-slate-100 hover:bg-slate-200 disabled:opacity-45 disabled:cursor-not-allowed rounded-xl cursor-pointer whitespace-nowrap"
+                  >
+                    <Download className="w-4 h-4" />
+                    Certificato + Patto (PDF Unico)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!isComplete}
+                    onClick={() => handlePrintPdf(false)}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-[#B00014] hover:bg-[#930011] disabled:opacity-45 disabled:cursor-not-allowed rounded-xl cursor-pointer whitespace-nowrap"
+                  >
+                    <Download className="w-4 h-4" />
+                    Stampa Patto di Riacquisto PDF
+                  </button>
+                </>
+              ) : (
                 <button
                   type="button"
                   disabled={!isComplete}
                   onClick={() => handlePrintPdf(false)}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-[#B00014] hover:bg-[#930011] disabled:opacity-45 disabled:cursor-not-allowed rounded-lg cursor-pointer"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-[#B00014] hover:bg-[#930011] disabled:opacity-45 disabled:cursor-not-allowed rounded-xl cursor-pointer whitespace-nowrap"
                 >
                   <Download className="w-4 h-4" />
-                  Stampa Patto di Riacquisto PDF
+                  Scarica Patto di Riacquisto PDF
                 </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                disabled={!isComplete}
-                onClick={() => handlePrintPdf(false)}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-[#B00014] hover:bg-[#930011] disabled:opacity-45 disabled:cursor-not-allowed rounded-lg cursor-pointer"
-              >
-                <Download className="w-4 h-4" />
-                Scarica Patto di Riacquisto PDF
-              </button>
-            )}
+              )}
+            </div>
           </div>
-        </div>
+        </footer>
       </div>
     </div>
   );

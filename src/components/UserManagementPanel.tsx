@@ -135,6 +135,17 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
 
     try {
       const cleanEmail = inviteEmail.trim().toLowerCase();
+      const isInviteReadOnlyOrBdc =
+        inviteRole === 'direttore_amministrativo' || inviteRole === 'referente_bdc';
+      const resolvedInviteApps: SuiteAppId[] =
+        inviteRole === 'admin' || inviteRole === 'direttore_amministrativo'
+          ? ALL_SUITE_APPS
+          : inviteRole === 'referente_bdc'
+            ? []
+            : inviteApps;
+      const resolvedInviteExcel =
+        inviteRole === 'admin' ? true : isInviteReadOnlyOrBdc ? false : inviteExcel;
+
       // If user already exists in /users, update their user record directly!
       const existingUser = users.find((u) => u.email.toLowerCase() === cleanEmail);
       if (existingUser && !editingInviteId) {
@@ -142,8 +153,8 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
           displayName: inviteName.trim() || existingUser.displayName,
           role: inviteRole,
           sede: inviteSede,
-          allowedApps: inviteRole === 'admin' ? ALL_SUITE_APPS : inviteApps,
-          canManageExcel: inviteRole === 'admin' ? true : inviteExcel,
+          allowedApps: resolvedInviteApps,
+          canManageExcel: resolvedInviteExcel,
           active: true,
           telefono: inviteTelefono,
         });
@@ -161,8 +172,8 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
         displayName: inviteName,
         role: inviteRole,
         sede: inviteSede,
-        allowedApps: inviteRole === 'admin' ? ALL_SUITE_APPS : inviteApps,
-        canManageExcel: inviteRole === 'admin' ? true : inviteExcel,
+        allowedApps: resolvedInviteApps,
+        canManageExcel: resolvedInviteExcel,
         telefono: inviteTelefono,
       });
 
@@ -200,12 +211,23 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
     setBusy(true);
     setFeedback(null);
     try {
+      const isEditReadOnlyOrBdc =
+        editRole === 'direttore_amministrativo' || editRole === 'referente_bdc';
+      const resolvedEditApps: SuiteAppId[] =
+        editRole === 'admin' || editRole === 'direttore_amministrativo'
+          ? ALL_SUITE_APPS
+          : editRole === 'referente_bdc'
+            ? []
+            : editApps;
+      const resolvedEditExcel =
+        editRole === 'admin' ? true : isEditReadOnlyOrBdc ? false : editExcel;
+
       await updateManagedUser(editingUser, {
         displayName: editName,
         role: editRole,
         sede: editSede,
-        allowedApps: editRole === 'admin' ? ALL_SUITE_APPS : editApps,
-        canManageExcel: editRole === 'admin' ? true : editExcel,
+        allowedApps: resolvedEditApps,
+        canManageExcel: resolvedEditExcel,
         active: editActive,
         telefono: editTelefono,
       });
@@ -467,7 +489,16 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
               </span>
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                 {ALL_SUITE_APPS.map((appId) => {
-                  const checked = inviteRole === 'admin' || inviteApps.includes(appId);
+                  const lockedApps =
+                    inviteRole === 'admin' ||
+                    inviteRole === 'direttore_amministrativo' ||
+                    inviteRole === 'referente_bdc';
+                  const checked =
+                    inviteRole === 'admin' || inviteRole === 'direttore_amministrativo'
+                      ? true
+                      : inviteRole === 'referente_bdc'
+                        ? false
+                        : inviteApps.includes(appId);
                   return (
                     <label
                       key={appId}
@@ -476,7 +507,7 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                       <input
                         type="checkbox"
                         checked={checked}
-                        disabled={inviteRole === 'admin'}
+                        disabled={lockedApps}
                         onChange={() => toggleInviteApp(appId)}
                         className="w-4 h-4 rounded border-slate-300 text-[#0B1F42] focus:ring-[#0B1F42]"
                       />
@@ -488,8 +519,19 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                 <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#B00014] cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={inviteRole === 'admin' || inviteExcel}
-                    disabled={inviteRole === 'admin'}
+                    checked={
+                      inviteRole === 'admin'
+                        ? true
+                        : inviteRole === 'direttore_amministrativo' ||
+                            inviteRole === 'referente_bdc'
+                          ? false
+                          : inviteExcel
+                    }
+                    disabled={
+                      inviteRole === 'admin' ||
+                      inviteRole === 'direttore_amministrativo' ||
+                      inviteRole === 'referente_bdc'
+                    }
                     onChange={(e) => setInviteExcel(e.target.checked)}
                     className="w-4 h-4 rounded border-slate-300 text-[#B00014] focus:ring-[#B00014]"
                   />
@@ -824,26 +866,49 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                       Moduli Abilitati
                     </span>
                     <div className="space-y-1.5">
-                      {ALL_SUITE_APPS.map((appId) => (
-                        <label
-                          key={appId}
-                          className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={editRole === 'admin' || editApps.includes(appId)}
-                            disabled={editRole === 'admin'}
-                            onChange={() => toggleEditApp(appId)}
-                            className="w-4 h-4 rounded border-slate-300 text-[#0B1F42]"
-                          />
-                          <span>{SUITE_APP_META[appId].label}</span>
-                        </label>
-                      ))}
+                      {ALL_SUITE_APPS.map((appId) => {
+                        const lockedApps =
+                          editRole === 'admin' ||
+                          editRole === 'direttore_amministrativo' ||
+                          editRole === 'referente_bdc';
+                        const checked =
+                          editRole === 'admin' || editRole === 'direttore_amministrativo'
+                            ? true
+                            : editRole === 'referente_bdc'
+                              ? false
+                              : editApps.includes(appId);
+                        return (
+                          <label
+                            key={appId}
+                            className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={lockedApps}
+                              onChange={() => toggleEditApp(appId)}
+                              className="w-4 h-4 rounded border-slate-300 text-[#0B1F42]"
+                            />
+                            <span>{SUITE_APP_META[appId].label}</span>
+                          </label>
+                        );
+                      })}
                       <label className="flex items-center gap-2 text-xs font-semibold text-[#B00014] pt-1 cursor-pointer">
                         <input
                           type="checkbox"
-                          checked={editRole === 'admin' || editExcel}
-                          disabled={editRole === 'admin'}
+                          checked={
+                            editRole === 'admin'
+                              ? true
+                              : editRole === 'direttore_amministrativo' ||
+                                  editRole === 'referente_bdc'
+                                ? false
+                                : editExcel
+                          }
+                          disabled={
+                            editRole === 'admin' ||
+                            editRole === 'direttore_amministrativo' ||
+                            editRole === 'referente_bdc'
+                          }
                           onChange={(e) => setEditExcel(e.target.checked)}
                           className="w-4 h-4 rounded border-slate-300 text-[#B00014]"
                         />

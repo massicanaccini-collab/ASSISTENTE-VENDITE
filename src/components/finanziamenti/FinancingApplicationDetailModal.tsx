@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   Building2,
   Car,
   CheckCircle2,
@@ -13,7 +14,6 @@ import {
   Loader2,
   ShieldCheck,
   User,
-  X,
   XCircle,
 } from 'lucide-react';
 import { getFinancingEvaluatorLabelsForCompany } from '../../constants/packages';
@@ -125,6 +125,7 @@ export const FinancingApplicationDetailModal: React.FC<FinancingApplicationDetai
       setDecisionSuccess(
         `Valutazione salvata: stato aggiornato a "${FINANCING_STATUS_META[decisionStatus].label}".`
       );
+      onClose();
     } catch (err) {
       setDecisionError(
         err instanceof Error ? err.message : 'Errore nel salvataggio della valutazione.'
@@ -135,70 +136,70 @@ export const FinancingApplicationDetailModal: React.FC<FinancingApplicationDetai
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-slate-900/65 flex items-center justify-center p-3 sm:p-5"
-      onClick={onClose}
-    >
-      <div
-        className="bg-[#F3F5F9] rounded-2xl max-w-6xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Modal Header */}
-        <div className="px-5 sm:px-6 py-4 bg-[#0B1F42] text-white flex items-center justify-between gap-4 shrink-0">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-xs font-bold tracking-wider bg-white/15 px-2.5 py-0.5 rounded">
-                {application.protocollo}
-              </span>
-              <span
-                className={`px-2.5 py-0.5 rounded text-[11px] font-bold border ${statusMeta.badgeCls}`}
-              >
-                {statusMeta.label}
-              </span>
-              <span className="text-xs text-slate-300">{application.societa}</span>
-            </div>
-            <h2 className="font-display text-lg sm:text-xl font-extrabold mt-1 truncate">
-              {application.clienteLabel} · {application.veicoloLabel}
-            </h2>
-            <p className="text-[11px] text-slate-300 mt-0.5">
-              Venditore: <strong className="text-white">{application.sellerName}</strong> ·
-              Destinatario valutazione: <strong className="text-white">{evaluatorsLabel}</strong>
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {canEdit && onEditApplication && (
+    <div className="fixed inset-0 z-50 bg-slate-50 flex flex-col overflow-hidden">
+      <div className="w-full h-full flex flex-col overflow-hidden">
+        {/* Full-Screen Header */}
+        <header className="px-4 sm:px-8 py-3.5 bg-[#0B1F42] text-white border-b border-white/10 shrink-0">
+          <div className="max-w-7xl mx-auto w-full flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3 sm:gap-4 min-w-0">
               <button
                 type="button"
-                onClick={() => onEditApplication(application)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-colors cursor-pointer"
+                onClick={onClose}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Edit3 className="w-3.5 h-3.5" />
-                <span>Modifica &amp; Documenti</span>
+                <ArrowLeft className="w-4 h-4" />
+                <span>Torna indietro</span>
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => downloadFinancingIstruttoriaPdf(application.payload)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-colors cursor-pointer"
-              title="Scarica scheda riepilogativa Istruttoria in PDF"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Scheda PDF</span>
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer"
-              aria-label="Chiudi dettaglio"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
+              <div className="h-7 w-px bg-white/15 hidden sm:block shrink-0" aria-hidden="true" />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-xs font-bold tracking-wider bg-white/15 px-2.5 py-0.5 rounded">
+                    {application.protocollo}
+                  </span>
+                  <span
+                    className={`px-2.5 py-0.5 rounded text-[11px] font-bold border ${statusMeta.badgeCls}`}
+                  >
+                    {statusMeta.label}
+                  </span>
+                  <span className="text-xs text-slate-300">{application.societa}</span>
+                </div>
+                <h2 className="font-display text-lg sm:text-xl font-extrabold mt-0.5 truncate">
+                  {application.clienteLabel} · {application.veicoloLabel}
+                </h2>
+                <p className="text-[11px] text-slate-300 mt-0.5 truncate">
+                  Venditore: <strong className="text-white">{application.sellerName}</strong> ·
+                  Destinatario valutazione: <strong className="text-white">{evaluatorsLabel}</strong>
+                </p>
+              </div>
+            </div>
 
-        {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
+            <div className="flex items-center gap-2 shrink-0">
+              {canEdit && onEditApplication && (
+                <button
+                  type="button"
+                  onClick={() => onEditApplication(application)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Modifica &amp; Documenti</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => downloadFinancingIstruttoriaPdf(application.payload)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                title="Scarica scheda riepilogativa Istruttoria in PDF"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Scheda PDF</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Full-Screen Scrollable Content */}
+        <div className="flex-1 overflow-y-auto bg-[#F3F5F9] px-4 sm:px-8 py-6 sm:py-8">
+          <div className="max-w-7xl mx-auto w-full space-y-5">
           {/* Evaluator Feedback Banner (if already evaluated) */}
           {Boolean(application.evaluatedAt) && (
             <section className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
@@ -481,6 +482,7 @@ export const FinancingApplicationDetailModal: React.FC<FinancingApplicationDetai
               </div>
             </section>
           )}
+          </div>
         </div>
       </div>
     </div>

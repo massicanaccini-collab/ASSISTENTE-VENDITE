@@ -101,6 +101,24 @@ export const SUITE_ROLE_META: Record<
     defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
     defaultCanManageExcel: false,
   },
+  direttore_amministrativo: {
+    role: 'direttore_amministrativo',
+    label: 'Direttore Amministrativo',
+    shortLabel: 'Dir. Amministrativo',
+    description:
+      'Visione completa in sola lettura su tutta la Suite Madre (nessuna modifica o inserimento); accesso alla Suite Back Office su tutti i reparti riservato a Report & Statistiche.',
+    defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
+    defaultCanManageExcel: false,
+  },
+  referente_bdc: {
+    role: 'referente_bdc',
+    label: 'Referente BDC',
+    shortLabel: 'Referente BDC',
+    description:
+      'Accesso dedicato ed esclusivo alla piattaforma 3° Gestione BDC nella Suite Reparto Back Office.',
+    defaultApps: [],
+    defaultCanManageExcel: false,
+  },
   resp_nuovo: {
     role: 'resp_nuovo',
     label: 'Responsabile Nuovo',
@@ -146,7 +164,7 @@ export const SUITE_ROLE_META: Record<
     label: 'Back Office Palmucci',
     shortLabel: 'BO Palmucci',
     description:
-      'Verifica, modifica, invio al Resp. Vendite Nuovo e stampa PDF certificati per Dott. M. Palmucci S.p.A. e Palmucci S.r.l. (sola lettura VGF/Permuta).',
+      'Verifica, modifica, invio al Resp. Vendite Nuovo e stampa PDF certificati per Dott. M. Palmucci S.p.A. e Palmucci S.r.l. Gestione Contratti Back Office riservata agli operatori abilitati.',
     defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
     defaultCanManageExcel: false,
   },
@@ -155,7 +173,7 @@ export const SUITE_ROLE_META: Record<
     label: 'Back Office Nuova 4M',
     shortLabel: 'BO Nuova 4M',
     description:
-      'Verifica, modifica, invio al Resp. Vendite Nuovo e stampa PDF certificati per Nuova 4M S.r.l. (sola lettura VGF/Permuta).',
+      'Verifica, modifica, invio al Resp. Vendite Nuovo e stampa PDF certificati per Nuova 4M S.r.l. e gestione esclusiva 1° Gestione Contratti Back Office Nuova 4M.',
     defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
     defaultCanManageExcel: false,
   },
@@ -179,9 +197,30 @@ export const SUITE_ROLE_ORDER: SuiteRole[] = [
   'back_office_palmucci',
   'back_office_nuova4m',
   'back_office',
+  'referente_bdc',
+  'direttore_amministrativo',
   'titolare',
   'admin',
 ];
+
+export const BACK_OFFICE_PALMUCCI_CONTRACTS_ALLOWED_EMAILS: readonly string[] = [
+  'matteo.pacini@palmucci.it',
+  'giuseppe.ciruolo@palmucci.it',
+  'daniel.moschetti@palmucci.it',
+];
+
+export function isBackOfficePalmucciContractsEmail(email?: string | null): boolean {
+  const normalized = (email ?? '').trim().toLowerCase();
+  return BACK_OFFICE_PALMUCCI_CONTRACTS_ALLOWED_EMAILS.includes(normalized);
+}
+
+export function isDirettoreAmministrativoRole(role?: SuiteRole | null): boolean {
+  return role === 'direttore_amministrativo';
+}
+
+export function isReferenteBdcRole(role?: SuiteRole | null): boolean {
+  return role === 'referente_bdc';
+}
 
 export function isAnyBackOfficeRole(role: SuiteRole): boolean {
   return (

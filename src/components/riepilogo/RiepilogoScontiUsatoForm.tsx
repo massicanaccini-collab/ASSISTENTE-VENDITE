@@ -45,7 +45,10 @@ import type {
   UserProfileDoc,
 } from '../../types';
 import { formatEuro } from '../../utils/currency';
-import { FINANZIAMENTO_TYPE_LABELS } from '../../utils/riepilogoScontiPdfGenerator';
+import {
+  FINANZIAMENTO_TYPE_LABELS,
+  RIEPILOGO_PRESENTAZIONE_FIXED_COST,
+} from '../../utils/riepilogoScontiPdfGenerator';
 
 interface RiepilogoScontiUsatoFormProps {
   userProfile: UserProfileDoc;
@@ -307,6 +310,12 @@ function createInitialUsatoFormData(sellerName: string): RiepilogoScontiData {
     finMonteInteressi: 0,
     finUtile: 0,
     totaleEffettivo: 0,
+    hasMediazione: false,
+    mediazioneNomeSalonista: '',
+    mediazioneCosto: 0,
+    hasPresentazione: false,
+    presentazioneNome: '',
+    presentazioneCosto: 0,
     usatoDetails: createDefaultUsatoDetails(),
   };
 }
@@ -338,6 +347,12 @@ function hydrateInitialSummary(
     ...p,
     tipoVettura: 'USATO',
     venditore: summary.sellerName || p.venditore || fallbackSeller,
+    hasMediazione: Boolean(p.hasMediazione),
+    mediazioneNomeSalonista: p.mediazioneNomeSalonista ?? '',
+    mediazioneCosto: Number(p.mediazioneCosto) || 0,
+    hasPresentazione: Boolean(p.hasPresentazione),
+    presentazioneNome: p.presentazioneNome ?? '',
+    presentazioneCosto: p.hasPresentazione ? RIEPILOGO_PRESENTAZIONE_FIXED_COST : 0,
     usatoDetails: mergedUsato,
   };
 }
@@ -553,6 +568,12 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
     }
     if (totals.totalePrezzoVendita <= 0) {
       return 'Inserisci il Prezzo Pattuito o il valore Usato Reso in Permuta.';
+    }
+    if (data.hasMediazione && !(data.mediazioneNomeSalonista || '').trim()) {
+      return 'Inserisci il Nome del Salonista per la Mediazione selezionata.';
+    }
+    if (data.hasPresentazione && !(data.presentazioneNome || '').trim()) {
+      return 'Inserisci il Nome del Presentatore per la Presentazione selezionata.';
     }
     return null;
   };
@@ -1246,6 +1267,146 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
                   )}
                 </div>
 
+                {/* Mediazione & Presentazione (sommati ai costi totali vettura) */}
+                <div className="pt-3 border-t border-slate-200 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                      Mediazione &amp; Presentazione (aggiunti ai Costi Totali)
+                    </span>
+                    <span className="font-mono tabular-nums text-xs font-bold text-amber-800">
+                      {formatEuro(totals.costoMediazione + totals.costoPresentazione)}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {/* Mediazione */}
+                    <div
+                      className={`rounded-xl border p-3.5 space-y-3 transition-colors ${
+                        data.hasMediazione
+                          ? 'bg-amber-50/70 border-amber-300'
+                          : 'bg-slate-50/70 border-slate-200'
+                      }`}
+                    >
+                      <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(data.hasMediazione)}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setData((prev) => ({
+                              ...prev,
+                              hasMediazione: checked,
+                              ...(checked ? {} : { mediazioneNomeSalonista: '', mediazioneCosto: 0 }),
+                            }));
+                          }}
+                          className="w-4 h-4 rounded border-slate-300 text-[#0B1F42] focus:ring-[#0B1F42]"
+                        />
+                        <span className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                          Mediazione (Salonista)
+                        </span>
+                      </label>
+
+                      {data.hasMediazione && (
+                        <div className="space-y-2.5 pt-1">
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                              Nome Salonista
+                            </label>
+                            <input
+                              type="text"
+                              value={data.mediazioneNomeSalonista || ''}
+                              onChange={(e) =>
+                                setData((prev) => ({
+                                  ...prev,
+                                  mediazioneNomeSalonista: e.target.value,
+                                }))
+                              }
+                              placeholder="Es. Auto Rossi S.r.l."
+                              className={`${inputCls} text-xs border-amber-300`}
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                              Costo Mediazione (€)
+                            </label>
+                            <CurrencyInput
+                              ariaLabel="Costo Mediazione"
+                              value={data.mediazioneCosto || 0}
+                              onChange={(val) =>
+                                setData((prev) => ({ ...prev, mediazioneCosto: val }))
+                              }
+                              className="border-amber-300 bg-white"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Presentazione */}
+                    <div
+                      className={`rounded-xl border p-3.5 space-y-3 transition-colors ${
+                        data.hasPresentazione
+                          ? 'bg-amber-50/70 border-amber-300'
+                          : 'bg-slate-50/70 border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(data.hasPresentazione)}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setData((prev) => ({
+                                ...prev,
+                                hasPresentazione: checked,
+                                presentazioneCosto: checked
+                                  ? RIEPILOGO_PRESENTAZIONE_FIXED_COST
+                                  : 0,
+                                ...(checked ? {} : { presentazioneNome: '' }),
+                              }));
+                            }}
+                            className="w-4 h-4 rounded border-slate-300 text-[#0B1F42] focus:ring-[#0B1F42]"
+                          />
+                          <span className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                            Presentazione
+                          </span>
+                        </label>
+                        <span className="font-mono text-[11px] font-extrabold text-amber-900 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-md">
+                          + {formatEuro(RIEPILOGO_PRESENTAZIONE_FIXED_COST)} auto
+                        </span>
+                      </div>
+
+                      {data.hasPresentazione && (
+                        <div className="space-y-2.5 pt-1">
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                              Nome Presentatore
+                            </label>
+                            <input
+                              type="text"
+                              value={data.presentazioneNome || ''}
+                              onChange={(e) =>
+                                setData((prev) => ({ ...prev, presentazioneNome: e.target.value }))
+                              }
+                              placeholder="Cognome e Nome presentatore"
+                              className={`${inputCls} text-xs border-amber-300`}
+                            />
+                          </div>
+                          <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-white border border-amber-200 text-xs">
+                            <span className="font-semibold text-slate-600">
+                              Costo Presentazione Automatico
+                            </span>
+                            <span className="font-mono tabular-nums font-extrabold text-[#0B1F42]">
+                              {formatEuro(RIEPILOGO_PRESENTAZIONE_FIXED_COST)}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
                 {/* Margine Lordo Vettura */}
                 <div
                   className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-xl border ${
@@ -1823,11 +1984,39 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
                     {formatEuro(totals.totalePrezzoVendita)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between gap-2 text-slate-300 pb-2.5 border-b border-white/10">
-                  <span className="text-xs">Totale Costi Vettura</span>
-                  <span className="font-mono tabular-nums font-semibold text-slate-200">
-                    − {formatEuro(totals.totaleCostiVettura)}
-                  </span>
+                <div className="space-y-1 pb-2.5 border-b border-white/10">
+                  <div className="flex items-center justify-between gap-2 text-slate-300">
+                    <span className="text-xs">Totale Costi Vettura</span>
+                    <span className="font-mono tabular-nums font-semibold text-slate-200">
+                      − {formatEuro(totals.totaleCostiVettura)}
+                    </span>
+                  </div>
+                  {data.hasMediazione && (
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-amber-200/90 pl-2">
+                      <span className="truncate">
+                        di cui Mediazione
+                        {data.mediazioneNomeSalonista?.trim()
+                          ? ` (${data.mediazioneNomeSalonista.trim()})`
+                          : ''}
+                      </span>
+                      <span className="font-mono tabular-nums shrink-0">
+                        {formatEuro(totals.costoMediazione)}
+                      </span>
+                    </div>
+                  )}
+                  {data.hasPresentazione && (
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-amber-200/90 pl-2">
+                      <span className="truncate">
+                        di cui Presentazione
+                        {data.presentazioneNome?.trim()
+                          ? ` (${data.presentazioneNome.trim()})`
+                          : ''}
+                      </span>
+                      <span className="font-mono tabular-nums shrink-0">
+                        {formatEuro(totals.costoPresentazione)}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex items-center justify-between gap-2">
