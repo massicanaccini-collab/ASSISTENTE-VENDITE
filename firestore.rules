@@ -2569,10 +2569,10 @@ service cloud.firestore {
         && d.sellerUid == e.sellerUid
         && d.sellerName == e.sellerName
         && (
-          // Action 1: Seller edits draft / syncs doc counts (BOZZA or INTEGRAZIONE_RICHIESTA)
+          // Action 1a: Seller edits draft practice (BOZZA only)
           (
-            e.status in ['BOZZA', 'INTEGRAZIONE_RICHIESTA']
-            && d.status == e.status
+            e.status == 'BOZZA'
+            && d.status == 'BOZZA'
             && isValidFinancingEditableFields(d)
             && diff.hasOnly([
               'company', 'societa', 'clienteLabel', 'tipologiaCliente', 'veicoloLabel',
@@ -2583,14 +2583,37 @@ service cloud.firestore {
             && isNonBdcActiveSuiteUser()
             && !isDirettoreAmministrativo()
           )
-          // Action 2: Seller submits saved practice with >= 1 document including mandatory SECCI for evaluation
+          // Action 1b: Seller syncs document counts while uploading/removing attachments on an IN_VALUTAZIONE practice
           || (
-            e.status in ['BOZZA', 'INTEGRAZIONE_RICHIESTA']
+            e.status == 'IN_VALUTAZIONE'
+            && d.status == 'IN_VALUTAZIONE'
+            && isValidFinancingEditableFields(d)
+            && diff.hasOnly(['docCounts', 'totalDocsCount', 'updatedAt'])
+            && (e.sellerUid == request.auth.uid || isBootstrappedAdmin())
+            && isNonBdcActiveSuiteUser()
+            && !isDirettoreAmministrativo()
+          )
+          // Action 2: Seller submits BOZZA or re-submits modified IN_VALUTAZIONE practice for evaluation
+          || (
+            e.status in ['BOZZA', 'IN_VALUTAZIONE']
             && d.status == 'IN_VALUTAZIONE'
             && d.totalDocsCount >= 1
-            && ('SECCI' in d.docCounts)
-            && d.docCounts.SECCI is int
-            && d.docCounts.SECCI >= 1
+            && (
+              (
+                e.status == 'BOZZA'
+                && ('SECCI' in d.docCounts)
+                && d.docCounts.SECCI is int
+                && d.docCounts.SECCI >= 1
+              )
+              || (
+                e.status == 'IN_VALUTAZIONE'
+                && (
+                  !('SECCI' in e.docCounts)
+                  || e.docCounts.SECCI == 0
+                  || (('SECCI' in d.docCounts) && d.docCounts.SECCI is int && d.docCounts.SECCI >= 1)
+                )
+              )
+            )
             && d.submittedAt == request.time
             && isValidFinancingEditableFields(d)
             && diff.hasOnly([
@@ -2619,6 +2642,26 @@ service cloud.firestore {
             && !isDirettoreAmministrativo()
             && !isReferenteBdc()
             && (canEvaluateFinancingCompany(e.company) || isBootstrappedAdmin())
+          )
+          // Action 4: ONLY Enrico Gori (Palmucci) or Bootstrapped Admin can reopen a locked practice back to IN_VALUTAZIONE
+          || (
+            e.status in ['IN_LAVORAZIONE', 'INTEGRAZIONE_RICHIESTA', 'APPROVATA', 'RESPINTA']
+            && d.status == 'IN_VALUTAZIONE'
+            && d.evaluatedAt == request.time
+            && d.evaluatedByUid == request.auth.uid
+            && d.evaluatedByName is string && d.evaluatedByName.size() >= 1 && d.evaluatedByName.size() <= 120
+            && d.evaluatedByEmail is string && d.evaluatedByEmail.size() >= 3 && d.evaluatedByEmail.size() <= 254
+            && d.evaluatorNotes is string && d.evaluatorNotes.size() <= 1500
+            && diff.hasOnly([
+              'status', 'evaluatedAt', 'evaluatedByUid', 'evaluatedByName',
+              'evaluatedByEmail', 'evaluatorNotes', 'updatedAt'
+            ])
+            && !isDirettoreAmministrativo()
+            && !isReferenteBdc()
+            && (
+              isBootstrappedAdmin()
+              || (isFinancingPalmucciEvaluator() && e.company in ['PALMUCCI SPA', 'PALMUCCI SRL'])
+            )
           )
         );
     }
@@ -2718,7 +2761,7 @@ service cloud.firestore {
           && isValidFinancingDocId(docId)
           && isValidFinancingDocument(incoming(), applicationId, docId)
           && exists(/databases/$(database)/documents/financing_applications/$(applicationId))
-          && get(/databases/$(database)/documents/financing_applications/$(applicationId)).data.status in ['BOZZA', 'INTEGRAZIONE_RICHIESTA']
+          && get(/databases/$(database)/documents/financing_applications/$(applicationId)).data.status in ['BOZZA', 'IN_VALUTAZIONE']
           && (
             get(/databases/$(database)/documents/financing_applications/$(applicationId)).data.sellerUid == request.auth.uid
             || isBootstrappedAdmin()
@@ -2735,7 +2778,7 @@ service cloud.firestore {
             isBootstrappedAdmin()
             || (
               get(/databases/$(database)/documents/financing_applications/$(applicationId)).data.sellerUid == request.auth.uid
-              && get(/databases/$(database)/documents/financing_applications/$(applicationId)).data.status in ['BOZZA', 'INTEGRAZIONE_RICHIESTA']
+              && get(/databases/$(database)/documents/financing_applications/$(applicationId)).data.status in ['BOZZA', 'IN_VALUTAZIONE']
             )
           );
       }

@@ -9,10 +9,11 @@ import {
   Filter,
   Loader2,
   Plus,
+  Printer,
   Search,
-  Send,
   ShieldCheck,
   Trash2,
+  Unlock,
 } from 'lucide-react';
 import {
   FINANCING_NUOVA4M_EVALUATOR_EMAILS,
@@ -27,7 +28,9 @@ import {
   canUserCreateFinancingApplication,
   canUserEditFinancingApplication,
   canUserEvaluateFinancingApplication,
+  canUserReopenFinancingApplication,
   deleteFinancingApplication,
+  reopenFinancingApplication,
   subscribeFinancingApplications,
 } from '../../services/financingApplicationService';
 import { isBootstrappedAdminEmail } from '../../services/firestoreService';
@@ -39,6 +42,7 @@ import type {
   UserProfileDoc,
 } from '../../types';
 import { formatEuro } from '../../utils/currency';
+import { downloadFinancingIstruttoriaPdf } from '../../utils/istruttoriaPdfGenerator';
 import { FinancingIstruttoriaForm } from '../FinancingIstruttoriaForm';
 import { FinancingApplicationDetailModal } from './FinancingApplicationDetailModal';
 
@@ -68,6 +72,7 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [reopeningId, setReopeningId] = useState<string | null>(null);
 
   // Filters
   const [statusFilter, setStatusFilter] = useState<'ALL' | FinancingApplicationStatus>('ALL');
@@ -150,6 +155,21 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
     }
   };
 
+  const handleReopenPractice = async (app: FinancingApplicationDoc) => {
+    setReopeningId(app.id);
+    setLoadError(null);
+    try {
+      await reopenFinancingApplication(app, userProfile);
+      setBannerMessage(
+        `Istruttoria ${app.protocollo} riaperta in stato "Inviata per Valutazione": ora può essere modificata.`
+      );
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Impossibile riaprire la pratica.');
+    } finally {
+      setReopeningId(null);
+    }
+  };
+
   if ((mode === 'new' && canCreate) || (mode === 'edit' && editingApp && canCreate)) {
     return (
       <FinancingIstruttoriaForm
@@ -162,12 +182,17 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
           setEditingApp(null);
         }}
         onApplicationSubmitted={(submitted) => {
+          const wasEdit = mode === 'edit' && Boolean(editingApp && editingApp.status !== 'BOZZA');
           setMode('list');
           setEditingApp(null);
           setBannerMessage(
-            `Pratica ${submitted.protocollo} inviata con successo per valutazione a ${getFinancingEvaluatorLabelsForCompany(
-              submitted.company
-            )}.`
+            wasEdit
+              ? `Istruttoria ${submitted.protocollo} modificata e reinviata automaticamente per valutazione a ${getFinancingEvaluatorLabelsForCompany(
+                  submitted.company
+                )}.`
+              : `Pratica ${submitted.protocollo} inviata con successo per valutazione a ${getFinancingEvaluatorLabelsForCompany(
+                  submitted.company
+                )}.`
           );
         }}
       />
@@ -402,6 +427,7 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
                 {filteredApplications.map((app) => {
                   const statusMeta = FINANCING_STATUS_META[app.status];
                   const editable = canUserEditFinancingApplication(userProfile, app);
+                  const canReopen = canUserReopenFinancingApplication(userProfile, app);
                   const evaluable =
                     app.status !== 'BOZZA' &&
                     canUserEvaluateFinancingApplication(userProfile, app.company);
@@ -462,6 +488,15 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
                       </td>
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => downloadFinancingIstruttoriaPdf(app.payload)}
+                            title="Stampa / Scarica scheda Istruttoria in PDF"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-[#0B1F42] hover:bg-slate-50 text-[#0B1F42] text-[11px] font-bold transition-colors cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Stampa Istruttoria</span>
+                          </button>
                           {editable && (
                             <button
                               type="button"
@@ -469,22 +504,33 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
                                 setEditingApp(app);
                                 setMode('edit');
                               }}
+                              title={
+                                app.status === 'BOZZA'
+                                  ? 'Completa bozza, carica documenti e invia per valutazione'
+                                  : 'Modifica istruttoria: al salvataggio parte automaticamente il reinvio in valutazione'
+                              }
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold transition-colors cursor-pointer"
                             >
-                              {app.totalDocsCount > 0 && (app.docCounts?.SECCI ?? 0) > 0 ? (
-                                <Send className="w-3.5 h-3.5" />
-                              ) : (
-                                <Edit3 className="w-3.5 h-3.5" />
-                              )}
+                              <Edit3 className="w-3.5 h-3.5" />
                               <span>
-                                {app.status === 'INTEGRAZIONE_RICHIESTA'
-                                  ? 'Integra'
-                                  : app.totalDocsCount > 0 && (app.docCounts?.SECCI ?? 0) > 0
-                                    ? 'Apri / Invia'
-                                    : app.totalDocsCount > 0
-                                      ? 'Carica SECCI'
-                                      : 'Compila / Doc.'}
+                                {app.status === 'BOZZA' ? 'Compila / Invia' : 'Modifica Istruttoria'}
                               </span>
+                            </button>
+                          )}
+                          {canReopen && (
+                            <button
+                              type="button"
+                              disabled={reopeningId === app.id}
+                              onClick={() => handleReopenPractice(app)}
+                              title="Riapri istruttoria in stato 'Inviata per Valutazione' per consentire nuove modifiche"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 disabled:opacity-50 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                            >
+                              {reopeningId === app.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Unlock className="w-3.5 h-3.5" />
+                              )}
+                              <span>Riapri Istruttoria</span>
                             </button>
                           )}
                           <button

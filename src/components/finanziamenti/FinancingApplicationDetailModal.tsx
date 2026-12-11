@@ -7,12 +7,13 @@ import {
   CheckCircle2,
   Clock,
   CreditCard,
-  Download,
   Edit3,
   FileCheck2,
   FolderOpen,
   Loader2,
+  Printer,
   ShieldCheck,
+  Unlock,
   User,
   XCircle,
 } from 'lucide-react';
@@ -21,6 +22,8 @@ import {
   FINANCING_STATUS_META,
   canUserEditFinancingApplication,
   canUserEvaluateFinancingApplication,
+  canUserReopenFinancingApplication,
+  reopenFinancingApplication,
   subscribeFinancingApplicationDocuments,
   updateFinancingApplicationEvaluation,
 } from '../../services/financingApplicationService';
@@ -74,6 +77,7 @@ export const FinancingApplicationDetailModal: React.FC<FinancingApplicationDetai
   );
   const [evaluatorNotes, setEvaluatorNotes] = useState<string>(application.evaluatorNotes || '');
   const [savingDecision, setSavingDecision] = useState(false);
+  const [reopening, setReopening] = useState(false);
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const [decisionSuccess, setDecisionSuccess] = useState<string | null>(null);
 
@@ -81,6 +85,7 @@ export const FinancingApplicationDetailModal: React.FC<FinancingApplicationDetai
     application.status !== 'BOZZA' &&
     canUserEvaluateFinancingApplication(userProfile, application.company);
   const canEdit = canUserEditFinancingApplication(userProfile, application);
+  const canReopen = canUserReopenFinancingApplication(userProfile, application);
   const statusMeta = FINANCING_STATUS_META[application.status];
   const evaluatorsLabel = getFinancingEvaluatorLabelsForCompany(application.company);
   const p = application.payload;
@@ -135,6 +140,25 @@ export const FinancingApplicationDetailModal: React.FC<FinancingApplicationDetai
     }
   };
 
+  const handleReopen = async () => {
+    if (!canReopen) return;
+    setDecisionError(null);
+    setDecisionSuccess(null);
+    setReopening(true);
+    try {
+      await reopenFinancingApplication(application, userProfile);
+      setDecisionSuccess(
+        'Istruttoria riaperta in stato "Inviata per Valutazione": ora può essere modificata.'
+      );
+    } catch (err) {
+      setDecisionError(
+        err instanceof Error ? err.message : 'Errore durante la riapertura della pratica.'
+      );
+    } finally {
+      setReopening(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 bg-slate-50 flex flex-col overflow-hidden">
       <div className="w-full h-full flex flex-col overflow-hidden">
@@ -174,6 +198,21 @@ export const FinancingApplicationDetailModal: React.FC<FinancingApplicationDetai
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              {canReopen && (
+                <button
+                  type="button"
+                  disabled={reopening}
+                  onClick={handleReopen}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {reopening ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Unlock className="w-3.5 h-3.5" />
+                  )}
+                  <span>Riapri Istruttoria</span>
+                </button>
+              )}
               {canEdit && onEditApplication && (
                 <button
                   type="button"
@@ -181,17 +220,19 @@ export const FinancingApplicationDetailModal: React.FC<FinancingApplicationDetai
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
-                  <span>Modifica &amp; Documenti</span>
+                  <span>
+                    {application.status === 'BOZZA' ? 'Compila / Invia' : 'Modifica Istruttoria'}
+                  </span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => downloadFinancingIstruttoriaPdf(application.payload)}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
-                title="Scarica scheda riepilogativa Istruttoria in PDF"
+                title="Stampa / Scarica scheda Istruttoria in PDF"
               >
-                <Download className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Scheda PDF</span>
+                <Printer className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Stampa Istruttoria</span>
               </button>
             </div>
           </div>

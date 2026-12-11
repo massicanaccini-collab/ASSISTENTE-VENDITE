@@ -12,6 +12,7 @@ import {
   FolderUp,
   Loader2,
   Lock,
+  Printer,
   RotateCcw,
   Save,
   Send,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react';
 import { getFinancingEvaluatorLabelsForCompany } from '../constants/packages';
 import {
+  FINANCING_STATUS_META,
   deleteFinancingApplicationDocument,
   mapConcessionariaToCompany,
   saveFinancingApplicationDraft,
@@ -52,6 +54,7 @@ import type {
   UserProfileDoc,
 } from '../types';
 import { formatEuro } from '../utils/currency';
+import { downloadFinancingIstruttoriaPdf } from '../utils/istruttoriaPdfGenerator';
 import { FinancingDocumentUploadPanel } from './finanziamenti/FinancingDocumentUploadPanel';
 
 interface FinancingIstruttoriaFormProps {
@@ -1146,10 +1149,10 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
   );
 
   useEffect(() => {
-    if (loggedSellerName && form.venditore !== loggedSellerName) {
+    if (!existingApplication && loggedSellerName && form.venditore !== loggedSellerName) {
       setForm((prev) => ({ ...prev, venditore: loggedSellerName }));
     }
-  }, [loggedSellerName, form.venditore]);
+  }, [existingApplication, loggedSellerName, form.venditore]);
 
   // Strict ALL-FIELDS validation before allowing PDF print
   const missingFields = useMemo(() => {
@@ -1236,8 +1239,15 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
 
   const isFormComplete = missingFields.length === 0;
   const hasSecciDoc = liveDocCounts.SECCI > 0;
+  const isAlreadySubmittedEdit = Boolean(savedApp && savedApp.status !== 'BOZZA');
+  const requireSecciForSubmit =
+    !savedApp || savedApp.status === 'BOZZA' || (savedApp.docCounts?.SECCI ?? 0) > 0;
+  const hasRequiredDocsForSubmit =
+    totalUploadedDocs > 0 && (!requireSecciForSubmit || hasSecciDoc);
   const canSubmitForEvaluation =
-    Boolean(savedApp) && totalUploadedDocs > 0 && hasSecciDoc && isFormComplete;
+    Boolean(savedApp) && hasRequiredDocsForSubmit && isFormComplete;
+  const autoSendOnModify =
+    Boolean(savedApp) && (isAlreadySubmittedEdit || canSubmitForEvaluation);
 
   const buildCurrentPayload = (): FinancingIstruttoriaData => ({
     ...form,
@@ -1342,7 +1352,7 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
       setActionError('Carica almeno un documento pratica prima di inviare per valutazione.');
       return;
     }
-    if (!hasSecciDoc) {
+    if (requireSecciForSubmit && !hasSecciDoc) {
       setActionError(
         'È obbligatorio caricare il documento SECCI prima di inviare la pratica per valutazione.'
       );
@@ -1354,17 +1364,16 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
     setSubmittingPractice(true);
     try {
       const payload = buildCurrentPayload();
-      await submitFinancingApplicationForEvaluation(savedApp, payload, liveDocCounts);
-      const updated: FinancingApplicationDoc = {
-        ...savedApp,
-        status: 'IN_VALUTAZIONE',
-        docCounts: liveDocCounts,
-        totalDocsCount: totalUploadedDocs,
+      const updated = await submitFinancingApplicationForEvaluation(
+        savedApp,
         payload,
-      };
+        liveDocCounts
+      );
       setSavedApp(updated);
       setStatusNotice(
-        `Pratica ${savedApp.protocollo} inviata correttamente per valutazione a ${targetEvaluatorsLabel}.`
+        isAlreadySubmittedEdit
+          ? `Istruttoria ${savedApp.protocollo} modificata e reinviata automaticamente per valutazione a ${targetEvaluatorsLabel}.`
+          : `Pratica ${savedApp.protocollo} inviata correttamente per valutazione a ${targetEvaluatorsLabel}.`
       );
       onApplicationSubmitted?.(updated);
     } catch (err) {
@@ -1399,18 +1408,31 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
                   : 'Nuova Pratica di Finanziamento'}
               </h1>
               {savedApp && (
-                <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-slate-100 text-[#0B1F42] border border-slate-300">
-                  {savedApp.status === 'INTEGRAZIONE_RICHIESTA'
-                    ? 'Integrazione Richiesta'
-                    : 'Salvata in Bozza'}
+                <span
+                  className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-bold border ${
+                    FINANCING_STATUS_META[savedApp.status].badgeCls
+                  }`}
+                >
+                  {FINANCING_STATUS_META[savedApp.status].label}
                 </span>
               )}
             </div>
             <p className="text-xs text-slate-500 leading-relaxed">
-              1. Compila e <strong>Salva</strong> la pratica · 2.{' '}
-              <strong>Carica Documenti Pratica</strong> (Anagrafici, Reddito, SECCI, Altri) · 3.{' '}
-              <strong>Invia per Valutazione Pratica</strong> a{' '}
-              <strong className="text-[#0B1F42]">{targetEvaluatorsLabel}</strong>.
+              {isAlreadySubmittedEdit ? (
+                <>
+                  Modifica i dati dell’istruttoria o gli allegati: al clic su{' '}
+                  <strong className="text-[#B00014]">Salva Modifiche e Invia subito</strong> la
+                  pratica parte automaticamente in valutazione a{' '}
+                  <strong className="text-[#0B1F42]">{targetEvaluatorsLabel}</strong>.
+                </>
+              ) : (
+                <>
+                  1. Compila e <strong>Salva</strong> la pratica · 2.{' '}
+                  <strong>Carica Documenti Pratica</strong> (Anagrafici, Reddito, SECCI, Altri) · 3.{' '}
+                  <strong>Invia per Valutazione Pratica</strong> a{' '}
+                  <strong className="text-[#0B1F42]">{targetEvaluatorsLabel}</strong>.
+                </>
+              )}
             </p>
           </div>
 
@@ -1425,19 +1447,31 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
                 <span>Svuota Modulo</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => handleSavePractice(false)}
-              disabled={savingPractice || submittingPractice}
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0B1F42] hover:bg-[#16356B] disabled:opacity-50 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-            >
-              {savingPractice ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Save className="w-4 h-4" />
-              )}
-              <span>{savedApp ? 'Salva Modifiche' : 'Salva'}</span>
-            </button>
+            {savedApp && (
+              <button
+                type="button"
+                onClick={() => downloadFinancingIstruttoriaPdf(buildCurrentPayload())}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-white border border-slate-300 hover:border-[#0B1F42] text-[#0B1F42] text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Printer className="w-4 h-4" />
+                <span>Stampa Istruttoria</span>
+              </button>
+            )}
+            {!autoSendOnModify && (
+              <button
+                type="button"
+                onClick={() => handleSavePractice(false)}
+                disabled={savingPractice || submittingPractice}
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0B1F42] hover:bg-[#16356B] disabled:opacity-50 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {savingPractice ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Save className="w-4 h-4" />
+                )}
+                <span>{savedApp ? 'Salva Bozza' : 'Salva'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleOpenDocumentsUpload}
@@ -1449,7 +1483,7 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
                 Carica Documenti Pratica{totalUploadedDocs > 0 ? ` (${totalUploadedDocs})` : ''}
               </span>
             </button>
-            {savedApp && totalUploadedDocs > 0 && hasSecciDoc && (
+            {savedApp && (isAlreadySubmittedEdit || hasRequiredDocsForSubmit) && (
               <button
                 type="button"
                 onClick={handleSubmitForEvaluation}
@@ -1463,11 +1497,33 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
                 ) : (
                   <Lock className="w-4 h-4" />
                 )}
-                <span>INVIA PER VALUTAZIONE PRATICA</span>
+                <span>
+                  {autoSendOnModify
+                    ? 'Salva Modifiche e Invia subito'
+                    : 'INVIA PER VALUTAZIONE PRATICA'}
+                </span>
               </button>
             )}
           </div>
         </div>
+
+        {/* Auto-Re-Submit Notice when modifying an already submitted practice */}
+        {isAlreadySubmittedEdit && savedApp && (
+          <div className="mt-4 p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 flex items-start gap-2.5">
+            <Send className="w-4 h-4 text-[#B00014] shrink-0 mt-0.5" />
+            <div>
+              <div className="font-bold text-[#0B1F42]">
+                Modifica Istruttoria con invio automatico ({savedApp.protocollo})
+              </div>
+              <p className="mt-0.5 leading-relaxed">
+                Appena confermi le modifiche premendo{' '}
+                <strong>“Salva Modifiche e Invia subito”</strong>, l’istruttoria aggiornata verrà
+                inviata automaticamente per valutazione a{' '}
+                <strong className="text-[#0B1F42]">{targetEvaluatorsLabel}</strong>.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Evaluator Integration Request Alert */}
         {savedApp?.status === 'INTEGRAZIONE_RICHIESTA' && savedApp.evaluatorNotes && (
@@ -2757,10 +2813,15 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
           </div>
         </div>
 
-        {/* Bottom Step Actions: Salva + Carica Documenti Pratica */}
+        {/* Bottom Step Actions: Salva / Salva e Invia + Carica Documenti Pratica */}
         <div className="pt-4 border-t border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="text-xs text-slate-600">
-            {savedApp ? (
+            {autoSendOnModify && savedApp ? (
+              <span className="text-[#0B1F42] font-semibold">
+                Pratica {savedApp.protocollo} · Salvando le modifiche parte subito l’invio a{' '}
+                <strong className="text-[#B00014]">{targetEvaluatorsLabel}</strong>.
+              </span>
+            ) : savedApp ? (
               <span className="text-emerald-700 font-semibold">
                 Pratica salvata ({savedApp.protocollo}) · Destinatario valutazione:{' '}
                 <strong className="text-[#0B1F42]">{targetEvaluatorsLabel}</strong>.
@@ -2773,19 +2834,37 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => handleSavePractice(false)}
-              disabled={savingPractice || submittingPractice}
-              className="inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#0B1F42] hover:bg-[#16356B] disabled:opacity-50 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-            >
-              {savingPractice ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Save className="w-4 h-4" />
-              )}
-              <span>{savedApp ? 'Salva Modifiche Pratica' : 'Salva Pratica'}</span>
-            </button>
+            {autoSendOnModify ? (
+              <button
+                type="button"
+                onClick={handleSubmitForEvaluation}
+                disabled={!canSubmitForEvaluation || savingPractice || submittingPractice}
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#B00014] hover:bg-[#930011] disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-extrabold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {submittingPractice ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : canSubmitForEvaluation ? (
+                  <Send className="w-4 h-4" />
+                ) : (
+                  <Lock className="w-4 h-4" />
+                )}
+                <span>Salva Modifiche e Invia subito</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleSavePractice(false)}
+                disabled={savingPractice || submittingPractice}
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#0B1F42] hover:bg-[#16356B] disabled:opacity-50 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {savingPractice ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Save className="w-4 h-4" />
+                )}
+                <span>{savedApp ? 'Salva Bozza' : 'Salva Pratica'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleOpenDocumentsUpload}
@@ -2838,14 +2917,14 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
             onDeleteDocument={handleDeleteDocFile}
           />
 
-          {/* Conditional INVIA PER VALUTAZIONE PRATICA Strip — Appears ONLY after Save + SECCI Document Upload */}
-          {savedApp && totalUploadedDocs > 0 && hasSecciDoc ? (
+          {/* Conditional INVIA PER VALUTAZIONE PRATICA Strip */}
+          {savedApp && hasRequiredDocsForSubmit ? (
             <div className="pt-4 border-t border-slate-200 bg-emerald-50/60 -mx-5 sm:-mx-6 -mb-5 sm:-mb-6 px-5 sm:px-6 py-5 rounded-b-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="font-display text-sm font-extrabold text-[#0B1F42]">
-                  Pratica salvata con {totalUploadedDocs}{' '}
-                  {totalUploadedDocs === 1 ? 'documento allegato' : 'documenti allegati'} (SECCI
-                  caricato)
+                  Pratica {savedApp.protocollo} con {totalUploadedDocs}{' '}
+                  {totalUploadedDocs === 1 ? 'documento allegato' : 'documenti allegati'}
+                  {hasSecciDoc ? ' (SECCI caricato)' : ''}
                 </div>
                 <p className="text-xs text-slate-700 leading-relaxed">
                   Destinatario valutazione ({form.concessionaria}):{' '}
@@ -2871,10 +2950,14 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
                 ) : (
                   <Lock className="w-4 h-4" />
                 )}
-                <span>INVIA PER VALUTAZIONE PRATICA</span>
+                <span>
+                  {autoSendOnModify
+                    ? 'SALVA MODIFICHE E INVIA SUBITO'
+                    : 'INVIA PER VALUTAZIONE PRATICA'}
+                </span>
               </button>
             </div>
-          ) : savedApp && totalUploadedDocs > 0 && !hasSecciDoc ? (
+          ) : savedApp && totalUploadedDocs > 0 && requireSecciForSubmit && !hasSecciDoc ? (
             <div className="pt-4 border-t border-amber-200 bg-amber-50/90 -mx-5 sm:-mx-6 -mb-5 sm:-mb-6 px-5 sm:px-6 py-4 rounded-b-2xl flex items-start gap-2.5 text-xs text-amber-950">
               <Lock className="w-4 h-4 text-[#B00014] shrink-0 mt-0.5" />
               <span>

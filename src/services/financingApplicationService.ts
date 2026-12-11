@@ -167,8 +167,31 @@ export function canUserEditFinancingApplication(
   ) {
     return false;
   }
-  if (app.status !== 'BOZZA' && app.status !== 'INTEGRAZIONE_RICHIESTA') return false;
+  if (app.status !== 'BOZZA' && app.status !== 'IN_VALUTAZIONE') return false;
   return app.sellerUid === userProfile.uid || isBootstrappedAdminEmail(userProfile.email);
+}
+
+/**
+ * Only Enrico Gori (enrico.gori@palmucci.it, for Palmucci companies) or Bootstrapped Admin (massi.canaccini@gmail.com)
+ * can reopen a financing practice from a locked status back to IN_VALUTAZIONE so it can be modified again.
+ */
+export function canUserReopenFinancingApplication(
+  userProfile: UserProfileDoc | null | undefined,
+  app: FinancingApplicationDoc
+): boolean {
+  if (!userProfile || !userProfile.active) return false;
+  if (
+    userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'referente_bdc'
+  ) {
+    return false;
+  }
+  if (app.status === 'BOZZA' || app.status === 'IN_VALUTAZIONE') return false;
+  if (isBootstrappedAdminEmail(userProfile.email)) return true;
+  return (
+    isFinancingPalmucciEvaluatorEmail(userProfile.email) &&
+    (app.company === 'PALMUCCI SPA' || app.company === 'PALMUCCI SRL')
+  );
 }
 
 function generateId(prefix: 'fin' | 'fdoc'): string {
@@ -673,24 +696,21 @@ export async function submitFinancingApplicationForEvaluation(
   application: FinancingApplicationDoc,
   data: FinancingIstruttoriaData,
   currentDocsCount: FinancingDocumentCounts
-): Promise<void> {
+): Promise<FinancingApplicationDoc> {
+  const safeCounts = currentCountsSafe(currentDocsCount);
   const totalDocsCount =
-    currentDocsCount.DOCUMENTI_ANAGRAFICI +
-    currentDocsCount.DOCUMENTI_DI_REDDITO +
-    currentDocsCount.SECCI +
-    currentDocsCount.ALTRI_DOCUMENTI;
+    safeCounts.DOCUMENTI_ANAGRAFICI +
+    safeCounts.DOCUMENTI_DI_REDDITO +
+    safeCounts.SECCI +
+    safeCounts.ALTRI_DOCUMENTI;
 
   if (totalDocsCount < 1) {
     throw new Error('Carica almeno un documento pratica prima di inviare per valutazione.');
   }
 
-  if ((currentDocsCount.SECCI || 0) < 1) {
-    throw new Error(
-      'È obbligatorio caricare il documento SECCI prima di inviare la pratica per valutazione.'
-    );
-  }
-
-  if ((currentDocsCount.SECCI || 0) < 1) {
+  const requireSecci =
+    application.status === 'BOZZA' || (application.docCounts?.SECCI ?? 0) > 0;
+  if (requireSecci && safeCounts.SECCI < 1) {
     throw new Error(
       'È obbligatorio caricare il documento SECCI prima di inviare la pratica per valutazione.'
     );
@@ -702,11 +722,21 @@ export async function submitFinancingApplicationForEvaluation(
   await updateDoc(appRef, {
     ...meta,
     status: 'IN_VALUTAZIONE',
-    docCounts: currentCountsSafe(currentDocsCount),
+    docCounts: safeCounts,
     totalDocsCount,
     submittedAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
+
+  return {
+    ...application,
+    ...meta,
+    status: 'IN_VALUTAZIONE',
+    docCounts: safeCounts,
+    totalDocsCount,
+    submittedAt: new Date(),
+    updatedAt: new Date(),
+  };
 }
 
 function currentCountsSafe(c: FinancingDocumentCounts): FinancingDocumentCounts {
@@ -736,6 +766,32 @@ export async function updateFinancingApplicationEvaluation(
     evaluatedByName: userProfile.displayName.slice(0, 120),
     evaluatedByEmail: userProfile.email.slice(0, 254),
     evaluatorNotes: evaluatorNotes.trim().slice(0, 1500),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+/**
+ * Reopens a locked financing practice back to IN_VALUTAZIONE so the seller can modify & re-submit it.
+ * Restricted strictly to Enrico Gori (Palmucci) and Bootstrapped Admin (massi.canaccini@gmail.com).
+ */
+export async function reopenFinancingApplication(
+  application: FinancingApplicationDoc,
+  userProfile: UserProfileDoc
+): Promise<void> {
+  if (!canUserReopenFinancingApplication(userProfile, application)) {
+    throw new Error(
+      'Solo Enrico Gori o l’amministratore possono riaprire un’istruttoria bloccata.'
+    );
+  }
+  const actorName = (userProfile.displayName || userProfile.email || 'Referente').slice(0, 120);
+  const appRef = doc(db, FINANCING_APPS_COLLECTION, application.id);
+  await updateDoc(appRef, {
+    status: 'IN_VALUTAZIONE',
+    evaluatedAt: serverTimestamp(),
+    evaluatedByUid: userProfile.uid,
+    evaluatedByName: actorName,
+    evaluatedByEmail: userProfile.email.slice(0, 254),
+    evaluatorNotes: `Istruttoria riaperta per modifica da ${actorName}`.slice(0, 1500),
     updatedAt: serverTimestamp(),
   });
 }
