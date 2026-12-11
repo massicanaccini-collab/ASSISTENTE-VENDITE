@@ -31,6 +31,11 @@ import type {
   TradeInCompany,
   UserProfileDoc,
 } from '../types';
+import {
+  MAX_GCS_FILE_BYTES,
+  deleteGcsFile,
+  uploadBlobToGcs,
+} from './gcsClientService';
 
 const FINANCING_APPS_COLLECTION = 'financing_applications';
 const ALL_STATUSES: FinancingApplicationStatus[] = [
@@ -434,31 +439,38 @@ export async function saveFinancingApplicationDraft(
 }
 
 // ============================================================================
-// Scanned Document Encoding & Compression (Firestore-safe <= 800KB base64)
+// Scanned Document Optimization & Google Cloud Storage Upload (<= 4 MB)
 // ============================================================================
 
-const MAX_PDF_BYTES = 540_000; // ~540 KB binary -> ~720 KB base64 (safely under 820 KB rule & 1MB Firestore limit)
-const MAX_DATAURL_LENGTH = 810_000;
+const MAX_PDF_BYTES = MAX_GCS_FILE_BYTES; // 4 MB raw PDF stored directly in Google Cloud Storage
+const MAX_IMAGE_TARGET_BYTES = 3_600_000;
 
-function readFileAsDataUrl(file: File): Promise<string> {
+function canvasToJpegBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Impossibile leggere il file selezionato.'));
-    reader.readAsDataURL(file);
+    canvas.toBlob(
+      (blob) => {
+        if (blob) {
+          resolve(blob);
+        } else {
+          reject(new Error('Impossibile convertire l’immagine in JPEG.'));
+        }
+      },
+      'image/jpeg',
+      quality
+    );
   });
 }
 
-function compressScannedImageToJpeg(file: File): Promise<{ dataUrl: string; sizeBytes: number }> {
+function optimizeScannedImageToJpegBlob(file: File): Promise<{ blob: Blob; sizeBytes: number }> {
   return new Promise((resolve, reject) => {
     const objectUrl = URL.createObjectURL(file);
     const img = new Image();
-    img.onload = () => {
+    img.onload = async () => {
       try {
         URL.revokeObjectURL(objectUrl);
-        let maxDim = 1500;
-        let quality = 0.82;
-        let dataUrl = '';
+        let maxDim = 2000;
+        let quality = 0.86;
+        let blob: Blob | null = null;
 
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d');
@@ -467,7 +479,6 @@ function compressScannedImageToJpeg(file: File): Promise<{ dataUrl: string; size
           return;
         }
 
-        // Progressively step down resolution/quality until safely inside Firestore size budget
         for (let attempt = 0; attempt < 5; attempt += 1) {
           const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
           canvas.width = Math.max(1, Math.round(img.width * scale));
@@ -476,25 +487,24 @@ function compressScannedImageToJpeg(file: File): Promise<{ dataUrl: string; size
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-          dataUrl = canvas.toDataURL('image/jpeg', quality);
-          if (dataUrl.length <= MAX_DATAURL_LENGTH) {
+          blob = await canvasToJpegBlob(canvas, quality);
+          if (blob.size <= MAX_IMAGE_TARGET_BYTES) {
             break;
           }
-          maxDim = Math.round(maxDim * 0.78);
-          quality = Math.max(0.48, quality - 0.1);
+          maxDim = Math.round(maxDim * 0.8);
+          quality = Math.max(0.55, quality - 0.1);
         }
 
-        if (dataUrl.length > MAX_DATAURL_LENGTH) {
+        if (!blob || blob.size > MAX_GCS_FILE_BYTES) {
           reject(
             new Error(
-              'Immagine troppo pesante anche dopo compressione. Riduci la risoluzione dello scanner.'
+              'Immagine troppo pesante anche dopo l’ottimizzazione (limite 4 MB). Riduci la risoluzione dello scanner.'
             )
           );
           return;
         }
 
-        const approxBytes = Math.max(1, Math.round((dataUrl.length * 3) / 4));
-        resolve({ dataUrl, sizeBytes: Math.min(approxBytes, 595_000) });
+        resolve({ blob, sizeBytes: blob.size });
       } catch (err) {
         reject(err instanceof Error ? err : new Error('Errore durante la compressione immagine.'));
       }
@@ -511,7 +521,7 @@ async function prepareUploadedDocument(
   file: File
 ): Promise<{
   mimeType: FinancingApplicationDocumentDoc['mimeType'];
-  dataUrl: string;
+  blob: Blob;
   sizeBytes: number;
 }> {
   const lowerName = file.name.toLowerCase();
@@ -521,36 +531,27 @@ async function prepareUploadedDocument(
     /\.(jpe?g|png|webp|bmp|gif)$/i.test(lowerName);
 
   if (isPdf) {
+    if (file.size <= 0) {
+      throw new Error(`Il file "${file.name}" risulta vuoto.`);
+    }
     if (file.size > MAX_PDF_BYTES) {
       throw new Error(
-        `Il PDF "${file.name}" supera il limite di 540 KB (${Math.round(file.size / 1024)} KB). Comprimi il PDF o scansiona a 150 DPI / carica le singole pagine come immagine JPG.`
-      );
-    }
-    const dataUrl = await readFileAsDataUrl(file);
-    if (!dataUrl.startsWith('data:application/pdf') && !dataUrl.startsWith('data:application/octet-stream')) {
-      throw new Error('Formato PDF non riconosciuto.');
-    }
-    const normalizedDataUrl = dataUrl.startsWith('data:application/pdf')
-      ? dataUrl
-      : dataUrl.replace(/^data:[^;]+;/, 'data:application/pdf;');
-    if (normalizedDataUrl.length > MAX_DATAURL_LENGTH) {
-      throw new Error(
-        `Il PDF "${file.name}" supera la dimensione massima consentita. Comprimilo o caricalo come immagine.`
+        `Il PDF "${file.name}" supera il limite di 4 MB (${(file.size / (1024 * 1024)).toFixed(2)} MB). Comprimi il PDF o dividi le pagine.`
       );
     }
     return {
       mimeType: 'application/pdf',
-      dataUrl: normalizedDataUrl,
-      sizeBytes: Math.max(1, Math.min(file.size, 595_000)),
+      blob: file,
+      sizeBytes: file.size,
     };
   }
 
   if (isImage) {
-    const compressed = await compressScannedImageToJpeg(file);
+    const optimized = await optimizeScannedImageToJpegBlob(file);
     return {
       mimeType: 'image/jpeg',
-      dataUrl: compressed.dataUrl,
-      sizeBytes: compressed.sizeBytes,
+      blob: optimized.blob,
+      sizeBytes: optimized.sizeBytes,
     };
   }
 
@@ -560,7 +561,7 @@ async function prepareUploadedDocument(
 }
 
 /**
- * Uploads a single scanned document into a category and atomically updates the parent's docCounts.
+ * Uploads a single scanned document to Google Cloud Storage and atomically saves metadata & updates parent's docCounts.
  */
 export async function uploadFinancingApplicationDocument(
   application: FinancingApplicationDoc,
@@ -572,14 +573,24 @@ export async function uploadFinancingApplicationDocument(
   const docId = generateId('fdoc');
   const safeFileName = (file.name || 'documento').trim().slice(0, 180) || 'documento';
 
+  const uploaded = await uploadBlobToGcs({
+    folder: 'financing',
+    entityId: application.id,
+    docId,
+    blob: prepared.blob,
+    fileName: safeFileName,
+    mimeType: prepared.mimeType,
+  });
+
   const docRecord: FinancingApplicationDocumentDoc = {
     id: docId,
     applicationId: application.id,
     category,
     fileName: safeFileName,
-    mimeType: prepared.mimeType,
-    sizeBytes: prepared.sizeBytes,
-    dataUrl: prepared.dataUrl,
+    mimeType: uploaded.mimeType,
+    sizeBytes: uploaded.sizeBytes,
+    gcsPath: uploaded.gcsPath,
+    dataUrl: '',
     uploadedByUid: userProfile.uid,
     uploadedByName: userProfile.displayName.slice(0, 120),
     createdAt: serverTimestamp(),
@@ -598,17 +609,22 @@ export async function uploadFinancingApplicationDocument(
     nextCounts.SECCI +
     nextCounts.ALTRI_DOCUMENTI;
 
-  const batch = writeBatch(db);
-  batch.set(
-    doc(db, FINANCING_APPS_COLLECTION, application.id, 'documents', docId),
-    docRecord
-  );
-  batch.update(doc(db, FINANCING_APPS_COLLECTION, application.id), {
-    docCounts: nextCounts,
-    totalDocsCount: nextTotal,
-    updatedAt: serverTimestamp(),
-  });
-  await batch.commit();
+  try {
+    const batch = writeBatch(db);
+    batch.set(
+      doc(db, FINANCING_APPS_COLLECTION, application.id, 'documents', docId),
+      docRecord
+    );
+    batch.update(doc(db, FINANCING_APPS_COLLECTION, application.id), {
+      docCounts: nextCounts,
+      totalDocsCount: nextTotal,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (err) {
+    await deleteGcsFile(uploaded.gcsPath);
+    throw err;
+  }
 
   return {
     ...docRecord,
@@ -617,7 +633,7 @@ export async function uploadFinancingApplicationDocument(
 }
 
 /**
- * Deletes an uploaded document and atomically decrements parent's docCounts.
+ * Deletes an uploaded document from Firestore (enforcing RBAC), decrements parent's docCounts, and deletes the GCS object.
  */
 export async function deleteFinancingApplicationDocument(
   application: FinancingApplicationDoc,
@@ -644,6 +660,10 @@ export async function deleteFinancingApplicationDocument(
     updatedAt: serverTimestamp(),
   });
   await batch.commit();
+
+  if (docItem.gcsPath) {
+    await deleteGcsFile(docItem.gcsPath);
+  }
 }
 
 /**
@@ -721,15 +741,25 @@ export async function updateFinancingApplicationEvaluation(
 }
 
 /**
- * Deletes a practice and all its subcollection documents cleanly.
+ * Deletes a practice and all its subcollection documents cleanly, removing GCS objects as well.
  */
 export async function deleteFinancingApplication(applicationId: string): Promise<void> {
   const docsCol = collection(db, FINANCING_APPS_COLLECTION, applicationId, 'documents');
   const snap = await getDocs(docsCol);
+  const gcsPaths: string[] = [];
   if (!snap.empty) {
     const batch = writeBatch(db);
-    snap.docs.forEach((d) => batch.delete(d.ref));
+    snap.docs.forEach((d) => {
+      const data = d.data() as Partial<FinancingApplicationDocumentDoc>;
+      if (typeof data.gcsPath === 'string' && data.gcsPath.trim()) {
+        gcsPaths.push(data.gcsPath.trim());
+      }
+      batch.delete(d.ref);
+    });
     await batch.commit();
   }
   await deleteDoc(doc(db, FINANCING_APPS_COLLECTION, applicationId));
+  if (gcsPaths.length > 0) {
+    await Promise.allSettled(gcsPaths.map((p) => deleteGcsFile(p)));
+  }
 }

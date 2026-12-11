@@ -11,6 +11,7 @@ import {
   FileText,
   FolderOpen,
   Link2,
+  Loader2,
   Plus,
   Printer,
   Search,
@@ -27,11 +28,13 @@ import {
 } from '../../data/dipCatalogData';
 import {
   MAX_DIP_PDF_BYTES,
-  buildPdfBlobUrl,
   createDipDocument,
   deleteDipDocument,
-  readPdfFileAsDataUrl,
+  downloadDipPdf,
+  resolveDipPdfBlobUrl,
   subscribeDipDocuments,
+  validateDipPdfFile,
+  type ValidatedDipPdfFile,
 } from '../../services/dipDocumentService';
 import type {
   DipDocumentDoc,
@@ -84,12 +87,7 @@ export const DipAssicurativiWorkspace: React.FC<DipAssicurativiWorkspaceProps> =
   const [uploadNotes, setUploadNotes] = useState('');
   const [uploadSourceType, setUploadSourceType] = useState<DipSourceType>('PDF_UPLOAD');
   const [uploadExternalUrl, setUploadExternalUrl] = useState('');
-  const [uploadFileMeta, setUploadFileMeta] = useState<{
-    fileName: string;
-    mimeType: 'application/pdf';
-    sizeBytes: number;
-    dataUrl: string;
-  } | null>(null);
+  const [uploadFileMeta, setUploadFileMeta] = useState<ValidatedDipPdfFile | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
@@ -97,6 +95,8 @@ export const DipAssicurativiWorkspace: React.FC<DipAssicurativiWorkspaceProps> =
   // Delete confirmation & PDF preview modal
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [loadingPreviewId, setLoadingPreviewId] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [previewDoc, setPreviewDoc] = useState<{
     doc: DipDocumentDoc;
     blobUrl: string;
@@ -266,7 +266,7 @@ export const DipAssicurativiWorkspace: React.FC<DipAssicurativiWorkspaceProps> =
     setUploadModalOpen(true);
   };
 
-  const handlePdfFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePdfFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     setUploadError(null);
     if (!file) {
@@ -274,10 +274,10 @@ export const DipAssicurativiWorkspace: React.FC<DipAssicurativiWorkspaceProps> =
       return;
     }
     try {
-      const parsed = await readPdfFileAsDataUrl(file);
-      setUploadFileMeta(parsed);
+      const validated = validateDipPdfFile(file);
+      setUploadFileMeta(validated);
       if (!uploadTitle.trim()) {
-        const cleanName = parsed.fileName.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim();
+        const cleanName = validated.fileName.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim();
         setUploadTitle(cleanName);
       }
     } catch (err) {
@@ -301,16 +301,14 @@ export const DipAssicurativiWorkspace: React.FC<DipAssicurativiWorkspaceProps> =
           notes: uploadNotes,
           sourceType: uploadSourceType,
           externalUrl: uploadSourceType === 'EXTERNAL_URL' ? uploadExternalUrl : '',
+          file: uploadSourceType === 'PDF_UPLOAD' ? uploadFileMeta?.file ?? null : null,
           fileName: uploadSourceType === 'PDF_UPLOAD' ? uploadFileMeta?.fileName : '',
-          mimeType: uploadSourceType === 'PDF_UPLOAD' ? 'application/pdf' : '',
-          sizeBytes: uploadSourceType === 'PDF_UPLOAD' ? uploadFileMeta?.sizeBytes : 0,
-          dataUrl: uploadSourceType === 'PDF_UPLOAD' ? uploadFileMeta?.dataUrl : '',
         },
         userProfile
       );
       setSelectedProviderId(uploadProvider);
       setUploadModalOpen(false);
-      setFeedbackBanner('Documento D.I.P. pubblicato in archivio e subito consultabile da tutti i venditori.');
+      setFeedbackBanner('Documento D.I.P. pubblicato su Google Cloud Storage e subito consultabile da tutti i venditori.');
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Impossibile salvare il documento D.I.P.');
     } finally {
@@ -318,11 +316,11 @@ export const DipAssicurativiWorkspace: React.FC<DipAssicurativiWorkspaceProps> =
     }
   };
 
-  const handleConfirmDelete = async (docId: string) => {
-    setDeletingId(docId);
+  const handleConfirmDelete = async (docItem: DipDocumentDoc) => {
+    setDeletingId(docItem.id);
     setDocsError(null);
     try {
-      await deleteDipDocument(docId);
+      await deleteDipDocument(docItem);
       setConfirmDeleteId(null);
       setFeedbackBanner('Documento D.I.P. rimosso dall’archivio.');
     } catch (err) {
@@ -332,16 +330,20 @@ export const DipAssicurativiWorkspace: React.FC<DipAssicurativiWorkspaceProps> =
     }
   };
 
-  const handleOpenPdfPreview = (docItem: DipDocumentDoc) => {
-    const blobUrl = buildPdfBlobUrl(docItem.dataUrl);
-    if (!blobUrl) {
-      setDocsError('Impossibile decodificare il PDF selezionato.');
-      return;
+  const handleOpenPdfPreview = async (docItem: DipDocumentDoc) => {
+    setDocsError(null);
+    setLoadingPreviewId(docItem.id);
+    try {
+      const blobUrl = await resolveDipPdfBlobUrl(docItem);
+      if (previewDoc?.blobUrl) {
+        URL.revokeObjectURL(previewDoc.blobUrl);
+      }
+      setPreviewDoc({ doc: docItem, blobUrl });
+    } catch (err) {
+      setDocsError(err instanceof Error ? err.message : 'Impossibile aprire il PDF selezionato.');
+    } finally {
+      setLoadingPreviewId(null);
     }
-    if (previewDoc?.blobUrl) {
-      URL.revokeObjectURL(previewDoc.blobUrl);
-    }
-    setPreviewDoc({ doc: docItem, blobUrl });
   };
 
   const handleClosePdfPreview = () => {
@@ -351,19 +353,16 @@ export const DipAssicurativiWorkspace: React.FC<DipAssicurativiWorkspaceProps> =
     setPreviewDoc(null);
   };
 
-  const handleDownloadPdf = (docItem: DipDocumentDoc) => {
-    const blobUrl = buildPdfBlobUrl(docItem.dataUrl);
-    if (!blobUrl) {
-      setDocsError('Impossibile preparare il download del PDF.');
-      return;
+  const handleDownloadPdf = async (docItem: DipDocumentDoc) => {
+    setDocsError(null);
+    setDownloadingId(docItem.id);
+    try {
+      await downloadDipPdf(docItem);
+    } catch (err) {
+      setDocsError(err instanceof Error ? err.message : 'Impossibile preparare il download del PDF.');
+    } finally {
+      setDownloadingId(null);
     }
-    const anchor = document.createElement('a');
-    anchor.href = blobUrl;
-    anchor.download = docItem.fileName || `${docItem.id}.pdf`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 3000);
   };
 
   return (
@@ -762,19 +761,29 @@ export const DipAssicurativiWorkspace: React.FC<DipAssicurativiWorkspaceProps> =
                           <>
                             <button
                               type="button"
-                              onClick={() => handleOpenPdfPreview(docItem)}
-                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0B1F42] hover:bg-[#132E5E] text-white text-xs font-bold transition-colors cursor-pointer"
+                              disabled={loadingPreviewId === docItem.id}
+                              onClick={() => void handleOpenPdfPreview(docItem)}
+                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0B1F42] hover:bg-[#132E5E] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer"
                             >
-                              <FileText className="w-3.5 h-3.5" />
-                              <span>Consulta PDF</span>
+                              {loadingPreviewId === docItem.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <FileText className="w-3.5 h-3.5" />
+                              )}
+                              <span>{loadingPreviewId === docItem.id ? 'Apertura...' : 'Consulta PDF'}</span>
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleDownloadPdf(docItem)}
-                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:border-[#0B1F42] text-xs font-bold text-[#0B1F42] transition-colors cursor-pointer"
+                              disabled={downloadingId === docItem.id}
+                              onClick={() => void handleDownloadPdf(docItem)}
+                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:border-[#0B1F42] disabled:opacity-60 text-xs font-bold text-[#0B1F42] transition-colors cursor-pointer"
                             >
-                              <Download className="w-3.5 h-3.5" />
-                              <span>Scarica</span>
+                              {downloadingId === docItem.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Download className="w-3.5 h-3.5" />
+                              )}
+                              <span>{downloadingId === docItem.id ? 'Scarico...' : 'Scarica'}</span>
                             </button>
                           </>
                         ) : (
@@ -796,7 +805,7 @@ export const DipAssicurativiWorkspace: React.FC<DipAssicurativiWorkspaceProps> =
                               <button
                                 type="button"
                                 disabled={deletingId === docItem.id}
-                                onClick={() => handleConfirmDelete(docItem.id)}
+                                onClick={() => void handleConfirmDelete(docItem)}
                                 className="px-2.5 py-2 rounded-lg bg-[#B00014] hover:bg-[#8E0010] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
                               >
                                 {deletingId === docItem.id ? 'Elimino...' : 'Conferma'}
@@ -1135,7 +1144,7 @@ export const DipAssicurativiWorkspace: React.FC<DipAssicurativiWorkspaceProps> =
                     }`}
                   >
                     <Upload className="w-3.5 h-3.5" />
-                    <span>Carica PDF (max {Math.round(MAX_DIP_PDF_BYTES / 1024)} KB)</span>
+                    <span>Carica PDF (max {Math.round(MAX_DIP_PDF_BYTES / (1024 * 1024))} MB)</span>
                   </button>
                   <button
                     type="button"
@@ -1169,9 +1178,9 @@ export const DipAssicurativiWorkspace: React.FC<DipAssicurativiWorkspaceProps> =
                     </p>
                   ) : (
                     <p className="text-[11px] text-slate-500">
-                      Per fascicoli PDF completi superiori a {Math.round(MAX_DIP_PDF_BYTES / 1024)}{' '}
-                      KB, caricali su Google Drive e incolla il link scegliendo &ldquo;Link PDF /
-                      Google Drive&rdquo;.
+                      I PDF vengono salvati in modo permanente su Google Cloud Storage (fino a{' '}
+                      {Math.round(MAX_DIP_PDF_BYTES / (1024 * 1024))} MB). Per fascicoli più pesanti
+                      usa &ldquo;Link PDF / Google Drive&rdquo;.
                     </p>
                   )}
                 </div>

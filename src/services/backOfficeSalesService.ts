@@ -114,6 +114,16 @@ export const BO_DEFAULT_ACCESSORY_SERVICES: BackOfficeDefaultAccessoryPreset[] =
     marginePercentualeDefault: 45,
     margineFisso: true,
   },
+  {
+    code: 'INSIDEA_ONE_SHOT',
+    nome: 'Insidea One Shot',
+    descrizioneDefault: '',
+    modalitaDefault: 'VENDITA',
+    consentiOmaggio: true,
+    hasDescrizioneEditable: false,
+    marginePercentualeDefault: 45,
+    margineFisso: true,
+  },
 ];
 
 export const BO_SALE_COMPANIES: BackOfficeSaleCompany[] = ['PALMUCCI SPA', 'NUOVA 4M SRL'];
@@ -1066,16 +1076,22 @@ export function sanitizeFiServiziDettaglio(
 export interface FiMargineNettoPraticaResult {
   remunerazioneFinanziamento: number;
   remunerazioneServizi: number;
+  remunerazioneServiziInsideaEsclusa: number;
+  hasInsideaServicesExcluded: boolean;
   scontoPush: number;
   margineNetto: number;
 }
 
-export function computeFiMargineNettoPratica(sale: {
-  fiTotaleRemunerazione?: number;
-  fiTotaleRemunerazioneServizi?: number;
-  fiScontoPush?: number;
-  fiRemunerativita?: number;
-}): FiMargineNettoPraticaResult {
+export function computeFiMargineNettoPratica(
+  sale: {
+    fiTotaleRemunerazione?: number;
+    fiTotaleRemunerazioneServizi?: number;
+    fiScontoPush?: number;
+    fiRemunerativita?: number;
+    fiAssicurazione?: string;
+  },
+  options?: { excludeInsideaServices?: boolean }
+): FiMargineNettoPraticaResult {
   const hasStructuredFi =
     sale.fiTotaleRemunerazione !== undefined ||
     sale.fiTotaleRemunerazioneServizi !== undefined ||
@@ -1083,7 +1099,12 @@ export function computeFiMargineNettoPratica(sale: {
   const remunerazioneFinanziamento = roundCurrency(
     hasStructuredFi ? Number(sale.fiTotaleRemunerazione) || 0 : Number(sale.fiRemunerativita) || 0
   );
-  const remunerazioneServizi = roundCurrency(Number(sale.fiTotaleRemunerazioneServizi) || 0);
+  const rawServizi = roundCurrency(Number(sale.fiTotaleRemunerazioneServizi) || 0);
+  const isInsideaFi = resolveFiAssicurazioneKind(sale.fiAssicurazione || '') === 'INSIDEA';
+  const shouldExcludeInsidea = Boolean(options?.excludeInsideaServices && isInsideaFi);
+
+  const remunerazioneServizi = shouldExcludeInsidea ? 0 : rawServizi;
+  const remunerazioneServiziInsideaEsclusa = shouldExcludeInsidea ? rawServizi : 0;
   const scontoPush = roundCurrency(Math.max(0, Number(sale.fiScontoPush) || 0));
   const margineNetto = roundSignedCurrency(
     remunerazioneFinanziamento + remunerazioneServizi - scontoPush
@@ -1092,6 +1113,8 @@ export function computeFiMargineNettoPratica(sale: {
   return {
     remunerazioneFinanziamento,
     remunerazioneServizi,
+    remunerazioneServiziInsideaEsclusa,
+    hasInsideaServicesExcluded: shouldExcludeInsidea && rawServizi > 0,
     scontoPush,
     margineNetto,
   };

@@ -978,6 +978,7 @@ export interface TradeInDoc {
 
 export interface TradeInPhotoDoc {
   slot: TradeInPhotoSlotKey;
+  gcsPath?: string;
   dataUrl: string;
   updatedAt?: unknown;
 }
@@ -1112,6 +1113,7 @@ export interface FinancingApplicationDocumentDoc {
   fileName: string;
   mimeType: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
   sizeBytes: number;
+  gcsPath?: string;
   dataUrl: string;
   uploadedByUid: string;
   uploadedByName: string;
@@ -1153,6 +1155,7 @@ export interface DipDocumentDoc {
   fileName: string;
   mimeType: '' | 'application/pdf';
   sizeBytes: number;
+  gcsPath?: string;
   dataUrl: string;
   uploadedByUid: string;
   uploadedByName: string;
@@ -1635,6 +1638,91 @@ export interface BackOfficeSaleDraft {
   // Campagne & Ripianamenti
   campagne: BackOfficeSaleCampaignItem[];
   noteBackOffice: string;
+}
+
+// ============================================================================
+// GESTIONE POLIZZE & FATTURATO INSIDEA (F&I MANAGER)
+// ============================================================================
+
+export type BackOfficeInsideaOriginType =
+  | 'VENDUTO_RATEALE'
+  | 'VENDUTO_CONTANTI'
+  | 'RINNOVO_MANUALE'
+  | 'PRATICA_VECCHIA';
+
+export type BackOfficeInsideaPolicyType =
+  | 'FLEXY'
+  | 'SHIELD_PACK'
+  | 'LUXURY'
+  | 'ONE_SHOT'
+  | 'FURTO_INCENDIO'
+  | 'COLLISIONE'
+  | 'KASKO'
+  | 'DRIVE_ASSIST'
+  | 'ALTRO_INSIDEA';
+
+export type BackOfficeInsideaPolicyMode = 'VENDITA' | 'OMAGGIO';
+
+export interface BackOfficeInsideaPolicyLine {
+  id: string;
+  tipoPolizza: BackOfficeInsideaPolicyType;
+  nome: string;
+  modalita: BackOfficeInsideaPolicyMode;
+  numeroRinnovo: number;
+  durataMesi: number;
+  importoFatturato: number;
+  provvigionePerc: number;
+  provvigioneImporto: number;
+}
+
+export interface BackOfficeInsideaPracticeDoc {
+  id: string;
+  company: BackOfficeSaleCompany;
+  societa: BackOfficeSaleSocieta;
+  originType: BackOfficeInsideaOriginType;
+  sourceSaleId: string;
+  numeroContratto: string;
+  modalitaPagamentoOrigine: BackOfficeSalePaymentMethod | '';
+  protocollo: string;
+  dataAttivazione: string;
+  meseCompetenza: string;
+  codiceCliente: string;
+  clienteNome: string;
+  venditoreNome: string;
+  sede: string;
+  marca: string;
+  modello: string;
+  targa: string;
+  telaio: string;
+  polizze: BackOfficeInsideaPolicyLine[];
+  totaleFatturato: number;
+  totaleProvvigioni: number;
+  note: string;
+  createdByUid: string;
+  createdByName: string;
+  updatedByUid: string;
+  updatedByName: string;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export interface BackOfficeInsideaPracticeDraft {
+  company: BackOfficeSaleCompany;
+  originType: BackOfficeInsideaOriginType;
+  sourceSaleId: string;
+  numeroContratto: string;
+  modalitaPagamentoOrigine: BackOfficeSalePaymentMethod | '';
+  dataAttivazione: string;
+  codiceCliente: string;
+  clienteNome: string;
+  venditoreNome: string;
+  sede: string;
+  marca: string;
+  modello: string;
+  targa: string;
+  telaio: string;
+  polizze: BackOfficeInsideaPolicyLine[];
+  note: string;
 }
 
 

@@ -32,6 +32,7 @@ export type BackOfficeSuiteSection =
   | 'contratti_report'
   | 'fi_venduto'
   | 'fi_fatturato'
+  | 'fi_insidea'
   | 'bdc';
 
 interface BackOfficeSuiteHubProps {
@@ -160,6 +161,8 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
         return { platform: '2° Gestione Finanziamenti F.&I. Manager', sub: 'a) Venduto' };
       case 'fi_fatturato':
         return { platform: '2° Gestione Finanziamenti F.&I. Manager', sub: 'b) Fatturato' };
+      case 'fi_insidea':
+        return { platform: '2° Gestione Finanziamenti F.&I. Manager', sub: 'c) Polizze Insidea' };
       case 'bdc':
         return { platform: '3° Gestione BDC', sub: null };
       default:
@@ -173,7 +176,10 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
       activeSection === 'contratti_immatricolato' ||
       activeSection === 'contratti_campagne' ||
       activeSection === 'contratti_report';
-    const isFi = activeSection === 'fi_venduto' || activeSection === 'fi_fatturato';
+    const isFi =
+      activeSection === 'fi_venduto' ||
+      activeSection === 'fi_fatturato' ||
+      activeSection === 'fi_insidea';
 
     return (
       <div className="space-y-4">
@@ -284,6 +290,17 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
                 >
                   b) Fatturato
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveSection('fi_insidea')}
+                  className={`px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                    activeSection === 'fi_insidea'
+                      ? 'bg-[#0B1F42] text-white'
+                      : 'text-slate-600 hover:text-[#0B1F42]'
+                  }`}
+                >
+                  c) Polizze Insidea
+                </button>
               </div>
             )}
 
@@ -337,14 +354,33 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
           <BackOfficeFiWorkspace
             userProfile={userProfile}
             mode="venduto"
-            onChangeMode={(m) => setActiveSection(m === 'venduto' ? 'fi_venduto' : 'fi_fatturato')}
+            onChangeMode={(m) =>
+              setActiveSection(
+                m === 'venduto' ? 'fi_venduto' : m === 'fatturato' ? 'fi_fatturato' : 'fi_insidea'
+              )
+            }
           />
         )}
         {activeSection === 'fi_fatturato' && (
           <BackOfficeFiWorkspace
             userProfile={userProfile}
             mode="fatturato"
-            onChangeMode={(m) => setActiveSection(m === 'venduto' ? 'fi_venduto' : 'fi_fatturato')}
+            onChangeMode={(m) =>
+              setActiveSection(
+                m === 'venduto' ? 'fi_venduto' : m === 'fatturato' ? 'fi_fatturato' : 'fi_insidea'
+              )
+            }
+          />
+        )}
+        {activeSection === 'fi_insidea' && (
+          <BackOfficeFiWorkspace
+            userProfile={userProfile}
+            mode="insidea"
+            onChangeMode={(m) =>
+              setActiveSection(
+                m === 'venduto' ? 'fi_venduto' : m === 'fatturato' ? 'fi_fatturato' : 'fi_insidea'
+              )
+            }
           />
         )}
         {activeSection === 'bdc' && <BackOfficeBdcWorkspace userProfile={userProfile} />}
@@ -550,10 +586,26 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
               <div>
                 <div className="text-xs font-extrabold tracking-wide">b) FATTURATO</div>
                 <div className="text-[11px] text-slate-500 mt-0.5">
-                  Pratiche finanziarie targate / fatturate e remuneratività
+                  Pratiche finanziarie liquidate, protocolli e scadenze
                 </div>
               </div>
               <ArrowRight className="w-4 h-4 shrink-0 text-slate-400 group-hover:text-[#0B1F42] group-hover:translate-x-0.5 transition-transform" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveSection('fi_insidea')}
+              className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-white hover:border-emerald-700 text-[#0B1F42] text-left transition-colors cursor-pointer group"
+            >
+              <div>
+                <div className="text-xs font-extrabold tracking-wide text-emerald-950">
+                  c) POLIZZE INSIDEA
+                </div>
+                <div className="text-[11px] text-emerald-800/90 mt-0.5">
+                  Attivazioni Rateali &amp; Contanti, rinnovi Flexy e Fatturato Insidea
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 shrink-0 text-emerald-600 group-hover:text-emerald-800 group-hover:translate-x-0.5 transition-transform" />
             </button>
           </div>
         </article>

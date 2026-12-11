@@ -42,8 +42,13 @@ import {
   subscribeBackOfficeSalesCatalog,
   updateBackOfficeSale,
 } from '../../services/backOfficeSalesService';
+import {
+  saleHasInsideaPolicies,
+  subscribeBackOfficeInsideaPractices,
+} from '../../services/backOfficeInsideaService';
 import { subscribeActiveStaffDirectory } from '../../services/vgfService';
 import type {
+  BackOfficeInsideaPracticeDoc,
   BackOfficeSaleCompany,
   BackOfficeSaleDoc,
   BackOfficeSaleDraft,
@@ -58,9 +63,14 @@ import {
   type ManualLiquidazioneModalConfig,
 } from './BackOfficeFiPracticeModal';
 import { BackOfficeFiTariffeImportModal } from './BackOfficeFiTariffeImportModal';
+import {
+  BackOfficeInsideaModal,
+  type BackOfficeInsideaModalContext,
+} from './BackOfficeInsideaModal';
+import { BackOfficeInsideaTabView } from './BackOfficeInsideaTabView';
 import { BackOfficeSaleFormModal } from './BackOfficeSaleFormModal';
 
-export type BackOfficeFiSectionMode = 'venduto' | 'fatturato';
+export type BackOfficeFiSectionMode = 'venduto' | 'fatturato' | 'insidea';
 
 interface BackOfficeFiWorkspaceProps {
   userProfile: UserProfileDoc;
@@ -199,6 +209,10 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
   const [selectedLiqSaleId, setSelectedLiqSaleId] = useState<string | null>(null);
   const [manualLiqModal, setManualLiqModal] = useState<ManualLiquidazioneModalConfig | null>(null);
+  const [insideaPractices, setInsideaPractices] = useState<BackOfficeInsideaPracticeDoc[]>([]);
+  const [insideaModalCtx, setInsideaModalCtx] = useState<BackOfficeInsideaModalContext | null>(
+    null
+  );
 
   const [tariffeImportOpen, setTariffeImportOpen] = useState(false);
   const [tariffeInitialTab, setTariffeInitialTab] = useState<'tariffe' | 'multipliers'>('tariffe');
@@ -248,6 +262,15 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
   }, [activeCompany]);
 
   useEffect(() => {
+    const unsub = subscribeBackOfficeInsideaPractices(
+      activeCompany,
+      (items) => setInsideaPractices(items),
+      (err) => setLoadError(err.message || 'Errore nel caricamento pratiche Insidea.')
+    );
+    return () => unsub();
+  }, [activeCompany]);
+
+  useEffect(() => {
     if (!isOwnerAdmin) {
       setStaffList([]);
       return;
@@ -255,6 +278,16 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
     const unsub = subscribeActiveStaffDirectory((items) => setStaffList(items));
     return () => unsub();
   }, [isOwnerAdmin]);
+
+  const insideaBySaleId = useMemo(() => {
+    const map: Record<string, BackOfficeInsideaPracticeDoc[]> = {};
+    for (const p of insideaPractices) {
+      if (!p.sourceSaleId) continue;
+      if (!map[p.sourceSaleId]) map[p.sourceSaleId] = [];
+      map[p.sourceSaleId].push(p);
+    }
+    return map;
+  }, [insideaPractices]);
 
   const companyMeta = BO_SALE_COMPANY_META[activeCompany];
 
@@ -348,7 +381,9 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
 
     for (const s of filteredRows) {
       const importo = s.fiCapitaleFinanziato || s.fiImportoDaLiquidare || s.fiImportoFinanziato || 0;
-      const mn = computeFiMargineNettoPratica(s);
+      const mn = computeFiMargineNettoPratica(s, {
+        excludeInsideaServices: mode === 'fatturato',
+      });
       volumeFinanziato += importo;
       remunerativitaTot += mn.margineNetto;
       if (isFiFinancingRegistered(s)) {
@@ -376,7 +411,15 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
       remunerativitaTot,
       penetrationPct,
     };
-  }, [filteredRows, activeNonCancelled, modeScopedSales.length]);
+  }, [filteredRows, activeNonCancelled, modeScopedSales.length, mode]);
+
+  const pendingInsideaCount = useMemo(
+    () =>
+      activeNonCancelled.filter(
+        (s) => saleHasInsideaPolicies(s) && !(insideaBySaleId[s.id]?.length > 0)
+      ).length,
+    [activeNonCancelled, insideaBySaleId]
+  );
 
   const selectedSale = useMemo(
     () => (selectedSaleId ? sales.find((s) => s.id === selectedSaleId) || null : null),
@@ -488,7 +531,11 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
           <div className="space-y-1">
             <div className="text-xs font-medium text-slate-500">
               2° Gestione Finanziamenti F.&amp;I. Manager <span aria-hidden="true">/</span>{' '}
-              {mode === 'venduto' ? 'a) Venduto' : 'b) Fatturato'}
+              {mode === 'venduto'
+                ? 'a) Venduto'
+                : mode === 'fatturato'
+                  ? 'b) Fatturato'
+                  : 'c) Polizze Insidea'}
               <span aria-hidden="true"> · </span>
               {isFiManager
                 ? 'Modifica F&I abilitata'
@@ -497,18 +544,22 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
             <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#0B1F42] tracking-tight">
               {mode === 'venduto'
                 ? `Finanziamenti Venduto — ${companyMeta.shortLabel}`
-                : `Finanziamenti Fatturato & Liquidazioni — ${companyMeta.shortLabel}`}
+                : mode === 'fatturato'
+                  ? `Finanziamenti Fatturato & Liquidazioni — ${companyMeta.shortLabel}`
+                  : `Polizze & Fatturato Insidea — ${companyMeta.shortLabel}`}
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 max-w-3xl">
               {mode === 'venduto'
                 ? 'Tutti i contratti con pagamento Rateale, Leasing o Noleggio inseriti dal Back Office, con finanziaria, importo finanziato, servizi e remuneratività F&I.'
-                : 'Ricerca esclusiva sui finanziamenti registrati per convalida liquidazione con controllo importo e rilascio protocollo automatico, più inserimento manuale liquidazioni fuori Venduto.'}
+                : mode === 'fatturato'
+                  ? 'Ricerca esclusiva sui finanziamenti registrati per convalida liquidazione (solo margini finanziamento; polizze Insidea gestite separatamente) e rilascio protocollo automatico.'
+                  : 'Attivazioni polizze Insidea da Venduto Rateale e Contanti, gestione rinnovi Flexy (primi 4 rinnovi omaggio nel fatturato senza provvigione; 45% dal 5° o su vendute/Shield/Luxury/One Shot) e pratiche manuali.'}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {/* Sub-section Switcher: a) Venduto | b) Fatturato */}
-            <div className="inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200">
+            {/* Sub-section Switcher: a) Venduto | b) Fatturato | c) Polizze Insidea */}
+            <div className="inline-flex flex-wrap items-center p-1 bg-slate-100 rounded-xl border border-slate-200">
               <button
                 type="button"
                 onClick={() => onChangeMode('venduto')}
@@ -530,6 +581,28 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
                 }`}
               >
                 b) Fatturato
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeMode('insidea')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  mode === 'insidea'
+                    ? 'bg-emerald-700 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-[#0B1F42]'
+                }`}
+              >
+                <span>c) Polizze Insidea</span>
+                {pendingInsideaCount > 0 && (
+                  <span
+                    className={`px-1.5 py-0.2 rounded-md font-mono text-[10px] font-black ${
+                      mode === 'insidea'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-[#B00014] text-white'
+                    }`}
+                  >
+                    {pendingInsideaCount}
+                  </span>
+                )}
               </button>
             </div>
 
@@ -568,7 +641,7 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
               </button>
             )}
 
-            {isFiManager && (
+            {mode !== 'insidea' && isFiManager && (
               <button
                 type="button"
                 onClick={() => openTariffeModal('tariffe')}
@@ -584,29 +657,31 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() =>
-                printBackOfficeFiRegistry(
-                  activeCompany,
-                  mode,
-                  filteredRows,
-                  kpis.penetrationPct,
-                  `Mese: ${monthFilter === 'ALL' ? 'Tutti' : monthFilter} · Pagamento: ${paymentFilter === 'ALL' ? 'Tutti' : paymentFilter}${searchQuery.trim() ? ` · Ricerca "${searchQuery.trim()}"` : ''}`,
-                  userProfile.displayName || userProfile.email
-                )
-              }
-              disabled={filteredRows.length === 0}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-300 bg-white hover:border-[#0B1F42] text-xs font-bold text-slate-700 hover:text-[#0B1F42] disabled:opacity-40 transition-colors cursor-pointer"
-            >
-              <Printer className="w-3.5 h-3.5 text-[#0B1F42]" />
-              <span>Stampa</span>
-            </button>
+            {mode !== 'insidea' && (
+              <button
+                type="button"
+                onClick={() =>
+                  printBackOfficeFiRegistry(
+                    activeCompany,
+                    mode,
+                    filteredRows,
+                    kpis.penetrationPct,
+                    `Mese: ${monthFilter === 'ALL' ? 'Tutti' : monthFilter} · Pagamento: ${paymentFilter === 'ALL' ? 'Tutti' : paymentFilter}${searchQuery.trim() ? ` · Ricerca "${searchQuery.trim()}"` : ''}`,
+                    userProfile.displayName || userProfile.email
+                  )
+                }
+                disabled={filteredRows.length === 0}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-300 bg-white hover:border-[#0B1F42] text-xs font-bold text-slate-700 hover:text-[#0B1F42] disabled:opacity-40 transition-colors cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5 text-[#0B1F42]" />
+                <span>Stampa</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* KPI Strip */}
-        {mode === 'fatturato' ? (
+        {/* KPI Strip (only for Venduto & Fatturato) */}
+        {mode !== 'insidea' && (mode === 'fatturato' ? (
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mt-5 pt-5 border-t border-slate-100">
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
               <div className="text-xs text-slate-500">Finanziamenti Registrati</div>
@@ -680,7 +755,7 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
               </div>
             </div>
           </div>
-        )}
+        ))}
       </section>
 
       {!isFiManager && (
@@ -716,7 +791,25 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Table */}
+      {/* Dedicated c) Polizze Insidea Tab OR Standard Venduto/Fatturato Table */}
+      {mode === 'insidea' ? (
+        <BackOfficeInsideaTabView
+          sales={activeNonCancelled}
+          insideaPractices={insideaPractices}
+          insideaBySaleId={insideaBySaleId}
+          isFiManager={isFiManager}
+          userProfile={userProfile}
+          onActivateFromSale={(sale) => setInsideaModalCtx({ kind: 'from_sale', sale })}
+          onOpenManualModal={(defaultOrigin) =>
+            setInsideaModalCtx({ kind: 'manual', defaultOrigin })
+          }
+          onOpenRenewalFromPractice={(practice) =>
+            setInsideaModalCtx({ kind: 'renewal_from_practice', practice })
+          }
+          onEditPractice={(practice) => setInsideaModalCtx({ kind: 'edit', practice })}
+          onStatusMessage={(msg) => setFeedbackMsg(msg)}
+        />
+      ) : (
       <section className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
         <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -1078,8 +1171,13 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
 
                       <td className="py-3 px-4 align-top text-right font-mono tabular-nums">
                         {(() => {
-                          const mn = computeFiMargineNettoPratica(sale);
-                          const hasBreakdown = mn.remunerazioneServizi > 0 || mn.scontoPush > 0;
+                          const mn = computeFiMargineNettoPratica(sale, {
+                            excludeInsideaServices: mode === 'fatturato',
+                          });
+                          const hasBreakdown =
+                            mn.remunerazioneServizi > 0 ||
+                            mn.scontoPush > 0 ||
+                            mn.hasInsideaServicesExcluded;
                           return (
                             <div>
                               <div
@@ -1101,6 +1199,11 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
                                       ? ` · Serv. ${formatEuro(mn.remunerazioneServizi)}`
                                       : ''}
                                   </div>
+                                  {mn.hasInsideaServicesExcluded && (
+                                    <div className="text-amber-700 font-sans font-semibold">
+                                      Solo Fin. · Insidea separata
+                                    </div>
+                                  )}
                                   {mn.scontoPush > 0 && (
                                     <div className="text-[#B00014]">
                                       Push -{formatEuro(mn.scontoPush)}
@@ -1117,7 +1220,7 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
                         className="py-3 px-4 align-top text-right whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <div className="inline-flex items-center justify-end gap-1.5">
+                        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                           <button
                             type="button"
                             onClick={() => {
@@ -1153,50 +1256,88 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
                           </button>
 
                           {mode === 'fatturato' ? (
-                            isLiqRegistered ? (
-                              <>
-                                {/* Stato statico non cliccabile: non apre niente, si apre SOLO da Modifica */}
-                                <span
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-extrabold select-none whitespace-nowrap"
-                                  title="Pratica bloccata: per consultare o modificare usa il tasto Modifica"
-                                >
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                  <span>Liquidazione Registrata</span>
-                                </span>
-                                {isFiManager && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenLiquidazioneForSale(sale)}
-                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#0B1F42]/40 bg-[#0B1F42]/5 hover:bg-[#0B1F42] hover:border-[#0B1F42] hover:text-white text-xs font-bold text-[#0B1F42] transition-colors cursor-pointer whitespace-nowrap"
+                            <>
+                              {isLiqRegistered ? (
+                                <>
+                                  {/* Stato statico non cliccabile: non apre niente, si apre SOLO da Modifica */}
+                                  <span
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-extrabold select-none whitespace-nowrap"
+                                    title="Pratica bloccata: per consultare o modificare usa il tasto Modifica"
                                   >
-                                    <Edit3 className="w-3.5 h-3.5" />
-                                    <span>Modifica</span>
-                                  </button>
-                                )}
-                              </>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenLiquidazioneForSale(sale)}
-                                className={
-                                  isFiManager
-                                    ? 'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#0B1F42] bg-[#0B1F42] hover:bg-[#16346B] text-white text-xs font-extrabold shadow-sm hover:shadow transition-all cursor-pointer whitespace-nowrap'
-                                    : 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-[#0B1F42] text-xs font-bold text-slate-700 hover:text-[#0B1F42] transition-colors cursor-pointer whitespace-nowrap'
-                                }
-                              >
-                                {isFiManager ? (
-                                  <>
-                                    <FileCheck2 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                                    <span>Registra Liquidazione</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Edit3 className="w-3.5 h-3.5 shrink-0" />
-                                    <span>Visualizza</span>
-                                  </>
-                                )}
-                              </button>
-                            )
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                    <span>Liquidazione Registrata</span>
+                                  </span>
+                                  {isFiManager && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenLiquidazioneForSale(sale)}
+                                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#0B1F42]/40 bg-[#0B1F42]/5 hover:bg-[#0B1F42] hover:border-[#0B1F42] hover:text-white text-xs font-bold text-[#0B1F42] transition-colors cursor-pointer whitespace-nowrap"
+                                    >
+                                      <Edit3 className="w-3.5 h-3.5" />
+                                      <span>Modifica</span>
+                                    </button>
+                                  )}
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenLiquidazioneForSale(sale)}
+                                  className={
+                                    isFiManager
+                                      ? 'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#0B1F42] bg-[#0B1F42] hover:bg-[#16346B] text-white text-xs font-extrabold shadow-sm hover:shadow transition-all cursor-pointer whitespace-nowrap'
+                                      : 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-[#0B1F42] text-xs font-bold text-slate-700 hover:text-[#0B1F42] transition-colors cursor-pointer whitespace-nowrap'
+                                  }
+                                >
+                                  {isFiManager ? (
+                                    <>
+                                      <FileCheck2 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                                      <span>Registra Liquidazione</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                                      <span>Visualizza</span>
+                                    </>
+                                  )}
+                                </button>
+                              )}
+
+                              {saleHasInsideaPolicies(sale) &&
+                                (() => {
+                                  const linked = insideaBySaleId[sale.id] || [];
+                                  if (linked.length > 0) {
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setInsideaModalCtx({
+                                            kind: 'edit',
+                                            practice: linked[0],
+                                          })
+                                        }
+                                        title={`Polizza Insidea attivata (${linked[0].protocollo}) — clicca per aprire`}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-900 text-xs font-extrabold font-mono transition-colors cursor-pointer whitespace-nowrap"
+                                      >
+                                        <ShieldCheck className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                                        <span>Insidea · {linked[0].protocollo}</span>
+                                      </button>
+                                    );
+                                  }
+                                  if (!isFiManager) return null;
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setInsideaModalCtx({ kind: 'from_sale', sale })
+                                      }
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-700 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                                    >
+                                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-200 shrink-0" />
+                                      <span>Registra Attivazione Insidea</span>
+                                    </button>
+                                  );
+                                })()}
+                            </>
                           ) : (
                             <>
                               {(() => {
@@ -1277,6 +1418,7 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
           </div>
         )}
       </section>
+      )}
 
       {isOwnerAdmin && ownerDeleteTarget && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[1px] flex items-center justify-center p-4">
@@ -1324,7 +1466,7 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
       <BackOfficeFiPracticeModal
         sale={manualLiqModal ? null : selectedSale}
         manualLiquidazione={manualLiqModal}
-        mode={mode}
+        mode={mode === 'insidea' ? 'fatturato' : mode}
         isFiManager={isFiManager}
         userProfile={userProfile}
         catalog={catalog}
@@ -1341,8 +1483,31 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
         sale={selectedLiqSale}
         isFiManager={isFiManager}
         userProfile={userProfile}
+        existingInsideaPractice={
+          selectedLiqSale ? insideaBySaleId[selectedLiqSale.id]?.[0] || null : null
+        }
+        onOpenInsideaActivation={(sale) => {
+          setSelectedLiqSaleId(null);
+          setInsideaModalCtx({ kind: 'from_sale', sale });
+        }}
         onClose={() => setSelectedLiqSaleId(null)}
         onSaved={(msg) => setFeedbackMsg(msg)}
+      />
+
+      {/* Full-Screen Insidea Activation / Renewal / Manual Practice Modal */}
+      <BackOfficeInsideaModal
+        open={Boolean(insideaModalCtx)}
+        context={insideaModalCtx}
+        company={activeCompany}
+        userProfile={userProfile}
+        onClose={() => setInsideaModalCtx(null)}
+        onSaved={({ protocollo, action }) =>
+          setFeedbackMsg(
+            action === 'created'
+              ? `Attivazione Polizza Insidea registrata con successo · Protocollo ${protocollo}.`
+              : `Pratica Insidea ${protocollo} aggiornata correttamente.`
+          )
+        }
       />
 
       {isOwnerAdmin && mode === 'venduto' && ownerEditSaleId && ownerEditDraft && (

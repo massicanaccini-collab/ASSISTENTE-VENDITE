@@ -19,9 +19,16 @@ import type {
   DipSourceType,
   UserProfileDoc,
 } from '../types';
+import {
+  MAX_GCS_FILE_BYTES,
+  deleteGcsFile,
+  downloadGcsOrLegacyFile,
+  resolveDocumentBlobUrl,
+  uploadBlobToGcs,
+} from './gcsClientService';
 
 const DIP_DOCUMENTS_COLLECTION = 'dip_documents';
-export const MAX_DIP_PDF_BYTES = 600_000; // 600 KB raw PDF so base64 stays safely under Firestore 1 MB doc limit
+export const MAX_DIP_PDF_BYTES = MAX_GCS_FILE_BYTES; // 4 MB direct upload to Google Cloud Storage
 
 function generateDipDocId(): string {
   const now = new Date();
@@ -78,49 +85,33 @@ export function subscribeDipDocuments(
   );
 }
 
-export function readPdfFileAsDataUrl(file: File): Promise<{
+export interface ValidatedDipPdfFile {
+  file: File;
   fileName: string;
   mimeType: 'application/pdf';
   sizeBytes: number;
-  dataUrl: string;
-}> {
-  return new Promise((resolve, reject) => {
-    const isPdf =
-      file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-    if (!isPdf) {
-      reject(new Error('Sono supportati solo file in formato PDF (.pdf).'));
-      return;
-    }
-    if (file.size <= 0) {
-      reject(new Error('Il file PDF selezionato risulta vuoto.'));
-      return;
-    }
-    if (file.size > MAX_DIP_PDF_BYTES) {
-      reject(
-        new Error(
-          `Il file PDF supera il limite di ${Math.round(MAX_DIP_PDF_BYTES / 1024)} KB per il caricamento diretto. Per fascicoli più pesanti usa l’opzione "Link esterno / Google Drive".`
-        )
-      );
-      return;
-    }
+}
 
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Impossibile leggere il file PDF selezionato.'));
-    reader.onload = () => {
-      const raw = typeof reader.result === 'string' ? reader.result : '';
-      if (!raw.startsWith('data:application/pdf;base64,')) {
-        reject(new Error('Formato PDF non valido per il salvataggio in archivio.'));
-        return;
-      }
-      resolve({
-        fileName: file.name.trim().slice(0, 180) || 'dip_assicurativo.pdf',
-        mimeType: 'application/pdf',
-        sizeBytes: Math.round(file.size),
-        dataUrl: raw,
-      });
-    };
-    reader.readAsDataURL(file);
-  });
+export function validateDipPdfFile(file: File): ValidatedDipPdfFile {
+  const isPdf =
+    file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+  if (!isPdf) {
+    throw new Error('Sono supportati solo file in formato PDF (.pdf).');
+  }
+  if (file.size <= 0) {
+    throw new Error('Il file PDF selezionato risulta vuoto.');
+  }
+  if (file.size > MAX_DIP_PDF_BYTES) {
+    throw new Error(
+      `Il file PDF supera il limite di ${Math.round(MAX_DIP_PDF_BYTES / (1024 * 1024))} MB per il caricamento diretto su Google Cloud Storage. Per fascicoli più pesanti usa l’opzione "Link esterno / Google Drive".`
+    );
+  }
+  return {
+    file,
+    fileName: file.name.trim().slice(0, 180) || 'dip_assicurativo.pdf',
+    mimeType: 'application/pdf',
+    sizeBytes: Math.round(file.size),
+  };
 }
 
 export interface CreateDipDocumentInput {
@@ -132,10 +123,8 @@ export interface CreateDipDocumentInput {
   notes: string;
   sourceType: DipSourceType;
   externalUrl?: string;
+  file?: File | null;
   fileName?: string;
-  mimeType?: '' | 'application/pdf';
-  sizeBytes?: number;
-  dataUrl?: string;
 }
 
 export async function createDipDocument(
@@ -156,9 +145,26 @@ export async function createDipDocument(
     throw new Error('Inserisci un indirizzo web valido che inizi con https:// o http://.');
   }
 
-  const cleanDataUrl = isPdf ? (input.dataUrl || '').trim() : '';
-  if (isPdf && !cleanDataUrl.startsWith('data:application/pdf;base64,')) {
-    throw new Error('Seleziona un file PDF valido da caricare.');
+  let gcsPath = '';
+  let fileName = '';
+  let sizeBytes = 0;
+
+  if (isPdf) {
+    if (!input.file) {
+      throw new Error('Seleziona un file PDF valido da caricare.');
+    }
+    const validated = validateDipPdfFile(input.file);
+    const uploaded = await uploadBlobToGcs({
+      folder: 'dip',
+      entityId: id,
+      docId: id,
+      blob: validated.file,
+      fileName: input.fileName || validated.fileName,
+      mimeType: 'application/pdf',
+    });
+    gcsPath = uploaded.gcsPath;
+    fileName = (input.fileName || validated.fileName).trim().slice(0, 180) || 'dip.pdf';
+    sizeBytes = uploaded.sizeBytes;
   }
 
   const payload = {
@@ -171,10 +177,11 @@ export async function createDipDocument(
     notes: input.notes.trim().slice(0, 600),
     sourceType: input.sourceType,
     externalUrl: cleanExternalUrl,
-    fileName: isPdf ? (input.fileName || 'dip.pdf').trim().slice(0, 180) : '',
+    fileName,
     mimeType: isPdf ? ('application/pdf' as const) : ('' as const),
-    sizeBytes: isPdf ? Math.max(1, Math.round(input.sizeBytes || 0)) : 0,
-    dataUrl: cleanDataUrl,
+    sizeBytes,
+    gcsPath,
+    dataUrl: '',
     uploadedByUid: userProfile.uid,
     uploadedByName: (userProfile.displayName || userProfile.email).trim().slice(0, 120),
     createdAt: serverTimestamp(),
@@ -185,37 +192,45 @@ export async function createDipDocument(
     await setDoc(doc(db, DIP_DOCUMENTS_COLLECTION, id), payload);
     return id;
   } catch (err) {
+    if (gcsPath) {
+      await deleteGcsFile(gcsPath);
+    }
     handleFirestoreError(err, OperationType.CREATE, path);
     throw err;
   }
 }
 
-export async function deleteDipDocument(docId: string): Promise<void> {
+export async function deleteDipDocument(
+  docOrId: Pick<DipDocumentDoc, 'id' | 'gcsPath'> | string
+): Promise<void> {
+  const docId = typeof docOrId === 'string' ? docOrId : docOrId.id;
+  const gcsPath = typeof docOrId === 'string' ? undefined : docOrId.gcsPath;
   const path = `${DIP_DOCUMENTS_COLLECTION}/${docId}`;
   try {
     await deleteDoc(doc(db, DIP_DOCUMENTS_COLLECTION, docId));
+    if (gcsPath) {
+      await deleteGcsFile(gcsPath);
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
     throw err;
   }
 }
 
-/**
- * Converts a stored PDF base64 dataUrl into a safe Blob URL for direct viewing or download.
- */
-export function buildPdfBlobUrl(dataUrl: string): string | null {
-  try {
-    const parts = dataUrl.split(',');
-    if (parts.length < 2) return null;
-    const binary = atob(parts[1]);
-    const len = binary.length;
-    const bytes = new Uint8Array(len);
-    for (let i = 0; i < len; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    const blob = new Blob([bytes], { type: 'application/pdf' });
-    return URL.createObjectURL(blob);
-  } catch {
-    return null;
-  }
+export async function resolveDipPdfBlobUrl(docItem: DipDocumentDoc): Promise<string> {
+  return resolveDocumentBlobUrl({
+    gcsPath: docItem.gcsPath,
+    dataUrl: docItem.dataUrl,
+    fileName: docItem.fileName || `${docItem.id}.pdf`,
+    mimeType: 'application/pdf',
+  });
+}
+
+export async function downloadDipPdf(docItem: DipDocumentDoc): Promise<void> {
+  await downloadGcsOrLegacyFile({
+    gcsPath: docItem.gcsPath,
+    dataUrl: docItem.dataUrl,
+    fileName: docItem.fileName || `${docItem.id}.pdf`,
+    mimeType: 'application/pdf',
+  });
 }

@@ -27,8 +27,12 @@ import {
   getFiLiquidazioneProtocolPreview,
   registerBackOfficeFiLiquidazione,
 } from '../../services/backOfficeSalesService';
+import {
+  saleHasInsideaPolicies,
+} from '../../services/backOfficeInsideaService';
 import type {
   BackOfficeFiLiquidazioneDraft,
+  BackOfficeInsideaPracticeDoc,
   BackOfficeSaleDoc,
   UserProfileDoc,
 } from '../../types';
@@ -37,6 +41,8 @@ interface BackOfficeFiLiquidazioneModalProps {
   sale: BackOfficeSaleDoc | null;
   isFiManager: boolean;
   userProfile: UserProfileDoc;
+  existingInsideaPractice?: BackOfficeInsideaPracticeDoc | null;
+  onOpenInsideaActivation?: (sale: BackOfficeSaleDoc) => void;
   onClose: () => void;
   onSaved: (message: string) => void;
 }
@@ -71,6 +77,8 @@ export const BackOfficeFiLiquidazioneModal: React.FC<BackOfficeFiLiquidazioneMod
   sale,
   isFiManager,
   userProfile,
+  existingInsideaPractice,
+  onOpenInsideaActivation,
   onClose,
   onSaved,
 }) => {
@@ -118,7 +126,12 @@ export const BackOfficeFiLiquidazioneModal: React.FC<BackOfficeFiLiquidazioneMod
 
   const margineNetto = useMemo(() => {
     if (!sale) return null;
-    return computeFiMargineNettoPratica(sale);
+    return computeFiMargineNettoPratica(sale, { excludeInsideaServices: true });
+  }, [sale]);
+
+  const hasInsideaPolicies = useMemo(() => {
+    if (!sale) return false;
+    return saleHasInsideaPolicies(sale);
   }, [sale]);
 
   const scadenzaInfo = useMemo(() => {
@@ -460,11 +473,24 @@ export const BackOfficeFiLiquidazioneModal: React.FC<BackOfficeFiLiquidazioneMod
 
                 <div>
                   <dt className="text-xs font-medium text-slate-500">
-                    Remunerazione Fin. + Servizi
+                    {margineNetto.hasInsideaServicesExcluded
+                      ? 'Remunerazione Solo Finanziamento'
+                      : 'Remunerazione Fin. + Servizi'}
                   </dt>
                   <dd className="mt-1 font-mono tabular-nums font-bold text-slate-900">
-                    {formatEuro(margineNetto.remunerazioneFinanziamento)} +{' '}
-                    {formatEuro(margineNetto.remunerazioneServizi)}
+                    {margineNetto.hasInsideaServicesExcluded ? (
+                      <>
+                        {formatEuro(margineNetto.remunerazioneFinanziamento)}
+                        <span className="text-amber-700 block text-[11px] font-sans font-semibold">
+                          Polizze Insidea escluse ({formatEuro(margineNetto.remunerazioneServiziInsideaEsclusa)})
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        {formatEuro(margineNetto.remunerazioneFinanziamento)} +{' '}
+                        {formatEuro(margineNetto.remunerazioneServizi)}
+                      </>
+                    )}
                     {margineNetto.scontoPush > 0 ? (
                       <span className="text-[#B00014] block text-[11px]">
                         Sconto Push −{formatEuro(margineNetto.scontoPush)}
@@ -474,7 +500,11 @@ export const BackOfficeFiLiquidazioneModal: React.FC<BackOfficeFiLiquidazioneMod
                 </div>
 
                 <div>
-                  <dt className="text-xs font-medium text-slate-500">Margine Netto Pratica</dt>
+                  <dt className="text-xs font-medium text-slate-500">
+                    {margineNetto.hasInsideaServicesExcluded
+                      ? 'Margine Liquidazione (Solo Fin.)'
+                      : 'Margine Netto Pratica'}
+                  </dt>
                   <dd
                     className={`mt-1 font-mono tabular-nums text-base font-extrabold ${
                       margineNetto.margineNetto < 0
@@ -489,6 +519,42 @@ export const BackOfficeFiLiquidazioneModal: React.FC<BackOfficeFiLiquidazioneMod
                 </div>
               </dl>
 
+              {hasInsideaPolicies && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50/70 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-amber-950 flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" />
+                      <span>Polizze Insidea presenti — gestione separata in Fatturato Insidea</span>
+                    </div>
+                    <p className="text-[11px] text-amber-900/90 mt-0.5">
+                      In liquidazione vengono riportati solo i margini del finanziamento. Registra
+                      l’attivazione Insidea con la data effettiva per generare il protocollo e le
+                      provvigioni Insidea.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {existingInsideaPractice ? (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-100 border border-emerald-300 text-xs font-extrabold text-emerald-900 font-mono">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>Insidea Attivata · {existingInsideaPractice.protocollo}</span>
+                      </span>
+                    ) : (
+                      isFiManager &&
+                      onOpenInsideaActivation && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenInsideaActivation(sale)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1F42] hover:bg-[#132E5E] text-white text-xs font-extrabold tracking-wide shadow-xs transition-colors cursor-pointer"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Registra Attivazione Insidea</span>
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Elenco Servizi Caricati */}
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -500,7 +566,9 @@ export const BackOfficeFiLiquidazioneModal: React.FC<BackOfficeFiLiquidazioneMod
                     {activeServizi.length > 0
                       ? `${activeServizi.length} servizi attivi · Tot. premi ${formatEuro(
                           serviziSummary.totaleImportoServizi
-                        )} · Provv. ${formatEuro(serviziSummary.totaleRemunerazioneServizi)}`
+                        )} · Provv. ${formatEuro(serviziSummary.totaleRemunerazioneServizi)}${
+                          margineNetto.hasInsideaServicesExcluded ? ' (separate su Insidea)' : ''
+                        }`
                       : 'Nessun servizio strutturato attivo'}
                   </span>
                 </div>

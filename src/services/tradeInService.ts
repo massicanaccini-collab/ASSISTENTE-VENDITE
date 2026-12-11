@@ -32,6 +32,11 @@ import type {
 } from '../types';
 import { formatEuro, formatItalianNumber } from '../utils/currency';
 import { buildCertificationDeepLink } from '../utils/deepLink';
+import {
+  deleteGcsFile,
+  fetchGcsFileDataUrl,
+  uploadDataUrlToGcs,
+} from './gcsClientService';
 
 /**
  * Mirrors Firestore security rules 1-to-1:
@@ -53,7 +58,7 @@ const ALLOWED_PHOTO_SLOTS = new Set<TradeInPhotoSlotKey>(
   TRADE_IN_PHOTO_SLOTS.map((s) => s.key)
 );
 
-const MAX_PHOTO_DATA_URL_LEN = 640000;
+const MAX_PHOTO_DATA_URL_LEN = 3_500_000;
 const MAX_SIGNATURE_DATA_URL_LEN = 195000;
 
 function generateRandomCode(length: number): string {
@@ -112,7 +117,7 @@ export async function compressImageFileToDataUrl(file: File): Promise<string> {
       img.onerror = () => reject(new Error('Formato immagine non supportato.'));
       img.onload = () => {
         try {
-          const maxDim = 700;
+          const maxDim = 1100;
           let targetW = img.naturalWidth || img.width;
           let targetH = img.naturalHeight || img.height;
 
@@ -138,9 +143,9 @@ export async function compressImageFileToDataUrl(file: File): Promise<string> {
           ctx.fillRect(0, 0, targetW, targetH);
           ctx.drawImage(img, 0, 0, targetW, targetH);
 
-          let quality = 0.78;
+          let quality = 0.84;
           let dataUrl = canvas.toDataURL('image/jpeg', quality);
-          while (dataUrl.length > MAX_PHOTO_DATA_URL_LEN && quality > 0.35) {
+          while (dataUrl.length > MAX_PHOTO_DATA_URL_LEN && quality > 0.4) {
             quality -= 0.1;
             dataUrl = canvas.toDataURL('image/jpeg', quality);
           }
@@ -224,12 +229,22 @@ export async function loadTradeInPhotos(
     );
     const snap = await getDocs(q);
     const out: Partial<Record<TradeInPhotoSlotKey, string>> = {};
-    snap.docs.forEach((d) => {
+    const tasks = snap.docs.map(async (d) => {
       const data = d.data() as TradeInPhotoDoc;
-      if (data.slot && ALLOWED_PHOTO_SLOTS.has(data.slot) && typeof data.dataUrl === 'string') {
+      if (!data.slot || !ALLOWED_PHOTO_SLOTS.has(data.slot)) return;
+      if (typeof data.gcsPath === 'string' && data.gcsPath.trim()) {
+        try {
+          out[data.slot] = await fetchGcsFileDataUrl(data.gcsPath.trim());
+          return;
+        } catch (err) {
+          console.warn('[GCS] Failed to load trade-in photo:', data.gcsPath, err);
+        }
+      }
+      if (typeof data.dataUrl === 'string' && data.dataUrl.length >= 30) {
         out[data.slot] = data.dataUrl;
       }
     });
+    await Promise.all(tasks);
     return out;
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
@@ -374,14 +389,28 @@ export async function createTradeInWithPhotos(input: CreateTradeInInput): Promis
 
   for (const [slot, dataUrl] of photoEntries) {
     const photoPath = `tradeIns/${tradeInId}/photos/${slot}`;
+    let uploadedGcsPath = '';
     try {
+      const uploaded = await uploadDataUrlToGcs({
+        folder: 'tradeins',
+        entityId: tradeInId,
+        docId: slot,
+        dataUrl,
+        fileName: `${slot}.jpg`,
+      });
+      uploadedGcsPath = uploaded.gcsPath;
+
       const photoRef = doc(db, 'tradeIns', tradeInId, 'photos', slot);
       await setDoc(photoRef, {
         slot,
-        dataUrl,
+        gcsPath: uploadedGcsPath,
+        dataUrl: '',
         updatedAt: serverTimestamp(),
       });
     } catch (error) {
+      if (uploadedGcsPath) {
+        await deleteGcsFile(uploadedGcsPath);
+      }
       handleFirestoreError(error, OperationType.CREATE, photoPath);
     }
   }
@@ -478,12 +507,21 @@ export async function deleteTradeInWithPhotos(tradeInId: string): Promise<void> 
       where('slot', 'in', TRADE_IN_PHOTO_SLOT_LIST)
     );
     const photosSnap = await getDocs(photosQuery);
+    const gcsPaths: string[] = [];
     const batch = writeBatch(db);
     photosSnap.docs.forEach((photoDoc) => {
+      const data = photoDoc.data() as Partial<TradeInPhotoDoc>;
+      if (typeof data.gcsPath === 'string' && data.gcsPath.trim()) {
+        gcsPaths.push(data.gcsPath.trim());
+      }
       batch.delete(photoDoc.ref);
     });
     batch.delete(doc(db, 'tradeIns', tradeInId));
     await batch.commit();
+
+    if (gcsPaths.length > 0) {
+      await Promise.allSettled(gcsPaths.map((p) => deleteGcsFile(p)));
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

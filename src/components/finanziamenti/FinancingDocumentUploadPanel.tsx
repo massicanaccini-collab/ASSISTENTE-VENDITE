@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -16,6 +16,10 @@ import {
   X,
 } from 'lucide-react';
 import { FINANCING_DOCUMENT_CATEGORIES } from '../../services/financingApplicationService';
+import {
+  downloadGcsOrLegacyFile,
+  resolveDocumentBlobUrl,
+} from '../../services/gcsClientService';
 import type {
   FinancingApplicationDocumentDoc,
   FinancingDocumentCategory,
@@ -62,8 +66,12 @@ export const FinancingDocumentUploadPanel: React.FC<FinancingDocumentUploadPanel
     null
   );
   const [deletingDocId, setDeletingDocId] = useState<string | null>(null);
+  const [downloadingDocId, setDownloadingDocId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [previewDoc, setPreviewDoc] = useState<FinancingApplicationDocumentDoc | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [loadingPreview, setLoadingPreview] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
 
   const fileInputRefs = useRef<Record<FinancingDocumentCategory, HTMLInputElement | null>>({
     DOCUMENTI_ANAGRAFICI: null,
@@ -71,6 +79,53 @@ export const FinancingDocumentUploadPanel: React.FC<FinancingDocumentUploadPanel
     SECCI: null,
     ALTRI_DOCUMENTI: null,
   });
+
+  useEffect(() => {
+    let active = true;
+    let createdUrl: string | null = null;
+
+    if (!previewDoc) {
+      setPreviewUrl(null);
+      setPreviewError(null);
+      setLoadingPreview(false);
+      return;
+    }
+
+    setLoadingPreview(true);
+    setPreviewError(null);
+    setPreviewUrl(null);
+
+    resolveDocumentBlobUrl({
+      gcsPath: previewDoc.gcsPath,
+      dataUrl: previewDoc.dataUrl,
+      fileName: previewDoc.fileName,
+      mimeType: previewDoc.mimeType,
+    })
+      .then((url) => {
+        if (!active) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        createdUrl = url;
+        setPreviewUrl(url);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setPreviewError(
+          err instanceof Error ? err.message : 'Impossibile caricare l’anteprima del documento.'
+        );
+      })
+      .finally(() => {
+        if (active) setLoadingPreview(false);
+      });
+
+    return () => {
+      active = false;
+      if (createdUrl) {
+        URL.revokeObjectURL(createdUrl);
+      }
+    };
+  }, [previewDoc]);
 
   const handleFilesSelected = async (
     category: FinancingDocumentCategory,
@@ -109,13 +164,23 @@ export const FinancingDocumentUploadPanel: React.FC<FinancingDocumentUploadPanel
     }
   };
 
-  const handleDownloadDocument = (docItem: FinancingApplicationDocumentDoc) => {
-    const link = document.createElement('a');
-    link.href = docItem.dataUrl;
-    link.download = docItem.fileName;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const handleDownloadDocument = async (docItem: FinancingApplicationDocumentDoc) => {
+    setErrorMessage(null);
+    setDownloadingDocId(docItem.id);
+    try {
+      await downloadGcsOrLegacyFile({
+        gcsPath: docItem.gcsPath,
+        dataUrl: docItem.dataUrl,
+        fileName: docItem.fileName,
+        mimeType: docItem.mimeType,
+      });
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Impossibile scaricare il documento.'
+      );
+    } finally {
+      setDownloadingDocId(null);
+    }
   };
 
   return (
@@ -263,11 +328,16 @@ export const FinancingDocumentUploadPanel: React.FC<FinancingDocumentUploadPanel
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleDownloadDocument(docItem)}
+                                disabled={downloadingDocId === docItem.id}
+                                onClick={() => void handleDownloadDocument(docItem)}
                                 title="Scarica file"
-                                className="p-1.5 rounded-lg bg-slate-100 hover:bg-emerald-700 text-slate-700 hover:text-white transition-colors cursor-pointer"
+                                className="p-1.5 rounded-lg bg-slate-100 hover:bg-emerald-700 text-slate-700 hover:text-white disabled:opacity-50 transition-colors cursor-pointer"
                               >
-                                <Download className="w-3.5 h-3.5" />
+                                {downloadingDocId === docItem.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Download className="w-3.5 h-3.5" />
+                                )}
                               </button>
                               {!readOnly && onDeleteDocument && (
                                 <button
@@ -337,8 +407,8 @@ export const FinancingDocumentUploadPanel: React.FC<FinancingDocumentUploadPanel
           <div className="inline-flex items-center gap-1.5">
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
             <span>
-              Le immagini/scansioni fotografiche vengono ottimizzate automaticamente. PDF fino a 540
-              KB per file.
+              PDF e scansioni vengono archiviati in modo permanente su Google Cloud Storage (fino a
+              4 MB per file).
             </span>
           </div>
           <span className="font-mono font-bold text-[#0B1F42] tabular-nums">
@@ -387,19 +457,32 @@ export const FinancingDocumentUploadPanel: React.FC<FinancingDocumentUploadPanel
             </div>
 
             <div className="flex-1 overflow-auto bg-slate-100 p-4 flex items-center justify-center min-h-[380px]">
-              {previewDoc.mimeType === 'application/pdf' ? (
-                <iframe
-                  title={previewDoc.fileName}
-                  src={previewDoc.dataUrl}
-                  className="w-full h-[70vh] rounded-lg bg-white border border-slate-200"
-                />
-              ) : (
-                <img
-                  src={previewDoc.dataUrl}
-                  alt={previewDoc.fileName}
-                  className="max-w-full max-h-[72vh] object-contain rounded-lg shadow-sm bg-white"
-                />
-              )}
+              {loadingPreview ? (
+                <div className="flex flex-col items-center gap-2 text-xs text-slate-600">
+                  <Loader2 className="w-6 h-6 animate-spin text-[#0B1F42]" />
+                  <span>Recupero sicuro del documento dal cloud...</span>
+                </div>
+              ) : previewError ? (
+                <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 max-w-md text-center space-y-1">
+                  <AlertCircle className="w-5 h-5 text-[#B00014] mx-auto" />
+                  <p className="font-bold">Impossibile visualizzare il documento</p>
+                  <p>{previewError}</p>
+                </div>
+              ) : previewUrl ? (
+                previewDoc.mimeType === 'application/pdf' ? (
+                  <iframe
+                    title={previewDoc.fileName}
+                    src={previewUrl}
+                    className="w-full h-[70vh] rounded-lg bg-white border border-slate-200"
+                  />
+                ) : (
+                  <img
+                    src={previewUrl}
+                    alt={previewDoc.fileName}
+                    className="max-w-full max-h-[72vh] object-contain rounded-lg shadow-sm bg-white"
+                  />
+                )
+              ) : null}
             </div>
           </div>
         </div>
