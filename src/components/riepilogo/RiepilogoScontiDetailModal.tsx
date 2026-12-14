@@ -1369,56 +1369,12 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 </div>
               )}
 
-              {/* Servizi Contanti OR Finanziamento */}
-              <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-                <div className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42] border-b border-slate-100 pb-2">
-                  {data.tipoPagamento === 'CONTANTI'
-                    ? 'Servizi Opzionali & Polizze Contanti'
-                    : 'Sviluppo Finanziamenti e Noleggi'}
-                </div>
-
-                {data.tipoPagamento === 'CONTANTI' ? (
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                    <div className="bg-slate-50 rounded-lg p-3">
-                      <div className="text-[11px] font-bold text-slate-500">Servizi Mopar</div>
-                      <div className="font-semibold text-slate-900 mt-0.5">
-                        {data.moparDescrizione || '—'} {data.moparDurataMesi ? `(${data.moparDurataMesi}m)` : ''}
-                      </div>
-                      <div className="font-mono font-bold text-[#0B1F42] mt-1">
-                        {formatEuro(data.moparImporto)}
-                      </div>
-                    </div>
-                    <div className="bg-slate-50 rounded-lg p-3">
-                      <div className="text-[11px] font-bold text-slate-500">Ns. Officina</div>
-                      <div className="font-semibold text-slate-900 mt-0.5">
-                        {data.officinaDescrizione || '—'}{' '}
-                        {data.officinaDurataMesi ? `(${data.officinaDurataMesi}m)` : ''}
-                      </div>
-                      <div className="font-mono font-bold text-[#0B1F42] mt-1">
-                        {formatEuro(data.officinaImporto)}
-                      </div>
-                    </div>
-                    <div className="bg-slate-50 rounded-lg p-3">
-                      <div className="text-[11px] font-bold text-slate-500">Polizze / Flexy</div>
-                      <div className="space-y-1 mt-0.5">
-                        {data.polizzeInsidea
-                          .filter((p) => p.pacchetto || p.importo > 0)
-                          .map((p) => (
-                            <div key={p.id} className="flex justify-between gap-2">
-                              <span className="truncate font-semibold text-slate-800">
-                                {cashPkgLabelMap.get(p.pacchetto) || p.pacchetto || 'Polizza'}{' '}
-                                {p.durataMesi ? `(${p.durataMesi}m)` : ''}
-                              </span>
-                              <span className="font-mono font-bold">{formatEuro(p.importo)}</span>
-                            </div>
-                          ))}
-                        <div className="text-[11px] font-bold text-emerald-700 pt-1">
-                          1° Canone Flexy Omaggio: {data.flexyPrimoCanoneOmaggio ? 'SI' : 'NO'}
-                        </div>
-                      </div>
-                    </div>
+              {/* Sviluppo Finanziamenti e Noleggi (when FINANZIATO) */}
+              {data.tipoPagamento === 'FINANZIATO' && (
+                <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                  <div className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42] border-b border-slate-100 pb-2">
+                    Sviluppo Finanziamenti e Noleggi
                   </div>
-                ) : (
                   <div className="space-y-3 text-xs">
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
@@ -1491,7 +1447,67 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                       </div>
                     </div>
                   </div>
-                )}
+                </div>
+              )}
+
+              {/* Servizi Opzionali, Mopar, Nostra Officina & Polizze Assicurative a Pacchetti (CONTANTI e RATEALE/LEASING) */}
+              <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                    Servizi Opzionali, Mopar, Nostra Officina &amp; Polizze a Pacchetti
+                  </span>
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    {data.tipoPagamento === 'CONTANTI'
+                      ? 'Pagamento Contanti'
+                      : 'Vendita Rateale / Leasing / Noleggio'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                  <div className="bg-slate-50 rounded-lg p-3">
+                    <div className="text-[11px] font-bold text-slate-500">Servizi Mopar</div>
+                    <div className="font-semibold text-slate-900 mt-0.5">
+                      {data.moparDescrizione || '—'} {data.moparDurataMesi ? `(${data.moparDurataMesi}m)` : ''}
+                    </div>
+                    <div className="font-mono font-bold text-[#0B1F42] mt-1">
+                      {formatEuro(data.moparImporto || 0)}
+                    </div>
+                  </div>
+                  <div className="bg-slate-50 rounded-lg p-3">
+                    <div className="text-[11px] font-bold text-slate-500">Ns. Officina</div>
+                    <div className="font-semibold text-slate-900 mt-0.5">
+                      {data.officinaDescrizione || '—'}{' '}
+                      {data.officinaDurataMesi ? `(${data.officinaDurataMesi}m)` : ''}
+                    </div>
+                    <div className="font-mono font-bold text-[#0B1F42] mt-1">
+                      {formatEuro(data.officinaImporto || 0)}
+                    </div>
+                  </div>
+                  <div className="bg-slate-50 rounded-lg p-3">
+                    <div className="text-[11px] font-bold text-slate-500">Polizze a Pacchetti / Flexy</div>
+                    <div className="space-y-1 mt-0.5">
+                      {(data.polizzeInsidea || []).filter((p) => p.pacchetto || p.importo > 0).length ===
+                      0 ? (
+                        <div className="text-slate-400 italic">Nessuna polizza inserita</div>
+                      ) : (
+                        (data.polizzeInsidea || [])
+                          .filter((p) => p.pacchetto || p.importo > 0)
+                          .map((p) => (
+                            <div key={p.id} className="flex justify-between gap-2">
+                              <span className="truncate font-semibold text-slate-800">
+                                {cashPkgLabelMap.get(p.pacchetto) || p.pacchetto || 'Polizza'}{' '}
+                                {p.durataMesi ? `(${p.durataMesi}m)` : ''}
+                              </span>
+                              <span className="font-mono font-bold">{formatEuro(p.importo)}</span>
+                            </div>
+                          ))
+                      )}
+                      <div className="text-[11px] font-bold text-emerald-700 pt-1">
+                        1° Canone Flexy Omaggio: {data.flexyPrimoCanoneOmaggio ? 'SI' : 'NO'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
             </>
           )}

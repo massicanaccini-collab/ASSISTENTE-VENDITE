@@ -639,28 +639,23 @@ function sanitizePayloadForStorage(
           codice: String(item.codice || '').trim().slice(0, 40),
           importo: Number.isFinite(item.importo) ? Math.max(0, item.importo) : 0,
         })),
-    moparDescrizione: !isUsato && isContanti ? (raw.moparDescrizione || '').trim().slice(0, 140) : '',
-    moparDurataMesi: !isUsato && isContanti ? (raw.moparDurataMesi || '').trim().slice(0, 20) : '',
+    moparDescrizione: !isUsato ? (raw.moparDescrizione || '').trim().slice(0, 140) : '',
+    moparDurataMesi: !isUsato ? (raw.moparDurataMesi || '').trim().slice(0, 20) : '',
     moparImporto:
-      !isUsato && isContanti && Number.isFinite(raw.moparImporto) ? Math.max(0, raw.moparImporto) : 0,
-    officinaDescrizione:
-      !isUsato && isContanti ? (raw.officinaDescrizione || '').trim().slice(0, 140) : '',
-    officinaDurataMesi:
-      !isUsato && isContanti ? (raw.officinaDurataMesi || '').trim().slice(0, 20) : '',
+      !isUsato && Number.isFinite(raw.moparImporto) ? Math.max(0, raw.moparImporto) : 0,
+    officinaDescrizione: !isUsato ? (raw.officinaDescrizione || '').trim().slice(0, 140) : '',
+    officinaDurataMesi: !isUsato ? (raw.officinaDurataMesi || '').trim().slice(0, 20) : '',
     officinaImporto:
-      !isUsato && isContanti && Number.isFinite(raw.officinaImporto)
-        ? Math.max(0, raw.officinaImporto)
-        : 0,
-    polizzeInsidea:
-      !isUsato && isContanti
-        ? (raw.polizzeInsidea || []).slice(0, 10).map((p, idx) => ({
-            id: String(p.id || `pol_${idx + 1}`).slice(0, 48),
-            pacchetto: String(p.pacchetto || '').trim().slice(0, 100),
-            durataMesi: String(p.durataMesi || '').trim().slice(0, 20),
-            importo: Number.isFinite(p.importo) ? Math.max(0, p.importo) : 0,
-          }))
-        : [],
-    flexyPrimoCanoneOmaggio: !isUsato && isContanti ? Boolean(raw.flexyPrimoCanoneOmaggio) : false,
+      !isUsato && Number.isFinite(raw.officinaImporto) ? Math.max(0, raw.officinaImporto) : 0,
+    polizzeInsidea: !isUsato
+      ? (raw.polizzeInsidea || []).slice(0, 10).map((p, idx) => ({
+          id: String(p.id || `pol_${idx + 1}`).slice(0, 48),
+          pacchetto: String(p.pacchetto || '').trim().slice(0, 100),
+          durataMesi: String(p.durataMesi || '').trim().slice(0, 20),
+          importo: Number.isFinite(p.importo) ? Math.max(0, p.importo) : 0,
+        }))
+      : [],
+    flexyPrimoCanoneOmaggio: !isUsato ? Boolean(raw.flexyPrimoCanoneOmaggio) : false,
     tipoFinanziamento: isContanti ? '' : raw.tipoFinanziamento,
     fidMarca: !isContanti && raw.tipoFinanziamento === 'FIDELIZZANTE' ? (raw.fidMarca || '').trim().slice(0, 80) : '',
     fidModello: !isContanti && raw.tipoFinanziamento === 'FIDELIZZANTE' ? (raw.fidModello || '').trim().slice(0, 100) : '',

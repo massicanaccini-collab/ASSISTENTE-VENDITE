@@ -284,6 +284,18 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
             initialSummary.payload.clienteCognome ?? initialSummary.clienteCognome ?? '',
           clienteNome: initialSummary.payload.clienteNome ?? initialSummary.clienteNome ?? '',
           venditore: initialSummary.sellerName,
+          moparDescrizione: initialSummary.payload.moparDescrizione ?? '',
+          moparDurataMesi: initialSummary.payload.moparDurataMesi ?? '',
+          moparImporto: Number(initialSummary.payload.moparImporto) || 0,
+          officinaDescrizione: initialSummary.payload.officinaDescrizione ?? '',
+          officinaDurataMesi: initialSummary.payload.officinaDurataMesi ?? '',
+          officinaImporto: Number(initialSummary.payload.officinaImporto) || 0,
+          polizzeInsidea:
+            Array.isArray(initialSummary.payload.polizzeInsidea) &&
+            initialSummary.payload.polizzeInsidea.length > 0
+              ? initialSummary.payload.polizzeInsidea
+              : [{ id: makeId(), pacchetto: '', durataMesi: '', importo: 0 }],
+          flexyPrimoCanoneOmaggio: Boolean(initialSummary.payload.flexyPrimoCanoneOmaggio),
           hasMediazione: Boolean(initialSummary.payload.hasMediazione),
           mediazioneNomeSalonista: initialSummary.payload.mediazioneNomeSalonista ?? '',
           mediazioneCosto: Number(initialSummary.payload.mediazioneCosto) || 0,
@@ -384,7 +396,14 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
     kmZero: '02',
     permuta: isKmZero ? '03' : '02',
     sconti: isKmZero ? '04' : '03',
-    servizi: isKmZero ? '05' : '04',
+    finanziamento: isKmZero ? '05' : '04',
+    serviziOpzionali: isFinanziato
+      ? isKmZero
+        ? '06'
+        : '05'
+      : isKmZero
+        ? '05'
+        : '04',
   };
 
   const updateField = <K extends keyof RiepilogoScontiData>(
@@ -481,6 +500,10 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
     setData((prev) => ({
       ...prev,
       tipoPagamento: next,
+      polizzeInsidea:
+        prev.polizzeInsidea && prev.polizzeInsidea.length > 0
+          ? prev.polizzeInsidea
+          : [{ id: makeId(), pacchetto: '', durataMesi: '', importo: 0 }],
       ...(next === 'CONTANTI'
         ? {
             tipoFinanziamento: '',
@@ -499,18 +522,6 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
             finTasso: 0,
             finMonteInteressi: 0,
             finUtile: 0,
-          }
-        : {}),
-      ...(next === 'FINANZIATO'
-        ? {
-            moparDescrizione: '',
-            moparDurataMesi: '',
-            moparImporto: 0,
-            officinaDescrizione: '',
-            officinaDurataMesi: '',
-            officinaImporto: 0,
-            polizzeInsidea: [{ id: makeId(), pacchetto: '', durataMesi: '', importo: 0 }],
-            flexyPrimoCanoneOmaggio: false,
           }
         : {}),
     }));
@@ -631,6 +642,18 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
           initialSummary.payload.clienteCognome ?? initialSummary.clienteCognome ?? '',
         clienteNome: initialSummary.payload.clienteNome ?? initialSummary.clienteNome ?? '',
         venditore: initialSummary.sellerName,
+        moparDescrizione: initialSummary.payload.moparDescrizione ?? '',
+        moparDurataMesi: initialSummary.payload.moparDurataMesi ?? '',
+        moparImporto: Number(initialSummary.payload.moparImporto) || 0,
+        officinaDescrizione: initialSummary.payload.officinaDescrizione ?? '',
+        officinaDurataMesi: initialSummary.payload.officinaDurataMesi ?? '',
+        officinaImporto: Number(initialSummary.payload.officinaImporto) || 0,
+        polizzeInsidea:
+          Array.isArray(initialSummary.payload.polizzeInsidea) &&
+          initialSummary.payload.polizzeInsidea.length > 0
+            ? initialSummary.payload.polizzeInsidea
+            : [{ id: makeId(), pacchetto: '', durataMesi: '', importo: 0 }],
+        flexyPrimoCanoneOmaggio: Boolean(initialSummary.payload.flexyPrimoCanoneOmaggio),
       });
       if (isBackOfficeEdit) {
         setBackOfficeNotes(initialSummary.backOfficeEditNotes || '');
@@ -1852,221 +1875,16 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
               </div>
             </section>
 
-            {/* SECTION 04/05: CONTANTI SERVICES  OR  FINANCING & INSURANCE SERVICES */}
-            {isContanti ? (
+            {/* SECTION 04/05 (FINANZIATO): SVILUPPO FINANZIAMENTO, LEASING O NOLEGGIO & COPERTURE */}
+            {isFinanziato && (
               <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
                 <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
                     <span className="font-mono text-xs font-extrabold text-[#B00014]">
-                      {secNum.servizi}
+                      {secNum.finanziamento}
                     </span>
                     <h2 className="font-display text-sm font-bold text-[#0B1F42]">
-                      Servizi Opzionali & Polizze Assicurative (Contanti)
-                    </h2>
-                  </div>
-                  <span className="text-xs font-semibold text-slate-500">Pagamento Contanti</span>
-                </div>
-
-                <div className="p-5 space-y-5">
-                  {/* Servizi Mopar & Officina */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                      <div className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
-                        Servizi Mopar / Casa Madre
-                      </div>
-                      <input
-                        type="text"
-                        value={data.moparDescrizione}
-                        onChange={(e) => updateField('moparDescrizione', e.target.value)}
-                        placeholder="Descrizione estensione garanzia o manutenzione..."
-                        className={inputCls}
-                      />
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <div>
-                          <label className={labelCls}>Durata</label>
-                          <select
-                            value={data.moparDurataMesi}
-                            onChange={(e) => updateField('moparDurataMesi', e.target.value)}
-                            className={selectCls}
-                          >
-                            <option value="">-- Mesi --</option>
-                            {DURATA_MESI_OPTIONS.map((m) => (
-                              <option key={m} value={m}>
-                                {m} Mesi
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label className={labelCls}>Importo</label>
-                          <CurrencyInput
-                            ariaLabel="Importo Servizi Mopar"
-                            value={data.moparImporto}
-                            onChange={(val) => updateField('moparImporto', val)}
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                      <div className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
-                        Servizi Nostra Officina
-                      </div>
-                      <input
-                        type="text"
-                        value={data.officinaDescrizione}
-                        onChange={(e) => updateField('officinaDescrizione', e.target.value)}
-                        placeholder="Descrizione tagliandi, gomme, accessori..."
-                        className={inputCls}
-                      />
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <div>
-                          <label className={labelCls}>Durata</label>
-                          <select
-                            value={data.officinaDurataMesi}
-                            onChange={(e) => updateField('officinaDurataMesi', e.target.value)}
-                            className={selectCls}
-                          >
-                            <option value="">-- Mesi --</option>
-                            {DURATA_MESI_OPTIONS.map((m) => (
-                              <option key={m} value={m}>
-                                {m} Mesi
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label className={labelCls}>Importo</label>
-                          <CurrencyInput
-                            ariaLabel="Importo Servizi Officina"
-                            value={data.officinaImporto}
-                            onChange={(val) => updateField('officinaImporto', val)}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Polizze Assicurative Contanti (from dynamic Firestore catalog) */}
-                  <div className="space-y-3 pt-2 border-t border-slate-100">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <div className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
-                          Polizze Assicurative & Pacchetti Contanti
-                        </div>
-                        <p className="text-[11px] text-slate-500">
-                          Elenco sincronizzato dal catalogo centrale Gruppo Palmucci.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={addCashPolicyRow}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0B1F42] hover:bg-[#16356B] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Aggiungi Polizza</span>
-                      </button>
-                    </div>
-
-                    <div className="space-y-2.5">
-                      {data.polizzeInsidea.map((row) => (
-                        <div key={row.id} className="grid grid-cols-12 gap-2.5 items-center">
-                          <div className="col-span-12 sm:col-span-5">
-                            <select
-                              value={row.pacchetto}
-                              onChange={(e) =>
-                                setData((prev) => ({
-                                  ...prev,
-                                  polizzeInsidea: prev.polizzeInsidea.map((p) =>
-                                    p.id === row.id ? { ...p, pacchetto: e.target.value } : p
-                                  ),
-                                }))
-                              }
-                              className={selectCls}
-                            >
-                              <option value="">-- Seleziona pacchetto / polizza --</option>
-                              {catalog.cashPackages.map((pkg) => (
-                                <option key={pkg.id} value={pkg.id}>
-                                  {pkg.label}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <div className="col-span-5 sm:col-span-3">
-                            <select
-                              value={row.durataMesi}
-                              onChange={(e) =>
-                                setData((prev) => ({
-                                  ...prev,
-                                  polizzeInsidea: prev.polizzeInsidea.map((p) =>
-                                    p.id === row.id ? { ...p, durataMesi: e.target.value } : p
-                                  ),
-                                }))
-                              }
-                              className={selectCls}
-                            >
-                              <option value="">-- Durata --</option>
-                              {DURATA_MESI_OPTIONS.map((m) => (
-                                <option key={m} value={m}>
-                                  {m} Mesi
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <div className="col-span-5 sm:col-span-3">
-                            <CurrencyInput
-                              ariaLabel="Importo polizza contanti"
-                              value={row.importo}
-                              onChange={(val) =>
-                                setData((prev) => ({
-                                  ...prev,
-                                  polizzeInsidea: prev.polizzeInsidea.map((p) =>
-                                    p.id === row.id ? { ...p, importo: val } : p
-                                  ),
-                                }))
-                              }
-                            />
-                          </div>
-                          <div className="col-span-2 sm:col-span-1 flex justify-end">
-                            <button
-                              type="button"
-                              disabled={data.polizzeInsidea.length <= 1}
-                              onClick={() => removeCashPolicyRow(row.id)}
-                              title="Rimuovi polizza"
-                              className="p-2 rounded-lg text-slate-400 hover:text-[#B00014] hover:bg-red-50 disabled:opacity-30 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="pt-3 border-t border-slate-100">
-                      <label className="inline-flex items-center gap-2.5 text-xs font-bold text-[#0B1F42] cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={data.flexyPrimoCanoneOmaggio}
-                          onChange={(e) =>
-                            updateField('flexyPrimoCanoneOmaggio', e.target.checked)
-                          }
-                          className="w-4 h-4 rounded border-slate-300 text-[#0B1F42] focus:ring-[#0B1F42]"
-                        />
-                        <span>Opzione 1° Canone Flexy Omaggio Inclusa</span>
-                      </label>
-                    </div>
-                  </div>
-                </div>
-              </section>
-            ) : (
-              <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-                <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <span className="font-mono text-xs font-extrabold text-[#B00014]">
-                      {secNum.servizi}
-                    </span>
-                    <h2 className="font-display text-sm font-bold text-[#0B1F42]">
-                      Sviluppo Finanziamento, Leasing o Noleggio & Coperture
+                      Sviluppo Finanziamento, Leasing o Noleggio &amp; Coperture
                     </h2>
                   </div>
                   <span className="text-xs font-semibold text-slate-500">
@@ -2361,6 +2179,214 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                 </div>
               </section>
             )}
+
+            {/* SECTION 04/05/06 (CONTANTI & RATEALE/LEASING/NOLEGGIO): SERVIZI OPZIONALI, MOPAR, NOSTRA OFFICINA & POLIZZE A PACCHETTI */}
+            <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+              <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="font-mono text-xs font-extrabold text-[#B00014]">
+                    {secNum.serviziOpzionali}
+                  </span>
+                  <h2 className="font-display text-sm font-bold text-[#0B1F42]">
+                    Servizi Opzionali, Mopar, Nostra Officina &amp; Polizze Assicurative a Pacchetti
+                  </h2>
+                </div>
+                <span className="text-xs font-semibold text-slate-500">
+                  {isContanti ? 'Pagamento Contanti' : 'Vendita Rateale / Leasing / Noleggio'}
+                </span>
+              </div>
+
+              <div className="p-5 space-y-5">
+                {/* Servizi Mopar & Officina */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                    <div className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                      Servizi Mopar / Casa Madre
+                    </div>
+                    <input
+                      type="text"
+                      value={data.moparDescrizione}
+                      onChange={(e) => updateField('moparDescrizione', e.target.value)}
+                      placeholder="Descrizione estensione garanzia o manutenzione..."
+                      className={inputCls}
+                    />
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className={labelCls}>Durata</label>
+                        <select
+                          value={data.moparDurataMesi}
+                          onChange={(e) => updateField('moparDurataMesi', e.target.value)}
+                          className={selectCls}
+                        >
+                          <option value="">-- Mesi --</option>
+                          {DURATA_MESI_OPTIONS.map((m) => (
+                            <option key={m} value={m}>
+                              {m} Mesi
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className={labelCls}>Importo</label>
+                        <CurrencyInput
+                          ariaLabel="Importo Servizi Mopar"
+                          value={data.moparImporto}
+                          onChange={(val) => updateField('moparImporto', val)}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                    <div className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                      Servizi Nostra Officina
+                    </div>
+                    <input
+                      type="text"
+                      value={data.officinaDescrizione}
+                      onChange={(e) => updateField('officinaDescrizione', e.target.value)}
+                      placeholder="Descrizione tagliandi, gomme, accessori..."
+                      className={inputCls}
+                    />
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className={labelCls}>Durata</label>
+                        <select
+                          value={data.officinaDurataMesi}
+                          onChange={(e) => updateField('officinaDurataMesi', e.target.value)}
+                          className={selectCls}
+                        >
+                          <option value="">-- Mesi --</option>
+                          {DURATA_MESI_OPTIONS.map((m) => (
+                            <option key={m} value={m}>
+                              {m} Mesi
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className={labelCls}>Importo</label>
+                        <CurrencyInput
+                          ariaLabel="Importo Servizi Officina"
+                          value={data.officinaImporto}
+                          onChange={(val) => updateField('officinaImporto', val)}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Polizze Assicurative a Pacchetti (from dynamic Firestore catalog) */}
+                <div className="space-y-3 pt-2 border-t border-slate-100">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                        Polizze Assicurative a Pacchetti
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        Elenco sincronizzato dal catalogo centrale Gruppo Palmucci (disponibile sia su Contanti che su Rateale / Leasing).
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={addCashPolicyRow}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0B1F42] hover:bg-[#16356B] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Aggiungi Polizza</span>
+                    </button>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {data.polizzeInsidea.map((row) => (
+                      <div key={row.id} className="grid grid-cols-12 gap-2.5 items-center">
+                        <div className="col-span-12 sm:col-span-5">
+                          <select
+                            value={row.pacchetto}
+                            onChange={(e) =>
+                              setData((prev) => ({
+                                ...prev,
+                                polizzeInsidea: prev.polizzeInsidea.map((p) =>
+                                  p.id === row.id ? { ...p, pacchetto: e.target.value } : p
+                                ),
+                              }))
+                            }
+                            className={selectCls}
+                          >
+                            <option value="">-- Seleziona pacchetto / polizza --</option>
+                            {catalog.cashPackages.map((pkg) => (
+                              <option key={pkg.id} value={pkg.id}>
+                                {pkg.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="col-span-5 sm:col-span-3">
+                          <select
+                            value={row.durataMesi}
+                            onChange={(e) =>
+                              setData((prev) => ({
+                                ...prev,
+                                polizzeInsidea: prev.polizzeInsidea.map((p) =>
+                                  p.id === row.id ? { ...p, durataMesi: e.target.value } : p
+                                ),
+                              }))
+                            }
+                            className={selectCls}
+                          >
+                            <option value="">-- Durata --</option>
+                            {DURATA_MESI_OPTIONS.map((m) => (
+                              <option key={m} value={m}>
+                                {m} Mesi
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="col-span-5 sm:col-span-3">
+                          <CurrencyInput
+                            ariaLabel="Importo polizza assicurativa a pacchetto"
+                            value={row.importo}
+                            onChange={(val) =>
+                              setData((prev) => ({
+                                ...prev,
+                                polizzeInsidea: prev.polizzeInsidea.map((p) =>
+                                  p.id === row.id ? { ...p, importo: val } : p
+                                ),
+                              }))
+                            }
+                          />
+                        </div>
+                        <div className="col-span-2 sm:col-span-1 flex justify-end">
+                          <button
+                            type="button"
+                            disabled={data.polizzeInsidea.length <= 1}
+                            onClick={() => removeCashPolicyRow(row.id)}
+                            title="Rimuovi polizza"
+                            className="p-2 rounded-lg text-slate-400 hover:text-[#B00014] hover:bg-red-50 disabled:opacity-30 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100">
+                    <label className="inline-flex items-center gap-2.5 text-xs font-bold text-[#0B1F42] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={data.flexyPrimoCanoneOmaggio}
+                        onChange={(e) =>
+                          updateField('flexyPrimoCanoneOmaggio', e.target.checked)
+                        }
+                        className="w-4 h-4 rounded border-slate-300 text-[#0B1F42] focus:ring-[#0B1F42]"
+                      />
+                      <span>Opzione 1° Canone Flexy Omaggio Inclusa</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </section>
           </div>
 
           {/* RIGHT STICKY EXECUTIVE QUADRATURA RAIL (4 cols) */}

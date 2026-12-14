@@ -388,12 +388,27 @@ export function downloadRiepilogoScontiPdf(
   const populatedIncentivi = data.incentivi.filter(
     (i) => i.descrizione.trim() !== '' || i.codice.trim() !== '' || i.importo > 0
   );
-  const populatedInsidea = data.polizzeInsidea.filter(
+  const populatedInsidea = (data.polizzeInsidea || []).filter(
     (p) => p.pacchetto !== '' || p.durataMesi !== '' || p.importo > 0
   );
   const populatedServiziFin = data.serviziCompresi
     .map((s) => s.servizio.trim())
     .filter(Boolean);
+
+  const hasMopar = Boolean(
+    (data.moparDescrizione || '').trim() || data.moparDurataMesi || (data.moparImporto || 0) > 0
+  );
+  const hasOfficina = Boolean(
+    (data.officinaDescrizione || '').trim() ||
+      data.officinaDurataMesi ||
+      (data.officinaImporto || 0) > 0
+  );
+  const hasOptionalServices =
+    hasMopar ||
+    hasOfficina ||
+    populatedInsidea.length > 0 ||
+    Boolean(data.flexyPrimoCanoneOmaggio);
+  const showCompactOptionalOnFin = !isContanti && hasOptionalServices;
 
   const cashPkgLabelMap = new Map(catalog.cashPackages.map((p) => [p.id, p.label]));
   const groupLabelMap = new Map(catalog.serviceGroups.map((g) => [g.id, g.label]));
@@ -401,9 +416,17 @@ export function downloadRiepilogoScontiPdf(
   const maxScontiRows = Math.min(populatedExtraSconti.length, 5);
   const maxIncentiviRows = Math.min(populatedIncentivi.length, 6);
   const maxSideRows = Math.max(1 + maxScontiRows, Math.max(1, maxIncentiviRows));
-  const denseMode = maxSideRows >= 5 || isFidelizzante || populatedInsidea.length >= 3;
-  const GAP = denseMode ? 2.6 : 3.2;
-  const TABLE_ROW_H = denseMode ? 4.7 : 5.3;
+  const denseMode =
+    maxSideRows >= 5 || isFidelizzante || populatedInsidea.length >= 3 || showCompactOptionalOnFin;
+  const ultraDense =
+    showCompactOptionalOnFin &&
+    (isFidelizzante ||
+      !isNuova ||
+      maxSideRows >= 4 ||
+      Boolean(data.hasMediazione) ||
+      Boolean(data.hasPresentazione));
+  const GAP = ultraDense ? 2.0 : denseMode ? 2.6 : 3.2;
+  const TABLE_ROW_H = ultraDense ? 4.3 : denseMode ? 4.7 : 5.3;
 
   let y = drawHeader(doc, data, certification);
 
@@ -901,7 +924,7 @@ export function downloadRiepilogoScontiPdf(
   y += card45H + GAP;
 
   // =========================================================================
-  // SERVIZI CONTANTI   OR   SVILUPPO FINANZIAMENTI E NOLEGGI
+  // SERVIZI OPZIONALI & POLIZZE (CONTANTI)   OR   SVILUPPO FINANZIAMENTI + SERVIZI OPZIONALI
   // =========================================================================
   if (isContanti) {
     const insRows = populatedInsidea.length > 0 ? populatedInsidea.slice(0, 4) : [null];
@@ -915,7 +938,7 @@ export function downloadRiepilogoScontiPdf(
       CONTENT_W,
       card6H,
       nextSec(),
-      'Servizi Opzionali & Polizze Contanti',
+      'Servizi Opzionali, Mopar, Officina & Polizze a Pacchetti',
       data.flexyPrimoCanoneOmaggio ? '1° Canone Flexy Omaggio: SI' : 'Pagamento Contanti'
     );
 
@@ -984,7 +1007,7 @@ export function downloadRiepilogoScontiPdf(
 
     insRows.forEach((ins, idx) => {
       ry += rowH6;
-      const label = idx === 0 ? 'POLIZZA ASSICUR.' : `POLIZZA ASSICUR. #${idx + 1}`;
+      const label = idx === 0 ? 'POLIZZA PACCHETTO' : `POLIZZA PACCHETTO #${idx + 1}`;
       if (!ins) {
         drawServiceRow(ry, label, 'Nessuna polizza selezionata', '', 0);
       } else {
@@ -1016,16 +1039,16 @@ export function downloadRiepilogoScontiPdf(
 
     y += card6H + GAP;
   } else {
-    const fidH = isFidelizzante ? 14.2 : 0;
+    const fidH = isFidelizzante ? (ultraDense ? 12.6 : 14.2) : 0;
     const serviziLineText =
       populatedServiziFin.length > 0 ? populatedServiziFin.join('  |  ') : 'Nessun servizio selezionato';
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.1);
     const wrappedServizi: string[] = doc.splitTextToSize(safeText(serviziLineText), CONTENT_W - 44);
-    const serviziLines = wrappedServizi.slice(0, 3);
-    const serviziBoxH = Math.max(8.2, 3.6 + serviziLines.length * 3.4);
-
-    const card6H = 6.2 + 9.4 + fidH + serviziBoxH + 14.0 + 3.0;
+    const serviziLines = wrappedServizi.slice(0, ultraDense ? 2 : 3);
+    const serviziBoxH = Math.max(ultraDense ? 7.4 : 8.2, 3.4 + serviziLines.length * 3.3);
+    const econH = ultraDense ? 10.2 : 11.4;
+    const card6H = 6.2 + (ultraDense ? 8.8 : 9.4) + fidH + serviziBoxH + econH + (ultraDense ? 4.4 : 5.6);
     const finTypeStr = data.tipoFinanziamento
       ? FINANZIAMENTO_TYPE_LABELS[data.tipoFinanziamento]
       : 'NON SELEZIONATO';
@@ -1043,7 +1066,7 @@ export function downloadRiepilogoScontiPdf(
 
     const fx = MARGIN_X + 3.4;
     const fw = CONTENT_W - 6.8;
-    let fy = c6Body + 3.6;
+    let fy = c6Body + 3.4;
 
     drawField(doc, fx, fy, 52, 'Tipo Finanziamento', finTypeStr, { highlight: true, size: 8.2 });
     drawField(
@@ -1060,11 +1083,11 @@ export function downloadRiepilogoScontiPdf(
       : '-';
     drawField(doc, fx + 122, fy, 59, 'Gruppo Servizi', grpLabel, { size: 7.8 });
 
-    fy += 6.2;
+    fy += ultraDense ? 5.8 : 6.2;
 
     if (isFidelizzante) {
-      const boxY = fy + 0.6;
-      const boxH = 12.6;
+      const boxY = fy + 0.5;
+      const boxH = ultraDense ? 11.4 : 12.6;
       doc.setFillColor(...BLUE_TINT);
       doc.setDrawColor(...BLUE_BORDER);
       doc.setLineWidth(0.24);
@@ -1085,17 +1108,17 @@ export function downloadRiepilogoScontiPdf(
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(5.3);
         doc.setTextColor(...BLUE_TEXT);
-        doc.text(lbl, cx, boxY + 4.0);
+        doc.text(lbl, cx, boxY + (ultraDense ? 3.6 : 4.0));
         doc.setFont(isMono ? 'courier' : 'helvetica', 'bold');
         doc.setFontSize(7.4);
         doc.setTextColor(...BLUE_TEXT);
-        doc.text(clampText(doc, val, colW), cx, boxY + 9.0);
+        doc.text(clampText(doc, val, colW), cx, boxY + (ultraDense ? 8.3 : 9.0));
       });
 
       fy += fidH;
     }
 
-    const srvY = fy + 1.0;
+    const srvY = fy + 0.8;
     doc.setFillColor(...SURFACE_SOFT);
     doc.setDrawColor(...BORDER_LIGHT);
     doc.setLineWidth(0.22);
@@ -1104,17 +1127,16 @@ export function downloadRiepilogoScontiPdf(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(5.8);
     doc.setTextColor(...SLATE_500);
-    doc.text('SERVIZI COMPRESI', fx + 2.4, srvY + 4.4);
+    doc.text('SERVIZI COMPRESI', fx + 2.4, srvY + 4.2);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.0);
     doc.setTextColor(...(populatedServiziFin.length > 0 ? NAVY : SLATE_500));
     serviziLines.forEach((line, idx) => {
-      doc.text(line, fx + 34, srvY + 4.4 + idx * 3.4);
+      doc.text(line, fx + 34, srvY + 4.2 + idx * 3.3);
     });
 
-    const econY = srvY + serviziBoxH + 2.2;
-    const econH = 11.4;
+    const econY = srvY + serviziBoxH + (ultraDense ? 1.8 : 2.2);
     const tileGap = 2.0;
     const tileW = (fw - tileGap * 5) / 6;
 
@@ -1140,17 +1162,115 @@ export function downloadRiepilogoScontiPdf(
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(5.2);
       doc.setTextColor(...SLATE_500);
-      doc.text(m.label, tx + tileW / 2, econY + 3.8, { align: 'center' });
+      doc.text(m.label, tx + tileW / 2, econY + (ultraDense ? 3.5 : 3.8), { align: 'center' });
 
       doc.setFont('courier', 'bold');
-      doc.setFontSize(7.9);
+      doc.setFontSize(7.8);
       doc.setTextColor(...(m.accent ? NAVY : INK));
-      doc.text(clampText(doc, m.value, tileW - 2), tx + tileW / 2, econY + 8.9, {
+      doc.text(clampText(doc, m.value, tileW - 2), tx + tileW / 2, econY + (ultraDense ? 8.1 : 8.9), {
         align: 'center',
       });
     });
 
     y += card6H + GAP;
+
+    // Compact Servizi Opzionali, Mopar, Officina & Polizze a Pacchetti card on FINANZIATO when populated
+    if (hasOptionalServices) {
+      const optRows: Array<{ cat: string; desc: string; dur: string; amt: number }> = [];
+      if (hasMopar) {
+        optRows.push({
+          cat: 'SERVIZI MOPAR',
+          desc: data.moparDescrizione || '-',
+          dur: data.moparDurataMesi || '',
+          amt: data.moparImporto || 0,
+        });
+      }
+      if (hasOfficina) {
+        optRows.push({
+          cat: 'NS. OFFICINA',
+          desc: data.officinaDescrizione || '-',
+          dur: data.officinaDurataMesi || '',
+          amt: data.officinaImporto || 0,
+        });
+      }
+      populatedInsidea.slice(0, 4).forEach((ins, idx) => {
+        const pkgName = ins.pacchetto
+          ? cashPkgLabelMap.get(ins.pacchetto) || ins.pacchetto
+          : '-';
+        optRows.push({
+          cat: idx === 0 ? 'POLIZZA PACCHETTO' : `POLIZZA PACCH. #${idx + 1}`,
+          desc: pkgName,
+          dur: ins.durataMesi || '',
+          amt: ins.importo || 0,
+        });
+      });
+      if (optRows.length === 0 && data.flexyPrimoCanoneOmaggio) {
+        optRows.push({
+          cat: 'OPZIONE FLEXY',
+          desc: '1° Canone Flexy Omaggio Incluso',
+          dur: '',
+          amt: 0,
+        });
+      }
+
+      const optRowH = ultraDense ? 4.3 : 4.8;
+      const cardOptH = 6.2 + 3.8 + optRows.length * optRowH + 1.4;
+      const cOptBody = drawCardBox(
+        doc,
+        MARGIN_X,
+        y,
+        CONTENT_W,
+        cardOptH,
+        nextSec(),
+        'Servizi Opzionali, Mopar, Officina & Polizze a Pacchetti',
+        data.flexyPrimoCanoneOmaggio
+          ? '1° Canone Flexy Omaggio: SI'
+          : 'Rateale / Leasing / Noleggio'
+      );
+
+      const sx = MARGIN_X + 3.4;
+      const sw = CONTENT_W - 6.8;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(5.5);
+      doc.setTextColor(...SLATE_500);
+      doc.text('TIPOLOGIA SERVIZIO', sx, cOptBody + 2.8);
+      doc.text('DESCRIZIONE / PACCHETTO', sx + 40, cOptBody + 2.8);
+      doc.text('DURATA', sx + sw - 34, cOptBody + 2.8, { align: 'right' });
+      doc.text('IMPORTO', sx + sw, cOptBody + 2.8, { align: 'right' });
+      doc.setDrawColor(...BORDER_LIGHT);
+      doc.line(sx, cOptBody + 3.6, sx + sw, cOptBody + 3.6);
+
+      let ry = cOptBody + 3.6 + optRowH - 1.2;
+      optRows.forEach((row, idx) => {
+        if (idx > 0) {
+          doc.setDrawColor(238, 242, 246);
+          doc.line(sx, ry - optRowH + 1.3, sx + sw, ry - optRowH + 1.3);
+        }
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.0);
+        doc.setTextColor(...NAVY);
+        doc.text(row.cat, sx, ry);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.0);
+        doc.setTextColor(...INK);
+        doc.text(clampText(doc, row.desc || '-', sw - 86), sx + 40, ry);
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(6.9);
+        doc.setTextColor(...SLATE_700);
+        doc.text(row.dur ? `${row.dur} MESI` : '-', sx + sw - 34, ry, { align: 'right' });
+
+        doc.setFont('courier', 'bold');
+        doc.setFontSize(7.4);
+        doc.setTextColor(...INK);
+        doc.text(row.amt > 0 ? formatEuroSafe(row.amt) : '-', sx + sw, ry, { align: 'right' });
+
+        ry += optRowH;
+      });
+
+      y += cardOptH + GAP;
+    }
   }
 
   // =========================================================================
@@ -1193,13 +1313,18 @@ export function downloadRiepilogoScontiPdf(
   // =========================================================================
   // CHIUSURA & QUADRATURA ECONOMICA
   // =========================================================================
-  const card7H = 26.8;
+  const card7H = ultraDense ? 25.4 : 26.8;
+  const maxFooterSafeY = PAGE_H - 13.5; // 283.5mm
+  if (y + card7H + GAP + 24.0 > maxFooterSafeY) {
+    doc.addPage();
+    y = drawHeader(doc, data, certification);
+  }
   doc.setFillColor(255, 255, 255);
   doc.setDrawColor(...NAVY);
   doc.setLineWidth(0.45);
   doc.roundedRect(MARGIN_X, y, CONTENT_W, card7H, 1.8, 1.8, 'FD');
 
-  const kpiAreaH = 20.0;
+  const kpiAreaH = ultraDense ? 18.8 : 20.0;
   const colW3 = CONTENT_W / 3;
 
   doc.setDrawColor(...BORDER_LIGHT);
@@ -1307,7 +1432,6 @@ export function downloadRiepilogoScontiPdf(
   // AUTORIZZAZIONI & FIRME (Con Firma Digitale Certificata + Firma Digitale Referente Usato se Usato di Valore)
   // =========================================================================
   const showRespUsato = hasRiepilogoUsatoOrRottamazione(data) || Boolean(usedCertMeta);
-  const maxFooterSafeY = PAGE_H - 13.5; // 283.5mm
   const sigCardH = Math.min(31.0, Math.max(24.0, maxFooterSafeY - y));
 
   const leftW = CONTENT_W * 0.34;
