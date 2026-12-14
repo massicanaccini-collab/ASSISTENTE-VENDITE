@@ -806,6 +806,28 @@ export const INSURANCE_PACKAGES: InsurancePackage[] = [
 // Gestione e Certificazione Permuta Constants
 // ============================================================================
 
+export const PALMUCCI_TRADEIN_PRIMARY_CERTIFIER_EMAIL = 'stefano.palmucci@palmucci.it';
+export const PALMUCCI_TRADEIN_BACKUP_CERTIFIER_EMAIL = 'christian.mendola@palmucci.it';
+export const PALMUCCI_TRADEIN_CERTIFIER_EMAILS = [
+  PALMUCCI_TRADEIN_PRIMARY_CERTIFIER_EMAIL,
+  PALMUCCI_TRADEIN_BACKUP_CERTIFIER_EMAIL,
+] as const;
+
+export function isPalmucciTradeInPrimaryCertifierEmail(email?: string | null): boolean {
+  return (email ?? '').trim().toLowerCase() === PALMUCCI_TRADEIN_PRIMARY_CERTIFIER_EMAIL;
+}
+
+export function isPalmucciTradeInBackupCertifierEmail(email?: string | null): boolean {
+  return (email ?? '').trim().toLowerCase() === PALMUCCI_TRADEIN_BACKUP_CERTIFIER_EMAIL;
+}
+
+export function isPalmucciTradeInCertifierEmail(email?: string | null): boolean {
+  return (
+    isPalmucciTradeInPrimaryCertifierEmail(email) ||
+    isPalmucciTradeInBackupCertifierEmail(email)
+  );
+}
+
 export const NUOVA_4M_PRIMARY_CERTIFIER_EMAIL = 'maurizio.muffi@nuova4m.it';
 export const NUOVA_4M_BACKUP_CERTIFIER_EMAIL = 'massimiliano.parenti@palmucci.it';
 export const NUOVA_4M_CERTIFIER_EMAILS = [

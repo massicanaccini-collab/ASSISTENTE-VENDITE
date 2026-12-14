@@ -16,6 +16,8 @@ import {
   TRADE_IN_PHOTO_SLOTS,
   getSuiteCompanyMeta,
   isNuova4mCertifierEmail,
+  isPalmucciTradeInCertifierEmail,
+  isPalmucciTradeInPrimaryCertifierEmail,
 } from '../constants/packages';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import type {
@@ -41,17 +43,26 @@ import {
 /**
  * Mirrors Firestore security rules 1-to-1:
  * - NUOVA 4M SRL: ONLY maurizio.muffi@nuova4m.it OR massimiliano.parenti@palmucci.it
- * - PALMUCCI SPA / PALMUCCI SRL: ONLY role === 'resp_usato'
+ * - PALMUCCI SPA: Responsabile Usato (role === 'resp_usato') OR stefano.palmucci@palmucci.it OR christian.mendola@palmucci.it
+ * - PALMUCCI SRL: Responsabile Usato (role === 'resp_usato') OR stefano.palmucci@palmucci.it
  * Admin / Titolare / Back Office / Sellers are strictly denied for all companies.
  */
 export function canUserCertifyTradeIn(
   userProfile: Pick<UserProfileDoc, 'role' | 'email'>,
   company: TradeInCompany
 ): boolean {
+  if (userProfile.role === 'direttore_amministrativo') {
+    return false;
+  }
   if (company === 'NUOVA 4M SRL') {
     return isNuova4mCertifierEmail(userProfile.email);
   }
-  return userProfile.role === 'resp_usato';
+  if (company === 'PALMUCCI SPA') {
+    return userProfile.role === 'resp_usato' || isPalmucciTradeInCertifierEmail(userProfile.email);
+  }
+  return (
+    userProfile.role === 'resp_usato' || isPalmucciTradeInPrimaryCertifierEmail(userProfile.email)
+  );
 }
 
 const ALLOWED_PHOTO_SLOTS = new Set<TradeInPhotoSlotKey>(
@@ -540,6 +551,10 @@ export function subscribeTradeInWhatsAppConfig(
         onData({
           managerWhatsappNumber:
             typeof raw.managerWhatsappNumber === 'string' ? raw.managerWhatsappNumber : '',
+          palmucciBackupWhatsappNumber:
+            typeof raw.palmucciBackupWhatsappNumber === 'string'
+              ? raw.palmucciBackupWhatsappNumber
+              : '',
           nuova4mPrimaryWhatsappNumber:
             typeof raw.nuova4mPrimaryWhatsappNumber === 'string'
               ? raw.nuova4mPrimaryWhatsappNumber
@@ -553,6 +568,7 @@ export function subscribeTradeInWhatsAppConfig(
       } else {
         onData({
           managerWhatsappNumber: '',
+          palmucciBackupWhatsappNumber: '',
           nuova4mPrimaryWhatsappNumber: '',
           nuova4mBackupWhatsappNumber: '',
         });
@@ -582,12 +598,17 @@ function validateNormalizedWhatsApp(raw: string, fieldLabel: string): string {
 
 export async function saveTradeInWhatsAppConfig(input: {
   managerWhatsappNumber: string;
+  palmucciBackupWhatsappNumber?: string;
   nuova4mPrimaryWhatsappNumber?: string;
   nuova4mBackupWhatsappNumber?: string;
 }): Promise<TradeInWhatsAppConfigDoc> {
   const managerWhatsappNumber = validateNormalizedWhatsApp(
     input.managerWhatsappNumber || '',
-    'Responsabile Usato Palmucci'
+    'Palmucci · Stefano Palmucci'
+  );
+  const palmucciBackupWhatsappNumber = validateNormalizedWhatsApp(
+    input.palmucciBackupWhatsappNumber || '',
+    'Palmucci S.p.A. · Christian Mendola'
   );
   const nuova4mPrimaryWhatsappNumber = validateNormalizedWhatsApp(
     input.nuova4mPrimaryWhatsappNumber || '',
@@ -602,12 +623,14 @@ export async function saveTradeInWhatsAppConfig(input: {
   try {
     await setDoc(doc(db, 'appSettings', 'whatsapp'), {
       managerWhatsappNumber,
+      palmucciBackupWhatsappNumber,
       nuova4mPrimaryWhatsappNumber,
       nuova4mBackupWhatsappNumber,
       updatedAt: serverTimestamp(),
     });
     return {
       managerWhatsappNumber,
+      palmucciBackupWhatsappNumber,
       nuova4mPrimaryWhatsappNumber,
       nuova4mBackupWhatsappNumber,
     };
@@ -649,11 +672,28 @@ export function getTradeInWhatsAppRecipients(
     return list;
   }
 
+  if (company === 'PALMUCCI SPA') {
+    return [
+      {
+        key: 'palmucci_usato',
+        label: 'Sollecita S. Palmucci (Resp. Usato)',
+        shortLabel: 'WA S. Palmucci',
+        phone: config.managerWhatsappNumber || '',
+      },
+      {
+        key: 'christian_mendola',
+        label: 'Sollecita C. Mendola (Alternativa)',
+        shortLabel: 'WA C. Mendola',
+        phone: config.palmucciBackupWhatsappNumber || '',
+      },
+    ];
+  }
+
   return [
     {
       key: 'palmucci_usato',
-      label: 'Avvisa Resp. Usato su WhatsApp',
-      shortLabel: 'WhatsApp',
+      label: 'Avvisa S. Palmucci (Resp. Usato)',
+      shortLabel: 'WA S. Palmucci',
       phone: config.managerWhatsappNumber || '',
     },
   ];
@@ -666,6 +706,7 @@ export function buildTradeInWhatsAppUrl(
   const cleanPhone = normalizeWhatsAppDigits(targetWhatsappNumber);
   const companyLabel = getSuiteCompanyMeta(tradeIn.company).label;
   const isNuova4m = tradeIn.company === 'NUOVA 4M SRL';
+  const isPalmucciSpa = tradeIn.company === 'PALMUCCI SPA';
   const lines = [
     `*${companyLabel.toUpperCase()} — RICHIESTA CERTIFICAZIONE PERMUTA*`,
     `Azienda: ${companyLabel}`,
@@ -691,7 +732,9 @@ export function buildTradeInWhatsAppUrl(
       ? `*CERTIFICATO UFFICIALE:* ${formatEuro(tradeIn.certifiedValue ?? 0)} (Cod. ${tradeIn.certificateCode})`
       : isNuova4m
         ? `Stato: IN ATTESA DI CERTIFICAZIONE NUOVA 4M (M. MUFFI / M. PARENTI)`
-        : `Stato: IN ATTESA DI CERTIFICAZIONE RESP. USATO`,
+        : isPalmucciSpa
+          ? `Stato: IN ATTESA DI CERTIFICAZIONE RESP. USATO (S. PALMUCCI / C. MENDOLA)`
+          : `Stato: IN ATTESA DI CERTIFICAZIONE RESP. USATO (S. PALMUCCI)`,
     '',
     'Apri e certifica direttamente da telefono:',
     buildCertificationDeepLink('permuta', tradeIn.id),

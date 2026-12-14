@@ -17,6 +17,8 @@ import {
 import {
   NUOVA_4M_BACKUP_CERTIFIER_EMAIL,
   NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
+  PALMUCCI_TRADEIN_BACKUP_CERTIFIER_EMAIL,
+  PALMUCCI_TRADEIN_PRIMARY_CERTIFIER_EMAIL,
   TRADE_IN_COMPANIES,
   TRADE_IN_PHOTO_SLOTS,
   TRADE_IN_WORKSHOP_TEST_THRESHOLD,
@@ -93,6 +95,7 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
   //    PALMUCCI SPA / PALMUCCI SRL: ONLY Responsabile Usato (role === 'resp_usato') can certify.
   //    Admin / Titolare / Back Office / Sellers are strictly denied for all 3 companies!
   const isNuova4m = tradeIn.company === 'NUOVA 4M SRL';
+  const isPalmucciSpa = tradeIn.company === 'PALMUCCI SPA';
   const canCertify = canUserCertifyTradeIn(userProfile, tradeIn.company);
   // 2. ONLY Titolare (role === 'titolare') can freeze / unfreeze!
   const canFreeze = userProfile.role === 'titolare';
@@ -384,7 +387,9 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
                   ? `Certificato da ${tradeIn.certifiedByName || 'Certificatore'} · ${formatTs(tradeIn.certifiedAt)}`
                   : isNuova4m
                     ? 'Riservato a M. Muffi o, in alternativa, M. Parenti'
-                    : 'Certificazione riservata al Responsabile Usato'}
+                    : isPalmucciSpa
+                      ? 'Riservato a S. Palmucci o, in alternativa, C. Mendola'
+                      : 'Certificazione riservata al Responsabile Usato'}
               </div>
             </div>
 
@@ -409,7 +414,9 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
                     <span>
                       {isNuova4m
                         ? 'Stampa abilitata esclusivamente dopo la certificazione di Maurizio Muffi o Massimiliano Parenti.'
-                        : 'Stampa abilitata esclusivamente dopo la certificazione del Responsabile Usato.'}
+                        : isPalmucciSpa
+                          ? 'Stampa abilitata esclusivamente dopo la certificazione di Stefano Palmucci o Christian Mendola.'
+                          : 'Stampa abilitata esclusivamente dopo la certificazione del Responsabile Usato.'}
                     </span>
                   </p>
                 )}
@@ -583,6 +590,14 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
                         <strong className="font-mono">{NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}</strong> o,
                         in alternativa, a{' '}
                         <strong className="font-mono">{NUOVA_4M_BACKUP_CERTIFIER_EMAIL}</strong>.
+                      </>
+                    ) : isPalmucciSpa ? (
+                      <>
+                        per <strong>Dott. M. Palmucci S.p.A.</strong> il rilascio del certificato
+                        ufficiale di permuta è consentito esclusivamente a{' '}
+                        <strong className="font-mono">{PALMUCCI_TRADEIN_PRIMARY_CERTIFIER_EMAIL}</strong>{' '}
+                        (Responsabile Usato) o, in alternativa, a{' '}
+                        <strong className="font-mono">{PALMUCCI_TRADEIN_BACKUP_CERTIFIER_EMAIL}</strong>.
                       </>
                     ) : (
                       <>

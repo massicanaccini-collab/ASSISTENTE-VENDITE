@@ -17,9 +17,12 @@ import {
 import {
   NUOVA_4M_BACKUP_CERTIFIER_EMAIL,
   NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
+  PALMUCCI_TRADEIN_BACKUP_CERTIFIER_EMAIL,
+  PALMUCCI_TRADEIN_PRIMARY_CERTIFIER_EMAIL,
   SUITE_ROLE_META,
   TRADE_IN_COMPANIES,
   isNuova4mCertifierEmail,
+  isPalmucciTradeInCertifierEmail,
 } from '../../constants/packages';
 import { isBootstrappedAdminEmail } from '../../services/firestoreService';
 import {
@@ -85,11 +88,13 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
 
   const [whatsAppConfig, setWhatsAppConfig] = useState<TradeInWhatsAppConfigDoc>({
     managerWhatsappNumber: '',
+    palmucciBackupWhatsappNumber: '',
     nuova4mPrimaryWhatsappNumber: '',
     nuova4mBackupWhatsappNumber: '',
   });
   const [showWaSettings, setShowWaSettings] = useState(false);
   const [waDraftPalmucci, setWaDraftPalmucci] = useState('');
+  const [waDraftPalmucciBackup, setWaDraftPalmucciBackup] = useState('');
   const [waDraftNuova4mPrimary, setWaDraftNuova4mPrimary] = useState('');
   const [waDraftNuova4mBackup, setWaDraftNuova4mBackup] = useState('');
   const [waSaving, setWaSaving] = useState(false);
@@ -122,24 +127,30 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
     userProfile.role !== 'referente_bdc' &&
     !isAnyBackOffice;
   const isRespUsato = userProfile.role === 'resp_usato';
+  const isPalmucciCertifier =
+    !isDirettoreAmministrativo && isPalmucciTradeInCertifierEmail(userProfile.email);
   const isNuova4mCertifier = !isDirettoreAmministrativo && isNuova4mCertifierEmail(userProfile.email);
   const canFreeze = userProfile.role === 'titolare';
   const canManageWhatsApp =
-    !isDirettoreAmministrativo && (isRespUsato || userProfile.role === 'admin' || isNuova4mCertifier);
+    !isDirettoreAmministrativo &&
+    (isRespUsato || isPalmucciCertifier || userProfile.role === 'admin' || isNuova4mCertifier);
   const canDeleteTestRows = isBootstrappedAdminEmail(userProfile.email);
 
   const roleCapabilityNote = useMemo(() => {
     if (isDirettoreAmministrativo) {
       return 'Direttore Amministrativo · Consultazione completa in sola lettura senza possibilità di modifica o inserimento.';
     }
-    if (isNuova4mCertifier && isRespUsato) {
+    if (isNuova4mCertifier && (isRespUsato || isPalmucciCertifier)) {
       return 'Certificatore Abilitato · Puoi rilasciare certificati ufficiali per Dott. M. Palmucci S.p.A., Palmucci S.r.l. e Nuova 4M S.r.l.';
     }
     if (isNuova4mCertifier) {
       return 'Certificatore Dedicato Nuova 4M S.r.l. · Abilitato al rilascio dei certificati ufficiali di permuta per Nuova 4M S.r.l.';
     }
     if (isRespUsato) {
-      return 'Responsabile Usato · Abilitato al rilascio dei certificati ufficiali per Dott. M. Palmucci S.p.A. e Palmucci S.r.l. (Nuova 4M riservata a M. Muffi / M. Parenti).';
+      return 'Responsabile Usato · Abilitato al rilascio dei certificati ufficiali per Dott. M. Palmucci S.p.A. (con alternativa C. Mendola) e Palmucci S.r.l. (Nuova 4M riservata a M. Muffi / M. Parenti).';
+    }
+    if (isPalmucciCertifier) {
+      return 'Certificatore Abilitato Dott. M. Palmucci S.p.A. · Puoi rilasciare i certificati ufficiali di permuta per Dott. M. Palmucci S.p.A. in alternativa a Stefano Palmucci.';
     }
     if (canFreeze) {
       return 'Titolare / Direzione · Consultazione in sola lettura con potere di congelamento e blocco pratiche.';
@@ -151,7 +162,15 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
       return 'Amministratore Suite · Gestione impostazioni e inserimento schede; rilascio certificato riservato ai certificatori aziendali.';
     }
     return 'Consulente Vendite · Inserimento schede permuta (3 aziende), invio WhatsApp e stampa certificati post-approvazione.';
-  }, [isDirettoreAmministrativo, isNuova4mCertifier, isRespUsato, canFreeze, isAnyBackOffice, userProfile.role]);
+  }, [
+    isDirettoreAmministrativo,
+    isNuova4mCertifier,
+    isRespUsato,
+    isPalmucciCertifier,
+    canFreeze,
+    isAnyBackOffice,
+    userProfile.role,
+  ]);
 
   useEffect(() => {
     setLoading(true);
@@ -231,6 +250,7 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
     try {
       const saved = await saveTradeInWhatsAppConfig({
         managerWhatsappNumber: waDraftPalmucci,
+        palmucciBackupWhatsappNumber: waDraftPalmucciBackup,
         nuova4mPrimaryWhatsappNumber: waDraftNuova4mPrimary,
         nuova4mBackupWhatsappNumber: waDraftNuova4mBackup,
       });
@@ -286,6 +306,7 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
                 type="button"
                 onClick={() => {
                   setWaDraftPalmucci(whatsAppConfig.managerWhatsappNumber || '');
+                  setWaDraftPalmucciBackup(whatsAppConfig.palmucciBackupWhatsappNumber || '');
                   setWaDraftNuova4mPrimary(whatsAppConfig.nuova4mPrimaryWhatsappNumber || '');
                   setWaDraftNuova4mBackup(whatsAppConfig.nuova4mBackupWhatsappNumber || '');
                   setWaFeedback(null);
@@ -680,18 +701,36 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
                 </div>
               )}
 
-              <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200 space-y-2">
-                <label className="block text-xs font-bold text-[#0B1F42]">
-                  Dott. M. Palmucci S.p.A. / Palmucci S.r.l. — Responsabile Usato
-                </label>
-                <input
-                  type="text"
-                  maxLength={20}
-                  value={waDraftPalmucci}
-                  onChange={(e) => setWaDraftPalmucci(e.target.value)}
-                  placeholder="Es. 393331234567"
-                  className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
-                />
+              <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200 space-y-3">
+                <div className="text-xs font-bold text-[#0B1F42]">
+                  Dott. M. Palmucci S.p.A. / Palmucci S.r.l. — Responsabili Usato
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Stefano Palmucci · Certificatore Principale ({PALMUCCI_TRADEIN_PRIMARY_CERTIFIER_EMAIL})
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={20}
+                    value={waDraftPalmucci}
+                    onChange={(e) => setWaDraftPalmucci(e.target.value)}
+                    placeholder="Es. 393331234567"
+                    className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Christian Mendola · Alternativa Palmucci S.p.A. ({PALMUCCI_TRADEIN_BACKUP_CERTIFIER_EMAIL})
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={20}
+                    value={waDraftPalmucciBackup}
+                    onChange={(e) => setWaDraftPalmucciBackup(e.target.value)}
+                    placeholder="Es. 393330000000"
+                    className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
               </div>
 
               <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-3">

@@ -271,6 +271,11 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                     <strong>Maurizio Muffi</strong> (o, in alternativa,{' '}
                     <strong>Massimiliano Parenti</strong>)
                   </>
+                ) : createdDoc.company === 'PALMUCCI SPA' ? (
+                  <>
+                    <strong>Stefano Palmucci</strong> (o, in alternativa,{' '}
+                    <strong>Christian Mendola</strong>)
+                  </>
                 ) : (
                   <strong>il Responsabile Usato</strong>
                 )}{' '}

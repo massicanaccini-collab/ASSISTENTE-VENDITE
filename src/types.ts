@@ -985,6 +985,7 @@ export interface TradeInPhotoDoc {
 
 export interface TradeInWhatsAppConfigDoc {
   managerWhatsappNumber: string;
+  palmucciBackupWhatsappNumber?: string;
   nuova4mPrimaryWhatsappNumber?: string;
   nuova4mBackupWhatsappNumber?: string;
   updatedAt?: unknown;
