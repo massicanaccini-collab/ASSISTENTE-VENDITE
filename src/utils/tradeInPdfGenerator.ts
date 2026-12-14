@@ -271,60 +271,66 @@ export async function downloadTradeInCertificatePdf(
     `Codice: ${tradeIn.certificateCode} | Certificato il ${formatDateTime(tradeIn.certifiedAt)}`
   );
 
-  // Certified Value Hero Plate (compact for guaranteed 1-page A4 fit with declarations & single signature)
+  // License Plate & Certified Value Hero Plate (compact for guaranteed 1-page A4 fit with declarations & single signature)
+  const heroBoxH = 23.0;
   doc.setFillColor(236, 253, 245);
   doc.setDrawColor(5, 150, 105);
   doc.setLineWidth(0.7);
-  doc.roundedRect(margin, y, contentWidth, 20.5, 2.2, 2.2, 'FD');
+  doc.roundedRect(margin, y, contentWidth, heroBoxH, 2.2, 2.2, 'FD');
   doc.setFillColor(5, 150, 105);
-  doc.rect(margin, y, 3.5, 20.5, 'F');
+  doc.rect(margin, y, 3.5, heroBoxH, 'F');
 
   doc.setTextColor(6, 95, 70);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.1);
+  doc.setFontSize(6.8);
   doc.text(
     isNuova4m
-      ? 'VALORE PERMUTA CERTIFICATO UFFICIALMENTE - NUOVA 4M S.R.L.'
-      : 'VALORE PERMUTA CERTIFICATO UFFICIALMENTE DAL RESPONSABILE USATO',
+      ? 'TARGA VEICOLO IN PERMUTA - CERTIFICAZIONE UFFICIALE NUOVA 4M S.R.L.'
+      : 'TARGA VEICOLO IN PERMUTA - CERTIFICAZIONE UFFICIALE RESPONSABILE USATO',
     margin + 7.5,
-    y + 5.2
+    y + 4.8
   );
 
   doc.setTextColor(11, 31, 66);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18.5);
-  doc.text(formatEuro(tradeIn.certifiedValue), margin + 7.5, y + 13.4);
+  doc.text(safePdfText((tradeIn.licensePlate || '-').trim().toUpperCase()), margin + 7.5, y + 12.2);
+
+  doc.setTextColor(6, 95, 70);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.text(`Valore certificato: ${formatEuro(tradeIn.certifiedValue)}`, margin + 7.5, y + 17.3);
 
   doc.setTextColor(51, 65, 85);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.2);
+  doc.setFontSize(6.8);
   doc.text(
     `Proposto venditore: ${formatEuro(tradeIn.proposedValue)} | Certificato da: ${safePdfText(tradeIn.certifiedByName || 'Responsabile Usato')}`,
     margin + 7.5,
-    y + 18.2
+    y + 21.1
   );
 
   // Anti-tamper code box on right
   doc.setTextColor(6, 95, 70);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6.2);
-  doc.text('CODICE ANTI-MANOMISSIONE', margin + contentWidth - 4, y + 5.6, { align: 'right' });
+  doc.text('CODICE ANTI-MANOMISSIONE', margin + contentWidth - 4, y + 6.2, { align: 'right' });
 
   doc.setTextColor(11, 31, 66);
   doc.setFont('courier', 'bold');
   doc.setFontSize(11);
-  doc.text(safePdfText(tradeIn.certificateCode), margin + contentWidth - 4, y + 11.4, {
+  doc.text(safePdfText(tradeIn.certificateCode), margin + contentWidth - 4, y + 12.2, {
     align: 'right',
   });
 
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(71, 85, 105);
   doc.setFontSize(6.8);
-  doc.text(formatDateTime(tradeIn.certifiedAt), margin + contentWidth - 4, y + 16.5, {
+  doc.text(formatDateTime(tradeIn.certifiedAt), margin + contentWidth - 4, y + 17.5, {
     align: 'right',
   });
 
-  y += 22.8;
+  y += 25.0;
 
   // Section 1: Vehicle & Trade-In Details Grid (9 compact rows = 18 fields)
   doc.setFillColor(11, 31, 66);
