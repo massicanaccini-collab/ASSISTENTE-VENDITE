@@ -296,25 +296,45 @@ export async function createTradeInWithPhotos(input: CreateTradeInInput): Promis
   const tradeInId = generateTradeInId();
   const path = `tradeIns/${tradeInId}`;
 
-  const regDate = input.registrationDate.trim().slice(0, 10);
+  const rawRegDate = (input.registrationDate || '').trim().slice(0, 10);
+  const regDate = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(rawRegDate)
+    ? rawRegDate
+    : new Date().toISOString().slice(0, 10);
   const parsedYear = Number.parseInt(regDate.slice(0, 4), 10);
   const registrationYear =
     Number.isFinite(parsedYear) && parsedYear >= 1950 && parsedYear <= 2035
       ? parsedYear
       : new Date().getFullYear();
 
+  const rawExpectedReturn = (input.expectedReturnDate || '').trim().slice(0, 10);
+  const cleanExpectedReturnDate = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(rawExpectedReturn)
+    ? rawExpectedReturn
+    : '';
+  const cleanResaleChannel: TradeInResaleChannel | undefined =
+    input.resaleChannel === 'Commerciante' || input.resaleChannel === 'Privato'
+      ? input.resaleChannel
+      : undefined;
+  const cleanFuelAndGearbox =
+    (input.fuelAndGearbox || '').trim().slice(0, 100) || 'Benzina · Manuale';
+
   const sanitizedMarkers: TradeInDamageMarker[] = (input.damageMarkers || [])
     .slice(0, 30)
-    .map((m, index) => ({
-      id: String(m.id || `dmg_${index + 1}`).slice(0, 48),
-      x: Math.max(0, Math.min(100, Math.round(Number(m.x) * 10) / 10)),
-      y: Math.max(0, Math.min(100, Math.round(Number(m.y) * 10) / 10)),
-      zone: String(m.zone || 'Carrozzeria').trim().slice(0, 80) || 'Carrozzeria',
-      type:
-        m.type === 'Ammaccatura' || m.type === 'Graffio' || m.type === 'Danno'
-          ? m.type
-          : 'Danno',
-    }));
+    .map((m, index) => {
+      const rawX = Number(m.x);
+      const rawY = Number(m.y);
+      const safeX = Number.isFinite(rawX) ? Math.max(0, Math.min(100, Math.round(rawX * 10) / 10)) : 50;
+      const safeY = Number.isFinite(rawY) ? Math.max(0, Math.min(100, Math.round(rawY * 10) / 10)) : 50;
+      return {
+        id: String(m.id || `dmg_${index + 1}`).slice(0, 48),
+        x: safeX,
+        y: safeY,
+        zone: String(m.zone || 'Carrozzeria').trim().slice(0, 80) || 'Carrozzeria',
+        type:
+          m.type === 'Ammaccatura' || m.type === 'Graffio' || m.type === 'Danno'
+            ? m.type
+            : 'Danno',
+      };
+    });
 
   const photoEntries = (Object.entries(input.photos || {}) as Array<[TradeInPhotoSlotKey, string]>)
     .filter(
@@ -361,10 +381,10 @@ export async function createTradeInWithPhotos(input: CreateTradeInInput): Promis
     registrationDate: regDate,
     registrationYear,
     mileageKm: cleanMileage,
-    fuelAndGearbox: input.fuelAndGearbox.trim().slice(0, 100),
+    fuelAndGearbox: cleanFuelAndGearbox,
     vatRegime: input.vatRegime,
-    resaleChannel: input.resaleChannel,
-    expectedReturnDate: input.expectedReturnDate.trim().slice(0, 10),
+    ...(cleanResaleChannel ? { resaleChannel: cleanResaleChannel } : {}),
+    expectedReturnDate: cleanExpectedReturnDate,
     requiresTowTruck: Boolean(input.requiresTowTruck),
     testedByWorkshopManager: Boolean(input.testedByWorkshopManager),
     isFloodedVehicle: Boolean(input.isFloodedVehicle),

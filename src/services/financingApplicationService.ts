@@ -18,7 +18,7 @@ import {
   isFinancingNuova4mEvaluatorEmail,
   isFinancingPalmucciEvaluatorEmail,
 } from '../constants/packages';
-import { db } from '../firebase';
+import { auth, db } from '../firebase';
 import { isBootstrappedAdminEmail } from './firestoreService';
 import { timestampToMillis } from './vgfService';
 import type {
@@ -119,6 +119,30 @@ export const FINANCING_STATUS_META: Record<
     description: 'Pratica non approvata.',
   },
 };
+
+function resolveActor(userProfile: UserProfileDoc): {
+  uid: string;
+  name: string;
+  email: string;
+} {
+  const uid = (auth.currentUser?.uid || userProfile.uid || '').trim();
+  const name =
+    (
+      userProfile.displayName ||
+      auth.currentUser?.displayName ||
+      userProfile.email ||
+      auth.currentUser?.email ||
+      'Operatore'
+    )
+      .trim()
+      .slice(0, 120) || 'Operatore';
+  const email =
+    (userProfile.email || auth.currentUser?.email || '')
+      .trim()
+      .toLowerCase()
+      .slice(0, 254) || 'utente@palmucci.it';
+  return { uid, name, email };
+}
 
 export function mapConcessionariaToCompany(
   concessionaria: FinancingIstruttoriaData['concessionaria']
@@ -314,7 +338,8 @@ export function subscribeFinancingApplications(
   const unsubs: Unsubscribe[] = [];
 
   // Always subscribe to own seller applications
-  const qOwn = query(colRef, where('sellerUid', '==', userProfile.uid));
+  const actor = resolveActor(userProfile);
+  const qOwn = query(colRef, where('sellerUid', '==', actor.uid));
   unsubs.push(
     onSnapshot(
       qOwn,
@@ -405,6 +430,7 @@ export async function saveFinancingApplicationDraft(
       SECCI: 0,
       ALTRI_DOCUMENTI: 0,
     };
+    const actor = resolveActor(userProfile);
     const newRecord: FinancingApplicationDoc = {
       id,
       protocollo,
@@ -412,8 +438,8 @@ export async function saveFinancingApplicationDraft(
       updatedAt: serverTimestamp(),
       status: 'BOZZA',
       ...meta,
-      sellerUid: userProfile.uid,
-      sellerName: userProfile.displayName.slice(0, 120),
+      sellerUid: actor.uid,
+      sellerName: actor.name,
       docCounts: initialDocCounts,
       totalDocsCount: 0,
       submittedAt: null,
@@ -605,6 +631,7 @@ export async function uploadFinancingApplicationDocument(
     mimeType: prepared.mimeType,
   });
 
+  const actor = resolveActor(userProfile);
   const docRecord: FinancingApplicationDocumentDoc = {
     id: docId,
     applicationId: application.id,
@@ -614,8 +641,8 @@ export async function uploadFinancingApplicationDocument(
     sizeBytes: uploaded.sizeBytes,
     gcsPath: uploaded.gcsPath,
     dataUrl: '',
-    uploadedByUid: userProfile.uid,
-    uploadedByName: userProfile.displayName.slice(0, 120),
+    uploadedByUid: actor.uid,
+    uploadedByName: actor.name,
     createdAt: serverTimestamp(),
   };
 
@@ -758,13 +785,14 @@ export async function updateFinancingApplicationEvaluation(
   evaluatorNotes: string,
   userProfile: UserProfileDoc
 ): Promise<void> {
+  const actor = resolveActor(userProfile);
   const appRef = doc(db, FINANCING_APPS_COLLECTION, applicationId);
   await updateDoc(appRef, {
     status: nextStatus,
     evaluatedAt: serverTimestamp(),
-    evaluatedByUid: userProfile.uid,
-    evaluatedByName: userProfile.displayName.slice(0, 120),
-    evaluatedByEmail: userProfile.email.slice(0, 254),
+    evaluatedByUid: actor.uid,
+    evaluatedByName: actor.name,
+    evaluatedByEmail: actor.email,
     evaluatorNotes: evaluatorNotes.trim().slice(0, 1500),
     updatedAt: serverTimestamp(),
   });
@@ -783,15 +811,15 @@ export async function reopenFinancingApplication(
       'Solo Enrico Gori o l’amministratore possono riaprire un’istruttoria bloccata.'
     );
   }
-  const actorName = (userProfile.displayName || userProfile.email || 'Referente').slice(0, 120);
+  const actor = resolveActor(userProfile);
   const appRef = doc(db, FINANCING_APPS_COLLECTION, application.id);
   await updateDoc(appRef, {
     status: 'IN_VALUTAZIONE',
     evaluatedAt: serverTimestamp(),
-    evaluatedByUid: userProfile.uid,
-    evaluatedByName: actorName,
-    evaluatedByEmail: userProfile.email.slice(0, 254),
-    evaluatorNotes: `Istruttoria riaperta per modifica da ${actorName}`.slice(0, 1500),
+    evaluatedByUid: actor.uid,
+    evaluatedByName: actor.name,
+    evaluatedByEmail: actor.email,
+    evaluatorNotes: `Istruttoria riaperta per modifica da ${actor.name}`.slice(0, 1500),
     updatedAt: serverTimestamp(),
   });
 }

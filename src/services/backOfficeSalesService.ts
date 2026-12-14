@@ -1401,6 +1401,22 @@ export function canModifyBackOfficeVendutoForCompany(
   );
 }
 
+/**
+ * Permesso di inserimento Immatricolato Manuale (fuori Venduto, es. vendite anno precedente):
+ * - Ruolo Back Office abilitato sulla società (Palmucci / Nuova 4M)
+ * - Oppure amministratore proprietario (massi.canaccini@gmail.com)
+ */
+export function canCreateManualImmatricolazioneForCompany(
+  userProfile: UserProfileDoc | null | undefined,
+  company: BackOfficeSaleCompany
+): boolean {
+  if (!userProfile || !userProfile.active) return false;
+  return (
+    canManageBackOfficeContractsPlatform(userProfile, company) ||
+    isBackOfficeOwnerAdmin(userProfile)
+  );
+}
+
 export function canOwnerEditSaleFromFiVenduto(
   userProfile?: UserProfileDoc | null
 ): boolean {
@@ -1592,6 +1608,12 @@ export function isAutoImmatricolazione(
     sale.tipoMovimento === 'AUTO_IMMATRICOLAZIONE_KM0' ||
     sale.tipoMovimento === 'AUTO_IMMATRICOLAZIONE_DEMO'
   );
+}
+
+export function isManualImmatricolazione(
+  sale: Pick<BackOfficeSaleDoc, 'tipoMovimento'>
+): boolean {
+  return sale.tipoMovimento === 'IMMATRICOLAZIONE_MANUALE';
 }
 
 export function isManualFiLiquidazione(
@@ -1961,6 +1983,18 @@ export function getAutoImmatricolazionePrefix(
   return `${year}${kindCode}${brandCode}`;
 }
 
+export function getManualImmatricolazionePrefix(
+  marca: string,
+  dataImmatricolazione?: string
+): string {
+  const year =
+    dataImmatricolazione && /^\d{4}/.test(dataImmatricolazione.trim())
+      ? dataImmatricolazione.trim().slice(0, 4)
+      : String(new Date().getFullYear());
+  const brandCode = getBrandContractCode(marca);
+  return `${year}IM${brandCode}`;
+}
+
 export function isSameRegistrationMonth(
   sale: Pick<BackOfficeSaleDoc, 'meseCompetenza' | 'dataContratto'>,
   referenceYearMonth: string = getCurrentYearMonth()
@@ -2250,7 +2284,7 @@ export async function saveBackOfficeSalesCatalog(
 ): Promise<void> {
   const allowed = options?.isFiCatalogUpdate
     ? isFiManagerUser(userProfile)
-    : canEditBackOfficeSaleForCompany(userProfile, company);
+    : canCreateBackOfficeVendutoForCompany(userProfile, company);
   if (!allowed) {
     throw new Error('Non hai i permessi per aggiornare gli elenchi importati di questa società.');
   }
@@ -3911,6 +3945,126 @@ export async function createManualAutoImmatricolazione(
   }
 }
 
+/**
+ * Registra un Immatricolato Manuale (fuori registro Venduto, diverso da KM0 / Demo)
+ * con gli stessi dati anagrafici, commerciali, veicolo, permuta e servizi del Venduto,
+ * più dati di immatricolazione (Data Immatricolazione, Targa, CCF, Data CCF, OCF) e Campagne.
+ * Entra in b) Immatricolato, nelle statistiche Immatricolato e in c) Incasso Campagne e Premi,
+ * senza alterare il registro o i report del Venduto né F&I Venduto.
+ */
+export async function createManualImmatricolazione(
+  draft: BackOfficeSaleDraft,
+  userProfile: UserProfileDoc
+): Promise<{ id: string; numeroContratto: string }> {
+  if (!canCreateManualImmatricolazioneForCompany(userProfile, draft.company)) {
+    throw new Error(
+      'Non hai i permessi Back Office per inserire un immatricolato manuale per questa società.'
+    );
+  }
+
+  const dataImmatricolazione = cleanDateString(draft.dataImmatricolazione);
+  if (!dataImmatricolazione) {
+    throw new Error('Inserisci una Data Immatricolazione valida.');
+  }
+
+  const manualRef = (draft.numeroContratto || '').trim().toUpperCase().slice(0, 40);
+  if (manualRef && manualRef.length < 6) {
+    throw new Error(
+      'Il numero contratto manuale deve avere almeno 6 caratteri (oppure lascialo vuoto per la numerazione automatica).'
+    );
+  }
+
+  const normalizedDraft: BackOfficeSaleDraft = {
+    ...draft,
+    numeroContratto: manualRef,
+    canaleVendita: 'NUOVO',
+    tipoUsato: '',
+    usatoInCaricoA: '',
+    statoPratica: 'IMMATRICOLATA',
+    dataImmatricolazione,
+    dataConsegna: '',
+  };
+
+  const base = buildValidatedPayload(normalizedDraft);
+  const id = generateSaleId();
+  const salePath = `${BO_SALES_COLLECTION}/${id}`;
+  const saleRef = doc(db, BO_SALES_COLLECTION, id);
+  const actorUid = auth.currentUser?.uid || userProfile.uid;
+  const actorName =
+    (userProfile.displayName || userProfile.email || auth.currentUser?.email || 'Operatore')
+      .trim()
+      .slice(0, 120) || 'Operatore';
+
+  let numeroContratto = manualRef;
+  if (!numeroContratto) {
+    const prefix = getManualImmatricolazionePrefix(base.marca, dataImmatricolazione);
+    const counterId = buildCounterDocId(base.company, prefix);
+    const counterPath = `${BO_SALES_COUNTERS_COLLECTION}/${counterId}`;
+    const counterRef = doc(db, BO_SALES_COUNTERS_COLLECTION, counterId);
+
+    try {
+      numeroContratto = await runTransaction(db, async (tx) => {
+        const counterSnap = await tx.get(counterRef);
+        const rawSeq = counterSnap.exists() ? Number(counterSnap.data()?.lastSeq ?? 0) : 0;
+        const prevSeq = Number.isFinite(rawSeq) && rawSeq >= 0 ? Math.floor(rawSeq) : 0;
+        const nextSeq = prevSeq + 1;
+        const generatedCode = `${prefix}${String(nextSeq).padStart(4, '0')}`;
+
+        if (counterSnap.exists()) {
+          tx.update(counterRef, {
+            lastSeq: nextSeq,
+            updatedByUid: actorUid,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          tx.set(counterRef, {
+            id: counterId,
+            company: base.company,
+            prefix,
+            lastSeq: nextSeq,
+            updatedByUid: actorUid,
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        return generatedCode;
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, counterPath);
+      throw err;
+    }
+  }
+
+  const payload = {
+    id,
+    ...base,
+    numeroContratto,
+    tipoMovimento: 'IMMATRICOLAZIONE_MANUALE' as BackOfficeContractMovementType,
+    fiFinanziaria: '',
+    fiImportoFinanziato: 0,
+    fiDurataMesi: 0,
+    fiServizi: '',
+    fiRemunerativita: 0,
+    fiNote: '',
+    fiUpdatedByUid: '',
+    fiUpdatedByName: '',
+    createdByUid: actorUid,
+    createdByName: actorName,
+    updatedByUid: actorUid,
+    updatedByName: actorName,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(saleRef, payload);
+    return { id, numeroContratto };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, salePath);
+    throw err;
+  }
+}
+
 export async function updateBackOfficeSale(
   saleId: string,
   draft: BackOfficeSaleDraft,
@@ -5322,7 +5476,9 @@ export function exportBackOfficeSalesToExcel(
               ? 'AUTO-IMMATRICOLAZIONE KM0'
               : s.tipoMovimento === 'AUTO_IMMATRICOLAZIONE_DEMO'
                 ? 'AUTO-IMMATRICOLAZIONE DEMO'
-                : 'CONTRATTO',
+                : s.tipoMovimento === 'IMMATRICOLAZIONE_MANUALE'
+                  ? 'IMMATRICOLATO MANUALE (FUORI VENDUTO)'
+                  : 'CONTRATTO',
     'Rif. Origine / Storno':
       s.contrattoOrigineNumero || s.stornoNumeroContratto || s.nuovoContrattoNumero || '',
     'Data Contratto': s.dataContratto,

@@ -351,7 +351,7 @@ service cloud.firestore {
         && inviteId is string
         && isValidId(inviteId)
         && exists(/databases/$(database)/documents/role_invites/$(inviteId))
-        && get(/databases/$(database)/documents/role_invites/$(inviteId)).data.email == request.auth.token.email
+        && get(/databases/$(database)/documents/role_invites/$(inviteId)).data.email.lower() == request.auth.token.email.lower()
         && get(/databases/$(database)/documents/role_invites/$(inviteId)).data.role == claimedRole
         && get(/databases/$(database)/documents/role_invites/$(inviteId)).data.allowedApps == claimedApps
         && get(/databases/$(database)/documents/role_invites/$(inviteId)).data.canManageExcel == claimedExcel;
@@ -364,7 +364,7 @@ service cloud.firestore {
         && inviteId is string
         && isValidId(inviteId)
         && exists(/databases/$(database)/documents/role_invites/$(inviteId))
-        && get(/databases/$(database)/documents/role_invites/$(inviteId)).data.email == request.auth.token.email
+        && get(/databases/$(database)/documents/role_invites/$(inviteId)).data.email.lower() == request.auth.token.email.lower()
         && get(/databases/$(database)/documents/role_invites/$(inviteId)).data.role == claimedRole;
     }
 
@@ -963,10 +963,10 @@ service cloud.firestore {
     // =========================================================================
     match /role_invites/{inviteId} {
       allow get: if isSignedIn() && isValidId(inviteId) && (
-        isAdmin() || (request.auth.token.email is string && (resource == null || resource.data.email == request.auth.token.email))
+        isAdmin() || (request.auth.token.email is string && (resource == null || resource.data.email.lower() == request.auth.token.email.lower()))
       );
       allow list: if isSignedIn() && (
-        isBootstrappedAdmin() || (request.auth.token.email is string && resource.data.email == request.auth.token.email)
+        isAdmin() || (request.auth.token.email is string && resource.data.email.lower() == request.auth.token.email.lower())
       );
 
       allow create: if isSignedIn()
@@ -998,14 +998,15 @@ service cloud.firestore {
     // =========================================================================
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
 
       allow create: if isSignedIn()
         && isValidId(userId)
         && isValidUserProfile(incoming())
         && isOwner(userId)
         && incoming().uid == request.auth.uid
-        && incoming().email == request.auth.token.email
+        && request.auth.token.email is string
+        && incoming().email.lower() == request.auth.token.email.lower()
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
@@ -1083,6 +1084,7 @@ service cloud.firestore {
             && (
               (isBootstrappedAdmin() && incoming().role == 'admin' && incoming().active == true)
               || (incoming().active == true && hasMatchingStaffInvite(incoming().inviteId, incoming().role))
+              || (hasUserDoc() && getUserDoc().active == incoming().active && getUserDoc().role == incoming().role)
               || (incoming().role == 'venditore' && incoming().active == false)
             )
           )
@@ -1112,7 +1114,7 @@ service cloud.firestore {
     // =========================================================================
     match /admins/{adminUid} {
       allow get: if isSignedIn() && isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
-      allow list: if isBootstrappedAdmin() && resource.data.uid is string;
+      allow list: if isAdmin() && resource.data.uid is string;
 
       allow create: if isSignedIn()
         && isValidId(adminUid)
@@ -1313,8 +1315,7 @@ service cloud.firestore {
     // =========================================================================
     match /whatsapp_confermatori/{side} {
       allow get: if isNonBdcActiveSuiteUser()
-        && side in ['nuovo', 'usato', 'nuova4m_muffi', 'nuova4m_parenti']
-        && (isAdmin() || isStaffActive() || isNuova4mCertifier());
+        && side in ['nuovo', 'usato', 'nuova4m_muffi', 'nuova4m_parenti'];
       allow list: if false;
 
       allow create, update: if isActiveSuiteUser()
@@ -1412,6 +1413,9 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && (
             canCreateVgfRole()
+            || isNuova4mCertifier()
+            || isRespNuovo()
+            || isRespUsato()
             || (isTitolare() && incoming().azione in ['CERTIFICATO_CONGELATO', 'CERTIFICATO_SCONGELATO'])
           )
           && exists(/databases/$(database)/documents/vgf_requests/$(requestId))
@@ -1621,7 +1625,7 @@ service cloud.firestore {
         && data.mileageKm is number && data.mileageKm >= 0 && data.mileageKm <= 2000000
         && data.fuelAndGearbox is string && data.fuelAndGearbox.size() >= 1 && data.fuelAndGearbox.size() <= 100
         && data.vatRegime in ['IVA del Margine', 'IVA 22%', 'IVA Detr. 40%']
-        && (!('resaleChannel' in data) || data.resaleChannel in ['Commerciante', 'Privato'])
+        && (!('resaleChannel' in data) || data.resaleChannel in ['', 'Commerciante', 'Privato'])
         && (!('expectedReturnDate' in data) || data.expectedReturnDate == '' || (data.expectedReturnDate is string && data.expectedReturnDate.size() == 10 && data.expectedReturnDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
         && (!('requiresTowTruck' in data) || data.requiresTowTruck is bool)
         && (!('testedByWorkshopManager' in data) || data.testedByWorkshopManager is bool)
@@ -1634,10 +1638,10 @@ service cloud.firestore {
         && isValidDamageMarkers(data.damageMarkers)
         && data.conditionNotes is string && data.conditionNotes.size() <= 1200
         && data.proposedValue is number && data.proposedValue >= 0 && data.proposedValue <= 10000000
-        && (!('customerSignature' in data) || data.customerSignature == null || (data.customerSignature is string && data.customerSignature.size() >= 30 && data.customerSignature.size() <= 200000 && data.customerSignature[0:11] == 'data:image/'))
+        && (!('customerSignature' in data) || data.customerSignature == null || data.customerSignature == '' || (data.customerSignature is string && data.customerSignature.size() >= 30 && data.customerSignature.size() <= 200000 && data.customerSignature[0:11] == 'data:image/'))
         && data.photoSlots is list
         && data.photoSlots.size() <= 9
-        && data.photoSlots.hasOnly(allowedTradeInPhotoSlots())
+        && (data.photoSlots.size() == 0 || data.photoSlots.hasOnly(allowedTradeInPhotoSlots()))
         && data.photoCount is number && data.photoCount == data.photoSlots.size()
         && (data.certifiedValue == null || (data.certifiedValue is number && data.certifiedValue >= 0 && data.certifiedValue <= 10000000))
         && data.managerNotes is string && data.managerNotes.size() <= 1500
@@ -2519,7 +2523,7 @@ service cloud.firestore {
         && d.importoDaFinanziare is number && d.importoDaFinanziare >= 0 && d.importoDaFinanziare <= 1000000
         && d.numeroRate is string && d.numeroRate.size() <= 30
         && d.importoRata is number && d.importoRata >= 0 && d.importoRata <= 100000
-        && d.payload is map && d.payload.size() >= 10 && d.payload.size() <= 40
+        && d.payload is map && d.payload.size() >= 10 && d.payload.size() <= 50
         && isValidFinancingDocCounts(d.docCounts, d.totalDocsCount)
         && isValidFinancingEvaluatorsForCompany(d.company, d.assignedEvaluatorEmails);
     }
@@ -2957,7 +2961,7 @@ service cloud.firestore {
           && d.modello is string && d.modello.size() >= 1 && d.modello.size() <= 120
           && d.modalitaPagamento in ['CONTANTI', 'FINANZIAMENTO', 'LEASING', 'NOLEGGIO']
           && d.get('fatturato', 0) is number
-          && d.get('tipoMovimento', 'NORMALE') in ['NORMALE', 'STORNO_VARIAZIONE', 'STORNO_ANNULLAMENTO', 'VARIAZIONE', 'AUTO_IMMATRICOLAZIONE_KM0', 'AUTO_IMMATRICOLAZIONE_DEMO', 'LIQUIDAZIONE_MANUALE_FI']
+          && d.get('tipoMovimento', 'NORMALE') in ['NORMALE', 'STORNO_VARIAZIONE', 'STORNO_ANNULLAMENTO', 'VARIAZIONE', 'AUTO_IMMATRICOLAZIONE_KM0', 'AUTO_IMMATRICOLAZIONE_DEMO', 'IMMATRICOLAZIONE_MANUALE', 'LIQUIDAZIONE_MANUALE_FI']
           && d.get('campagne', []) is list && d.get('campagne', []).size() <= 12
           && d.get('serviziAccessori', []) is list && d.get('serviziAccessori', []).size() <= 20
           && d.get('statoRipianamento', 'NESSUNA') in ['NESSUNA', 'DA_GESTIRE', 'IN_ATTESA_CASA_MADRE', 'PARZIALE', 'SALDATO', 'CONTESTATO']
@@ -3054,7 +3058,7 @@ service cloud.firestore {
         && (
           canWriteBackOfficeSaleCompany(incoming().company)
           || (isBootstrappedAdmin() && incoming().company == 'NUOVA 4M SRL')
-          || (isBootstrappedAdmin() && incoming().get('tipoMovimento', '') in ['VARIAZIONE', 'STORNO_VARIAZIONE', 'STORNO_ANNULLAMENTO'])
+          || (isBootstrappedAdmin() && incoming().get('tipoMovimento', '') in ['VARIAZIONE', 'STORNO_VARIAZIONE', 'STORNO_ANNULLAMENTO', 'IMMATRICOLAZIONE_MANUALE'])
           || (isAdmin() && incoming().get('tipoMovimento', '') == 'LIQUIDAZIONE_MANUALE_FI')
         )
         && isValidBackOfficeSaleCreate(incoming(), saleId);
@@ -3145,7 +3149,7 @@ service cloud.firestore {
 
       function canWriteBackOfficeCatalogId(id) {
         return (id == 'palmucci_spa' && canWriteBackOfficeSaleCompany('PALMUCCI SPA'))
-          || (id == 'nuova_4m_srl' && canWriteBackOfficeSaleCompany('NUOVA 4M SRL'));
+          || (id == 'nuova_4m_srl' && (canWriteBackOfficeSaleCompany('NUOVA 4M SRL') || isBootstrappedAdmin()));
       }
 
       function isValidBackOfficeCatalogPayload(d, id) {

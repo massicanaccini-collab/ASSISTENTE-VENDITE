@@ -228,10 +228,11 @@ export function subscribeVgfRequests(
     onData(sorted);
   };
 
-  const qOwn = query(collection(db, 'vgf_requests'), where('venditoreUid', '==', userProfile.uid));
+  const currentUid = auth.currentUser?.uid || userProfile.uid;
+  const qOwn = query(collection(db, 'vgf_requests'), where('venditoreUid', '==', currentUid));
   const qReviewer = query(
     collection(db, 'vgf_requests'),
-    where('reviewerUids', 'array-contains', userProfile.uid)
+    where('reviewerUids', 'array-contains', currentUid)
   );
 
   const unsubOwn = onSnapshot(
@@ -908,12 +909,13 @@ export async function saveWhatsAppContact(params: {
 }): Promise<void> {
   const ref = doc(db, 'whatsapp_confermatori', params.side);
   try {
+    const safeActorUid = (auth.currentUser?.uid || params.actorUid || '').trim().slice(0, 128);
     await setDoc(ref, {
       side: params.side,
-      responsabileUid: params.responsabileUid.trim().slice(0, 128),
-      responsabileNome: params.responsabileNome.trim().slice(0, 120),
-      telefono: params.telefono.trim().slice(0, 32),
-      updatedByUid: params.actorUid,
+      responsabileUid: (params.responsabileUid || '').trim().slice(0, 128) || safeActorUid,
+      responsabileNome: (params.responsabileNome || '').trim().slice(0, 120) || 'Referente',
+      telefono: (params.telefono || '').trim().slice(0, 32),
+      updatedByUid: safeActorUid,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

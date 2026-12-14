@@ -393,21 +393,24 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
                 Nessuna pratica trovata
               </h2>
               <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-                Avvia una nuova pratica di finanziamento, salvala e carica i documenti del cliente
-                per inviarla in valutazione.
+                {canCreate
+                  ? 'Avvia una nuova pratica di finanziamento, salvala e carica i documenti del cliente per inviarla in valutazione.'
+                  : 'Non sono presenti pratiche di finanziamento corrispondenti ai filtri selezionati.'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setEditingApp(null);
-                setMode('new');
-              }}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0B1F42] hover:bg-[#B00014] text-white text-xs font-bold transition-colors cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Crea Prima Pratica</span>
-            </button>
+            {canCreate && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingApp(null);
+                  setMode('new');
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0B1F42] hover:bg-[#B00014] text-white text-xs font-bold transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Crea Prima Pratica</span>
+              </button>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">

@@ -1228,6 +1228,7 @@ export type BackOfficeContractMovementType =
   | 'VARIAZIONE'
   | 'AUTO_IMMATRICOLAZIONE_KM0'
   | 'AUTO_IMMATRICOLAZIONE_DEMO'
+  | 'IMMATRICOLAZIONE_MANUALE'
   | 'LIQUIDAZIONE_MANUALE_FI';
 
 export interface BackOfficeCampaignPaymentItem {

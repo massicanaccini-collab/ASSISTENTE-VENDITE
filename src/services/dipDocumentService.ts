@@ -11,7 +11,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { ALL_DIP_PROVIDER_IDS } from '../data/dipCatalogData';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import type {
   DipDocumentDoc,
   DipPolicyCategory,
@@ -182,8 +182,17 @@ export async function createDipDocument(
     sizeBytes,
     gcsPath,
     dataUrl: '',
-    uploadedByUid: userProfile.uid,
-    uploadedByName: (userProfile.displayName || userProfile.email).trim().slice(0, 120),
+    uploadedByUid: (auth.currentUser?.uid || userProfile.uid || '').trim(),
+    uploadedByName:
+      (
+        userProfile.displayName ||
+        auth.currentUser?.displayName ||
+        userProfile.email ||
+        auth.currentUser?.email ||
+        'Amministratore'
+      )
+        .trim()
+        .slice(0, 120) || 'Amministratore',
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };

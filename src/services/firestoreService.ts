@@ -232,7 +232,7 @@ export async function syncSuiteUserProfile(user: User): Promise<UserProfileDoc |
           : 'Massimiliano Canaccini';
       const payload = {
         uid: user.uid,
-        email: tokenEmail.slice(0, 254),
+        email: normalizedEmail.slice(0, 254),
         displayName,
         role: 'admin' as SuiteRole,
         sede: SEDI_OPTIONS[0],
@@ -285,7 +285,7 @@ export async function syncSuiteUserProfile(user: User): Promise<UserProfileDoc |
 
       const userPayload: Record<string, unknown> = {
         uid: user.uid,
-        email: tokenEmail.slice(0, 254),
+        email: normalizedEmail.slice(0, 254),
         displayName,
         role: matchedInvite.role,
         sede,
@@ -320,7 +320,7 @@ export async function syncSuiteUserProfile(user: User): Promise<UserProfileDoc |
     // 4. Uninvited self-registration: locked pending Admin authorization
     await setDoc(userRef, {
       uid: user.uid,
-      email: tokenEmail.slice(0, 254),
+      email: normalizedEmail.slice(0, 254),
       displayName: fallbackName,
       role: 'venditore',
       sede: SEDI_OPTIONS[0],

@@ -18,6 +18,7 @@ import {
   isEligibleForImmatricolatoStats,
   isFiPaymentMethod,
   isManualFiLiquidazione,
+  isManualImmatricolazione,
   isStornoContract,
 } from './backOfficeSalesService';
 
@@ -474,7 +475,13 @@ export function computeBackOfficeAnalytics(
   // 1. PASSATA VENDUTO NETTO (contratti clienti — esclude auto-immatricolazioni)
   // --------------------------------------------------------------------------
   for (const s of sales) {
-    if (isAutoImmatricolazione(s) || isManualFiLiquidazione(s)) continue;
+    if (
+      isAutoImmatricolazione(s) ||
+      isManualImmatricolazione(s) ||
+      isManualFiLiquidazione(s)
+    ) {
+      continue;
+    }
     if (!matchesSede(s, filters)) continue;
 
     const saleMonth = s.meseCompetenza || s.dataContratto?.slice(0, 7) || '';

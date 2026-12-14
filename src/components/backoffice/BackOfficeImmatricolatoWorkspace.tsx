@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Download,
   FileCheck2,
+  Pencil,
   Plus,
   Printer,
   Save,
@@ -21,9 +22,12 @@ import {
   BO_SALE_CHANNEL_LABELS,
   BO_SALE_COMPANY_META,
   MAX_CAMPAIGNS_PER_SALE,
+  canCreateManualImmatricolazioneForCompany,
   canEditBackOfficeSaleForCompany,
+  canModifyBackOfficeVendutoForCompany,
   createEmptyCampaignItem,
   createEmptySalesCatalog,
+  createManualImmatricolazione,
   deleteBackOfficeSale,
   exportBackOfficeSalesToExcel,
   getAllowedBackOfficeSaleCompanies,
@@ -33,12 +37,14 @@ import {
   isContractReversed,
   isCountedAsImmatricolata,
   isEligibleForImmatricolatoStats,
+  isManualImmatricolazione,
   isSoldKm0Contract,
   isStornoContract,
   subscribeBackOfficeSales,
   subscribeBackOfficeSalesCatalog,
   updateBackOfficeSale,
 } from '../../services/backOfficeSalesService';
+import { subscribeActiveStaffDirectory } from '../../services/vgfService';
 import type {
   BackOfficeCampaignType,
   BackOfficeSaleCampaignItem,
@@ -47,16 +53,19 @@ import type {
   BackOfficeSaleDraft,
   BackOfficeSalePracticeStatus,
   BackOfficeSalesCatalogDoc,
+  StaffDirectoryEntryDoc,
   UserProfileDoc,
 } from '../../types';
 import { DealershipCompanyLogo } from '../BrandLogos';
+import { BackOfficeCatalogModal } from './BackOfficeCatalogModal';
 import { BackOfficeManualAutoRegModal } from './BackOfficeManualAutoRegModal';
+import { BackOfficeSaleFormModal } from './BackOfficeSaleFormModal';
 
 interface BackOfficeImmatricolatoWorkspaceProps {
   userProfile: UserProfileDoc;
 }
 
-type RegistrationViewFilter = 'IMMATRICOLATE' | 'KM0_DEMO' | 'IN_ATTESA' | 'TUTTE';
+type RegistrationViewFilter = 'IMMATRICOLATE' | 'MANUALI' | 'KM0_DEMO' | 'IN_ATTESA' | 'TUTTE';
 
 function formatEuro(value: number): string {
   return new Intl.NumberFormat('it-IT', {
@@ -147,6 +156,77 @@ function saleDocToDraft(sale: BackOfficeSaleDoc): BackOfficeSaleDraft {
   };
 }
 
+function createInitialManualImmatricolatoDraft(
+  company: BackOfficeSaleCompany
+): BackOfficeSaleDraft {
+  const meta = BO_SALE_COMPANY_META[company];
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    company,
+    numeroContratto: '',
+    dataContratto: today,
+    canaleVendita: 'NUOVO',
+    tipoUsato: '',
+    usatoInCaricoA: '',
+    tipoVendita: company === 'NUOVA 4M SRL' ? 'VENDITA_DIRETTA' : '',
+    statoPratica: 'IMMATRICOLATA',
+    codiceCliente: '',
+    clienteNome: '',
+    comuneResidenza: '',
+    provinciaResidenza: '',
+    clienteTelefono: '',
+    clienteEmail: '',
+    venditoreNome: '',
+    hasMediazione: false,
+    salonistaNome: '',
+    sede: meta.defaultSede,
+    marca: meta.brands[0] || '',
+    codiceMvs: '',
+    modello: '',
+    codiceModello: '',
+    allestimento: '',
+    codiceAllestimento: '',
+    disponibilitaVeicolo: 'STOCK',
+    telaio: '',
+    targa: '',
+    dataImmatricolazione: today,
+    numeroCcf: '',
+    dataCcf: '',
+    dataConsegna: '',
+    serviziAccessori: [],
+    modalitaPagamento: 'CONTANTI',
+    finanziaria: '',
+    prezzoListino: 0,
+    prezzoVendita: 0,
+    fatturato: 0,
+    delta: 0,
+    scontoApplicato: 0,
+    hasPermuta: false,
+    valorePermuta: 0,
+    hasRottamazione: false,
+    permutaMarca: '',
+    permutaModello: '',
+    permutaTarga: '',
+    permutaDataImmatricolazione: '',
+    permutaDestinazione: '',
+    permutaIntestatarioDiverso: false,
+    permutaGradoParentela: '',
+    permutaIntestatarioNome: '',
+    dataOcf: '',
+    importoFatturaAcquisto: 0,
+    fiFinanziaria: '',
+    fiImportoFinanziato: 0,
+    fiDurataMesi: 0,
+    fiServizi: '',
+    fiRemunerativita: 0,
+    fiNote: '',
+    fiUpdatedByUid: '',
+    fiUpdatedByName: '',
+    campagne: [createEmptyCampaignItem()],
+    noteBackOffice: '',
+  };
+}
+
 export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoWorkspaceProps> = ({
   userProfile,
 }) => {
@@ -161,9 +241,27 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
   const [catalog, setCatalog] = useState<BackOfficeSalesCatalogDoc>(() =>
     createEmptySalesCatalog(allowedCompanies[0] || 'PALMUCCI SPA')
   );
+  const [staffList, setStaffList] = useState<StaffDirectoryEntryDoc[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [manualModalOpen, setManualModalOpen] = useState(false);
+
+  // Full manual immatricolazione (fuori Venduto, diverso da KM0/Demo) modal state
+  const [manualImmModalOpen, setManualImmModalOpen] = useState(false);
+  const [manualImmEditingId, setManualImmEditingId] = useState<string | null>(null);
+  const [manualImmDraft, setManualImmDraft] = useState<BackOfficeSaleDraft>(() =>
+    createInitialManualImmatricolatoDraft(allowedCompanies[0] || 'PALMUCCI SPA')
+  );
+  const [manualImmSaving, setManualImmSaving] = useState(false);
+  const [manualImmDeleting, setManualImmDeleting] = useState(false);
+  const [manualImmFormError, setManualImmFormError] = useState<string | null>(null);
+  const [manualImmConfirmDelete, setManualImmConfirmDelete] = useState(false);
+
+  // Catalog import modal shortcut from full form
+  const [catalogModalOpen, setCatalogModalOpen] = useState(false);
+  const [catalogModalTab, setCatalogModalTab] = useState<
+    'venditori' | 'salonisti' | 'modelli' | 'servizi'
+  >('modelli');
 
   // Contract number recall state
   const [recallInput, setRecallInput] = useState('');
@@ -215,11 +313,108 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
     };
   }, [activeCompany]);
 
+  useEffect(() => {
+    const unsub = subscribeActiveStaffDirectory(
+      (list) => setStaffList(list),
+      () => {}
+    );
+    return () => unsub();
+  }, []);
+
   const canEditActiveCompany = canEditBackOfficeSaleForCompany(userProfile, activeCompany);
+  const canCreateManualImm = canCreateManualImmatricolazioneForCompany(userProfile, activeCompany);
+  const canModifyManualImm = canModifyBackOfficeVendutoForCompany(userProfile, activeCompany);
   const isOwnerAdmin = useMemo(() => isBackOfficeOwnerAdmin(userProfile), [userProfile]);
   const [ownerDeleteTarget, setOwnerDeleteTarget] = useState<BackOfficeSaleDoc | null>(null);
   const [ownerDeleting, setOwnerDeleting] = useState(false);
   const companyMeta = BO_SALE_COMPANY_META[activeCompany];
+
+  const handleOpenCreateManualImm = () => {
+    setManualImmEditingId(null);
+    setManualImmDraft(createInitialManualImmatricolatoDraft(activeCompany));
+    setManualImmFormError(null);
+    setManualImmConfirmDelete(false);
+    setManualImmModalOpen(true);
+  };
+
+  const handleOpenEditManualImm = (sale: BackOfficeSaleDoc) => {
+    setManualImmEditingId(sale.id);
+    setManualImmDraft(saleDocToDraft(sale));
+    setManualImmFormError(null);
+    setManualImmConfirmDelete(false);
+    setManualImmModalOpen(true);
+  };
+
+  const handleSubmitManualImm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setManualImmFormError(null);
+    if (!manualImmDraft.dataImmatricolazione?.trim()) {
+      setManualImmFormError('Inserisci la Data Immatricolazione.');
+      return;
+    }
+    setManualImmSaving(true);
+    try {
+      if (manualImmEditingId) {
+        const updatedDraft: BackOfficeSaleDraft = {
+          ...manualImmDraft,
+          canaleVendita: 'NUOVO',
+          tipoUsato: '',
+          usatoInCaricoA: '',
+          statoPratica: 'IMMATRICOLATA',
+          dataConsegna: '',
+        };
+        await updateBackOfficeSale(manualImmEditingId, updatedDraft, userProfile, {
+          preserveExistingFiFields: true,
+        });
+        if (selectedSaleId === manualImmEditingId) {
+          setDraft(updatedDraft);
+        }
+        setManualImmModalOpen(false);
+        setFeedbackMsg(
+          `Immatricolato manuale ${updatedDraft.numeroContratto} aggiornato con successo.`
+        );
+      } else {
+        const result = await createManualImmatricolazione(manualImmDraft, userProfile);
+        setManualImmModalOpen(false);
+        setViewFilter('IMMATRICOLATE');
+        setFeedbackMsg(
+          `Immatricolato manuale (${result.numeroContratto}) registrato con successo: visibile in b) Immatricolato e c) Incasso Campagne e Premi (fuori dal registro Venduto).`
+        );
+      }
+    } catch (err) {
+      setManualImmFormError(
+        err instanceof Error
+          ? err.message
+          : 'Errore durante il salvataggio dell’immatricolato manuale.'
+      );
+    } finally {
+      setManualImmSaving(false);
+    }
+  };
+
+  const handleDeleteManualImmFromModal = async () => {
+    if (!manualImmEditingId || !isOwnerAdmin) return;
+    setManualImmDeleting(true);
+    setManualImmFormError(null);
+    try {
+      await deleteBackOfficeSale(manualImmEditingId, manualImmDraft.company, userProfile);
+      if (selectedSaleId === manualImmEditingId) {
+        setSelectedSaleId(null);
+        setDraft(null);
+      }
+      setManualImmModalOpen(false);
+      setManualImmConfirmDelete(false);
+      setFeedbackMsg(
+        `Immatricolato manuale ${manualImmDraft.numeroContratto} eliminato definitivamente.`
+      );
+    } catch (err) {
+      setManualImmFormError(
+        err instanceof Error ? err.message : 'Errore durante l’eliminazione definitiva.'
+      );
+    } finally {
+      setManualImmDeleting(false);
+    }
+  };
 
   const handleConfirmOwnerDelete = async () => {
     if (!ownerDeleteTarget || !isOwnerAdmin) return;
@@ -246,7 +441,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
   };
 
   // Exclude storni negativi, cancelled/superseded contracts, AND sold KM0 contracts
-  // (sold KM0 vehicles were already registered previously; only manual KM0/Demo auto-registrations count here)
+  // (sold KM0 vehicles were already registered previously; only manual KM0/Demo auto-registrations and Nuovo/Manual Immatricolazioni count here)
   const activeSales = useMemo(
     () => sales.filter((s) => isEligibleForImmatricolatoStats(s)),
     [sales]
@@ -257,6 +452,11 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
     [activeSales, selectedSaleId]
   );
   const selectedSaleIsAutoReg = selectedSaleDoc ? isAutoImmatricolazione(selectedSaleDoc) : false;
+  const selectedSaleIsManualImm = selectedSaleDoc
+    ? isManualImmatricolazione(selectedSaleDoc)
+    : false;
+  const canEditRecalled =
+    canEditActiveCompany || (selectedSaleIsManualImm && canModifyManualImm);
 
   // Instant suggestions for contract recall input
   const recallSuggestions = useMemo(() => {
@@ -352,7 +552,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
 
   const handleSaveRecalledContract = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedSaleId || !draft || !canEditActiveCompany) return;
+    if (!selectedSaleId || !draft || !canEditRecalled) return;
     setSaving(true);
     setSaveError(null);
     setFeedbackMsg(null);
@@ -374,6 +574,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
 
       await updateBackOfficeSale(selectedSaleId, updatedDraft, userProfile, {
         allowKm0Campaigns: selectedSaleIsAutoReg,
+        preserveExistingFiFields: true,
       });
       setDraft(updatedDraft);
       setFeedbackMsg(
@@ -434,7 +635,9 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
       .filter((s) => {
         const imm = isSaleImmatricolata(s);
         const autoReg = isAutoImmatricolazione(s);
+        const manualImm = isManualImmatricolazione(s);
         if (viewFilter === 'IMMATRICOLATE' && !imm) return false;
+        if (viewFilter === 'MANUALI' && !manualImm) return false;
         if (viewFilter === 'KM0_DEMO' && !autoReg) return false;
         if (viewFilter === 'IN_ATTESA' && imm) return false;
 
@@ -458,6 +661,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
           s.dataCcf,
           s.venditoreNome,
           getAutoImmatricolazioneLabel(s),
+          manualImm ? 'Immatricolato Manuale Fuori Venduto' : '',
         ]
           .filter(Boolean)
           .join(' ')
@@ -473,6 +677,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
 
   const kpis = useMemo(() => {
     let immatricolate = 0;
+    let manuali = 0;
     let km0Demo = 0;
     let inAttesa = 0;
     let conCcf = 0;
@@ -480,11 +685,12 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
     for (const s of activeSales) {
       if (isSaleImmatricolata(s)) immatricolate += 1;
       else inAttesa += 1;
+      if (isManualImmatricolazione(s)) manuali += 1;
       if (isAutoImmatricolazione(s)) km0Demo += 1;
       if (s.numeroCcf?.trim() || s.dataCcf?.trim()) conCcf += 1;
     }
 
-    return { immatricolate, km0Demo, inAttesa, conCcf };
+    return { immatricolate, manuali, km0Demo, inAttesa, conCcf };
   }, [activeSales]);
 
   return (
@@ -503,11 +709,10 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 max-w-3xl">
               Richiama un contratto per inserire <strong>CCF</strong>, <strong>Data CCF</strong>,{' '}
-              <strong>Targa</strong> e <strong>Telaio</strong>, oppure inserisci a mano le
-              immatricolazioni mensili <strong>KM0 / Demo</strong> intestate a{' '}
-              <strong>{companyMeta.societa}</strong>. Le vendite <strong>Km Zero</strong> e{' '}
-              <strong>Usato</strong> sono escluse automaticamente dal conteggio e dalle statistiche
-              immatricolazioni.
+              <strong>Targa</strong> e <strong>Telaio</strong>, inserisci un{' '}
+              <strong>Immatricolato Manuale</strong> (diverso da KM0, per vendite non in carico sul
+              Venduto come l&apos;anno precedente) oppure registra le auto-immatricolazioni{' '}
+              <strong>KM0 / Demo</strong> intestate a <strong>{companyMeta.societa}</strong>.
             </p>
           </div>
 
@@ -536,6 +741,17 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
               </div>
             )}
 
+            {canCreateManualImm && (
+              <button
+                type="button"
+                onClick={handleOpenCreateManualImm}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B1F42] hover:bg-[#132E5E] text-white text-xs font-bold transition-colors shadow-sm cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Inserisci Immatricolato Manuale</span>
+              </button>
+            )}
+
             {canEditActiveCompany && (
               <button
                 type="button"
@@ -553,7 +769,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                 printBackOfficeImmatricolatoRegistry(
                   activeCompany,
                   filteredRows,
-                  `Filtro: ${viewFilter === 'TUTTE' ? 'Tutti' : viewFilter === 'IMMATRICOLATE' ? 'Immatricolati / Targati' : viewFilter === 'KM0_DEMO' ? 'KM0 / Demo Aziendali' : 'Da Immatricolare'}${monthFilter !== 'ALL' ? ` · Mese ${monthFilter}` : ''}${searchQuery.trim() ? ` · Ricerca "${searchQuery.trim()}"` : ''}`,
+                  `Filtro: ${viewFilter === 'TUTTE' ? 'Tutti' : viewFilter === 'IMMATRICOLATE' ? 'Immatricolati / Targati' : viewFilter === 'MANUALI' ? 'Immatricolati Manuali (Fuori Venduto)' : viewFilter === 'KM0_DEMO' ? 'KM0 / Demo Aziendali' : 'Da Immatricolare'}${monthFilter !== 'ALL' ? ` · Mese ${monthFilter}` : ''}${searchQuery.trim() ? ` · Ricerca "${searchQuery.trim()}"` : ''}`,
                   userProfile.displayName || userProfile.email
                 )
               }
@@ -732,7 +948,13 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                   <span aria-hidden="true">·</span>
                   <span>Data {formatDateIT(draft.dataContratto)}</span>
                   <span aria-hidden="true">·</span>
-                  <span>{BO_SALE_CHANNEL_LABELS[draft.canaleVendita]}</span>
+                  <span>
+                    {selectedSaleIsAutoReg && selectedSaleDoc
+                      ? getAutoImmatricolazioneLabel(selectedSaleDoc)
+                      : selectedSaleIsManualImm
+                        ? 'Immatricolato Manuale (Fuori Venduto)'
+                        : BO_SALE_CHANNEL_LABELS[draft.canaleVendita]}
+                  </span>
                 </div>
                 <div className="text-sm font-bold text-white">
                   {draft.clienteNome}{' '}
@@ -754,7 +976,17 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {selectedSaleIsManualImm && selectedSaleDoc && canModifyManualImm && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEditManualImm(selectedSaleDoc)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#B00014] hover:bg-red-800 text-white text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Modifica Scheda Completa</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() =>
@@ -801,7 +1033,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                     <label className="block text-[11px] font-bold text-[#B00014] mb-1">CCF</label>
                     <input
                       type="text"
-                      disabled={!canEditActiveCompany}
+                      disabled={!canEditRecalled}
                       value={draft.numeroCcf}
                       onChange={(e) =>
                         setDraft((p) =>
@@ -819,7 +1051,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                     </label>
                     <input
                       type="date"
-                      disabled={!canEditActiveCompany}
+                      disabled={!canEditRecalled}
                       value={draft.dataCcf}
                       onChange={(e) =>
                         setDraft((p) => (p ? { ...p, dataCcf: e.target.value } : p))
@@ -834,7 +1066,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                     </label>
                     <input
                       type="text"
-                      disabled={!canEditActiveCompany}
+                      disabled={!canEditRecalled}
                       value={draft.targa}
                       onChange={(e) =>
                         setDraft((p) => (p ? { ...p, targa: e.target.value.toUpperCase() } : p))
@@ -850,7 +1082,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                     </label>
                     <input
                       type="text"
-                      disabled={!canEditActiveCompany}
+                      disabled={!canEditRecalled}
                       value={draft.telaio}
                       onChange={(e) =>
                         setDraft((p) => (p ? { ...p, telaio: e.target.value.toUpperCase() } : p))
@@ -866,7 +1098,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                     </label>
                     <input
                       type="date"
-                      disabled={!canEditActiveCompany}
+                      disabled={!canEditRecalled}
                       value={draft.dataImmatricolazione}
                       onChange={(e) =>
                         setDraft((p) =>
@@ -879,8 +1111,8 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                 </div>
               </div>
 
-              {/* Campagne da Incassare — visibile qui SOLO per Auto-Immatricolazioni KM0 / Demo */}
-              {selectedSaleIsAutoReg && (
+              {/* Campagne da Incassare — visibile qui per Auto-Immatricolazioni KM0/Demo e Immatricolati Manuali */}
+              {(selectedSaleIsAutoReg || selectedSaleIsManualImm) && (
                 <div className="pt-4 border-t border-slate-200 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -888,12 +1120,15 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                         Campagne &amp; Premi da Incassare ({draft.campagne.length})
                       </h3>
                       <p className="text-[11px] text-slate-500">
-                        Importi previsti per questa {getAutoImmatricolazioneLabel(selectedSaleDoc!)}.
-                        Gli incassi effettivi con documento fiscale si caricano in{' '}
+                        Importi previsti per questa{' '}
+                        {selectedSaleIsAutoReg
+                          ? getAutoImmatricolazioneLabel(selectedSaleDoc!)
+                          : 'immatricolazione manuale fuori Venduto'}
+                        . Gli incassi effettivi con documento fiscale si caricano in{' '}
                         <strong>c) Incasso Campagne e Premi</strong>.
                       </p>
                     </div>
-                    {canEditActiveCompany && draft.campagne.length < MAX_CAMPAIGNS_PER_SALE && (
+                    {canEditRecalled && draft.campagne.length < MAX_CAMPAIGNS_PER_SALE && (
                       <button
                         type="button"
                         onClick={handleAddRecalledCampaign}
@@ -921,7 +1156,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                               #{idx + 1} Tipologia
                             </label>
                             <select
-                              disabled={!canEditActiveCompany}
+                              disabled={!canEditRecalled}
                               value={c.tipologia}
                               onChange={(e) =>
                                 handleUpdateRecalledCampaign(c.id, {
@@ -946,7 +1181,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                             </label>
                             <input
                               type="text"
-                              disabled={!canEditActiveCompany}
+                              disabled={!canEditRecalled}
                               value={c.codiceCampagna}
                               onChange={(e) =>
                                 handleUpdateRecalledCampaign(c.id, {
@@ -964,7 +1199,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                             </label>
                             <input
                               type="text"
-                              disabled={!canEditActiveCompany}
+                              disabled={!canEditRecalled}
                               value={c.descrizione}
                               onChange={(e) =>
                                 handleUpdateRecalledCampaign(c.id, { descrizione: e.target.value })
@@ -982,7 +1217,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                               type="number"
                               min="0"
                               step="0.01"
-                              disabled={!canEditActiveCompany}
+                              disabled={!canEditRecalled}
                               value={c.importoAtteso || ''}
                               onChange={(e) =>
                                 handleUpdateRecalledCampaign(c.id, {
@@ -994,7 +1229,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                           </div>
 
                           <div className="flex items-center justify-end">
-                            {canEditActiveCompany && (
+                            {canEditRecalled && (
                               <button
                                 type="button"
                                 onClick={() => handleRemoveRecalledCampaign(c.id)}
@@ -1013,7 +1248,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
               )}
 
               {/* Save Footer */}
-              {canEditActiveCompany && (
+              {canEditRecalled && (
                 <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-end gap-3">
                   <button
                     type="button"
@@ -1050,10 +1285,11 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
       {/* Registry Table */}
       <section className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
         <div className="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 self-start">
+          <div className="inline-flex flex-wrap items-center p-1 bg-slate-100 rounded-xl border border-slate-200 self-start">
             {(
               [
                 ['IMMATRICOLATE', `Immatricolate / Con CCF (${kpis.immatricolate})`],
+                ['MANUALI', `Imm. Manuali (${kpis.manuali})`],
                 ['KM0_DEMO', `KM0 / Demo Aziendali (${kpis.km0Demo})`],
                 ['IN_ATTESA', `Da immatricolare (${kpis.inAttesa})`],
                 ['TUTTE', `Tutti (${activeSales.length})`],
@@ -1149,6 +1385,10 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                             <span className="font-bold text-[#B00014]">
                               {getAutoImmatricolazioneLabel(sale)}
                             </span>
+                          ) : isManualImmatricolazione(sale) ? (
+                            <span className="font-bold text-[#0B1F42]">
+                              Immatricolato Manuale (Fuori Venduto)
+                            </span>
                           ) : (
                             BO_SALE_CHANNEL_LABELS[sale.canaleVendita]
                           )}
@@ -1163,14 +1403,15 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                             ? ` · ${sale.venditoreNome}`
                             : ''}
                         </div>
-                        {isAutoImmatricolazione(sale) && (sale.totaleCampagneAtteso || 0) > 0 && (
-                          <div className="text-[11px] font-mono text-emerald-700 font-semibold mt-0.5 tabular-nums">
-                            Campagne da incassare: {formatEuro(sale.totaleCampagneAtteso)}
-                            {(sale.totaleRipianamentoResiduo || 0) > 0
-                              ? ` (Res. ${formatEuro(sale.totaleRipianamentoResiduo)})`
-                              : ' (Saldate)'}
-                          </div>
-                        )}
+                        {(isAutoImmatricolazione(sale) || isManualImmatricolazione(sale)) &&
+                          (sale.totaleCampagneAtteso || 0) > 0 && (
+                            <div className="text-[11px] font-mono text-emerald-700 font-semibold mt-0.5 tabular-nums">
+                              Campagne da incassare: {formatEuro(sale.totaleCampagneAtteso)}
+                              {(sale.totaleRipianamentoResiduo || 0) > 0
+                                ? ` (Res. ${formatEuro(sale.totaleRipianamentoResiduo)})`
+                                : ' (Saldate)'}
+                            </div>
+                          )}
                       </td>
                       <td className="py-3 px-4 align-top font-mono tabular-nums">
                         <div className="font-bold text-[#0B1F42]">{sale.numeroCcf || '—'}</div>
@@ -1191,6 +1432,17 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                       </td>
                       <td className="py-3 px-4 align-top text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-1.5">
+                          {isManualImmatricolazione(sale) && canModifyManualImm && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditManualImm(sale)}
+                              title="Modifica scheda completa immatricolato manuale"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#0B1F42]/35 bg-white hover:bg-[#0B1F42] hover:text-white text-xs font-bold text-[#0B1F42] transition-colors cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              <span>Modifica</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() =>
@@ -1212,7 +1464,12 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-[#0B1F42] text-xs font-bold text-slate-700 hover:text-[#0B1F42] transition-colors cursor-pointer"
                           >
                             <FileCheck2 className="w-3.5 h-3.5" />
-                            <span>{canEditActiveCompany ? 'Richiama' : 'Dettaglio'}</span>
+                            <span>
+                              {canEditActiveCompany ||
+                              (isManualImmatricolazione(sale) && canModifyManualImm)
+                                ? 'Richiama'
+                                : 'Dettaglio'}
+                            </span>
                           </button>
                           {isOwnerAdmin && (
                             <button
@@ -1289,6 +1546,47 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
             `Immatricolazione ${kind === 'DEMO' ? 'Demo' : 'KM0'} (${numeroContratto}) registrata con successo e disponibile anche in Incasso Campagne e Premi.`
           );
         }}
+      />
+
+      <BackOfficeSaleFormModal
+        open={manualImmModalOpen}
+        editingSaleId={manualImmEditingId}
+        draft={manualImmDraft}
+        setDraft={setManualImmDraft}
+        canEdit={manualImmEditingId ? canModifyManualImm : canCreateManualImm}
+        userProfile={userProfile}
+        catalog={catalog}
+        staffList={staffList}
+        saving={manualImmSaving}
+        deleting={manualImmDeleting}
+        formError={manualImmFormError}
+        confirmDeleteInModal={manualImmConfirmDelete}
+        setConfirmDeleteInModal={setManualImmConfirmDelete}
+        onClose={() => {
+          setManualImmModalOpen(false);
+          setManualImmConfirmDelete(false);
+        }}
+        onSubmit={handleSubmitManualImm}
+        onDelete={handleDeleteManualImmFromModal}
+        formMode="immatricolato_manuale"
+        onOpenCatalogImport={
+          canEditActiveCompany
+            ? (targetTab) => {
+                setCatalogModalTab(targetTab);
+                setCatalogModalOpen(true);
+              }
+            : undefined
+        }
+      />
+
+      <BackOfficeCatalogModal
+        open={catalogModalOpen}
+        company={activeCompany}
+        catalog={catalog}
+        userProfile={userProfile}
+        initialTab={catalogModalTab}
+        onClose={() => setCatalogModalOpen(false)}
+        onSaved={(msg) => setFeedbackMsg(msg)}
       />
     </div>
   );

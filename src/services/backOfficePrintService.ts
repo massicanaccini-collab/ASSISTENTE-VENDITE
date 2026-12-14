@@ -28,6 +28,7 @@ import {
   isEligibleForCampaignsCollection,
   isEligibleForImmatricolatoStats,
   isFiPaymentMethod,
+  isManualImmatricolazione,
   isStornoContract,
 } from './backOfficeSalesService';
 
@@ -596,11 +597,13 @@ export function printBackOfficeSingleContract(
         ? `CONTRATTO IN NEGATIVO - STORNO VARIAZIONE DEL CONTRATTO ${docLike.contrattoOrigineNumero || ''}${docLike.nuovoContrattoNumero ? ` (NUOVO: ${docLike.nuovoContrattoNumero})` : ''}`
         : docLike.tipoMovimento === 'VARIAZIONE'
           ? `CONTRATTO EMESSO IN VARIAZIONE DAL CONTRATTO ${docLike.contrattoOrigineNumero || ''}`
-          : reversed
-            ? docLike.nuovoContrattoNumero
-              ? `CONTRATTO VARIATO E STORNATO (${docLike.stornoNumeroContratto || ''}) -> SOSTITUITO DA ${docLike.nuovoContrattoNumero}`
-              : `CONTRATTO ANNULLATO CON STORNO ${docLike.stornoNumeroContratto || ''}`
-            : '';
+          : docLike.tipoMovimento === 'IMMATRICOLAZIONE_MANUALE'
+            ? 'IMMATRICOLATO MANUALE (FUORI REGISTRO VENDUTO — CONTEGGIATO IN IMMATRICOLATO E CAMPAGNE)'
+            : reversed
+              ? docLike.nuovoContrattoNumero
+                ? `CONTRATTO VARIATO E STORNATO (${docLike.stornoNumeroContratto || ''}) -> SOSTITUITO DA ${docLike.nuovoContrattoNumero}`
+                : `CONTRATTO ANNULLATO CON STORNO ${docLike.stornoNumeroContratto || ''}`
+              : '';
 
   if (movBanner) {
     const h = docLike.motivoStorno ? 11.5 : 8;
@@ -1013,9 +1016,15 @@ export function printBackOfficeImmatricolatoRegistry(
         {
           text: isAutoImmatricolazione(s)
             ? getAutoImmatricolazioneLabel(s)
-            : BO_SALE_CHANNEL_LABELS[s.canaleVendita],
-          color: isAutoImmatricolazione(s) ? CRIMSON : SLATE_TEXT,
-          bold: isAutoImmatricolazione(s),
+            : isManualImmatricolazione(s)
+              ? 'Imm. Manuale'
+              : BO_SALE_CHANNEL_LABELS[s.canaleVendita],
+          color: isAutoImmatricolazione(s)
+            ? CRIMSON
+            : isManualImmatricolazione(s)
+              ? NAVY
+              : SLATE_TEXT,
+          bold: isAutoImmatricolazione(s) || isManualImmatricolazione(s),
         },
         { text: s.numeroCcf || '-', bold: true, color: NAVY },
         { text: fmtDateIT(s.dataCcf) },

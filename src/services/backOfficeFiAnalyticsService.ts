@@ -38,6 +38,7 @@ import {
   isFiFinancingRegistered,
   isFiPaymentMethod,
   isManualFiLiquidazione,
+  isManualImmatricolazione,
   isStornoContract,
   resolveFiAssicurazioneKind,
 } from './backOfficeSalesService';
@@ -472,7 +473,8 @@ function isActiveNonCancelledSale(s: BackOfficeSaleDoc): boolean {
   return (
     s.statoPratica !== 'ANNULLATA' &&
     !isStornoContract(s) &&
-    !isContractReversed(s)
+    !isContractReversed(s) &&
+    !isManualImmatricolazione(s)
   );
 }
 
@@ -538,7 +540,10 @@ export function computeFiFullAnalytics(
   // 1. AREA VENDUTO (Competenza Data Contratto / meseCompetenza)
   // =========================================================================
   const normalVendutoBase = activeSales.filter(
-    (s) => !isAutoImmatricolazione(s) && !isManualFiLiquidazione(s)
+    (s) =>
+      !isAutoImmatricolazione(s) &&
+      !isManualImmatricolazione(s) &&
+      !isManualFiLiquidazione(s)
   );
 
   // Base contratti totali venduto filtrati per periodo, canale, venditore, sede
@@ -2341,6 +2346,7 @@ export function computeFiSellerMonthlyReport(
       isStornoContract(s) ||
       isContractReversed(s) ||
       isAutoImmatricolazione(s) ||
+      isManualImmatricolazione(s) ||
       isManualFiLiquidazione(s) ||
       !isFiPaymentMethod(s.modalitaPagamento)
     ) {
@@ -2785,6 +2791,7 @@ export function computeFiMonthlyChannelComparison(
       isStornoContract(s) ||
       isContractReversed(s) ||
       isAutoImmatricolazione(s) ||
+      isManualImmatricolazione(s) ||
       isManualFiLiquidazione(s) ||
       !isFiPaymentMethod(s.modalitaPagamento)
     ) {
@@ -3735,6 +3742,7 @@ export function computeFiKpiIndicesReport(
       isStornoContract(s) ||
       isContractReversed(s) ||
       isAutoImmatricolazione(s) ||
+      isManualImmatricolazione(s) ||
       isManualFiLiquidazione(s)
     ) {
       continue;
@@ -4423,6 +4431,7 @@ export function computeFiStrutturaMonthlyReport(
       isStornoContract(s) ||
       isContractReversed(s) ||
       isAutoImmatricolazione(s) ||
+      isManualImmatricolazione(s) ||
       isManualFiLiquidazione(s) ||
       !isFiPaymentMethod(s.modalitaPagamento)
     ) {

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { printBackOfficeSingleContract } from '../../services/backOfficePrintService';
 import {
+  BO_CAMPAIGN_TYPE_LABELS,
   BO_DEFAULT_ACCESSORY_SERVICES,
   BO_FINANZIARIA_OPTIONS,
   BO_GRADO_PARENTELA_OPTIONS,
@@ -31,12 +32,15 @@ import {
   BO_USED_TYPE_ORDER,
   BO_VEHICLE_AVAILABILITY_LABELS,
   MAX_ACCESSORY_SERVICES_PER_SALE,
+  MAX_CAMPAIGNS_PER_SALE,
   computeAccessoryServiceMargin,
   computeAccessoryServicesSummary,
   createAccessoryServiceFromPreset,
   createCustomAccessoryServiceItem,
+  createEmptyCampaignItem,
   getBrandContractCode,
   getContractNumberPrefix,
+  getManualImmatricolazionePrefix,
   isBackOfficeOwnerAdmin,
   isFiManagerUser,
   isFiPaymentMethod,
@@ -45,9 +49,11 @@ import {
 import type {
   BackOfficeAccessoryServiceItem,
   BackOfficeAccessoryServiceMode,
+  BackOfficeCampaignType,
   BackOfficeCatalogAccessoryServiceItem,
   BackOfficeCatalogModelItem,
   BackOfficeNuova4mSaleType,
+  BackOfficeSaleCampaignItem,
   BackOfficeSaleChannel,
   BackOfficeSaleDraft,
   BackOfficeSalePaymentMethod,
@@ -78,7 +84,7 @@ interface BackOfficeSaleFormModalProps {
   onClose: () => void;
   onSubmit: (e: React.FormEvent) => void;
   onDelete: () => void;
-  formMode?: 'venduto' | 'fi';
+  formMode?: 'venduto' | 'fi' | 'immatricolato_manuale';
   variationMode?: 'none' | 'same_month' | 'cross_month';
   variationSourceContractNumber?: string;
   variationSourceMonth?: string;
@@ -130,6 +136,7 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
   const isUsed = draft.canaleVendita === 'USATO';
   const isNew = draft.canaleVendita === 'NUOVO';
   const isKm0 = draft.canaleVendita === 'KM0';
+  const isManualImmatricolato = formMode === 'immatricolato_manuale';
   const showFiSection = formMode === 'fi' && isFiPaymentMethod(draft.modalitaPagamento);
   const isCrossMonthVariation = variationMode === 'cross_month';
   const isSameMonthVariation = variationMode === 'same_month';
@@ -144,6 +151,24 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
         draft.company
       ),
     [draft.canaleVendita, draft.marca, draft.tipoUsato, draft.dataContratto, draft.company]
+  );
+
+  const manualImmPrefix = useMemo(
+    () =>
+      getManualImmatricolazionePrefix(
+        draft.marca || companyMeta.brands[0] || 'FIAT',
+        draft.dataImmatricolazione || draft.dataContratto
+      ),
+    [draft.marca, companyMeta.brands, draft.dataImmatricolazione, draft.dataContratto]
+  );
+
+  const totaleCampagneAtteso = useMemo(
+    () =>
+      (draft.campagne || []).reduce((acc, c) => {
+        const val = Number(c.importoAtteso);
+        return acc + (Number.isFinite(val) && val > 0 ? val : 0);
+      }, 0),
+    [draft.campagne]
   );
 
   // Merge imported venditori + active staff directory (deduplicated)
@@ -305,6 +330,31 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
     }));
   };
 
+  const handleAddCampaignRow = () => {
+    if (!canEdit || (draft.campagne || []).length >= MAX_CAMPAIGNS_PER_SALE) return;
+    setDraft((prev) => ({
+      ...prev,
+      campagne: [...(prev.campagne || []), createEmptyCampaignItem()],
+    }));
+  };
+
+  const handleUpdateCampaignRow = (
+    campaignId: string,
+    patch: Partial<BackOfficeSaleCampaignItem>
+  ) => {
+    setDraft((prev) => ({
+      ...prev,
+      campagne: (prev.campagne || []).map((c) => (c.id === campaignId ? { ...c, ...patch } : c)),
+    }));
+  };
+
+  const handleRemoveCampaignRow = (campaignId: string) => {
+    setDraft((prev) => ({
+      ...prev,
+      campagne: (prev.campagne || []).filter((c) => c.id !== campaignId),
+    }));
+  };
+
   const handleSaveCustomServiceToCatalog = async (item: BackOfficeAccessoryServiceItem) => {
     const nome = item.nome.trim();
     if (!nome) return;
@@ -400,24 +450,34 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
               <div className="min-w-0">
                 <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-300 truncate">
                   {companyMeta.societa} ·{' '}
-                  {isCrossMonthVariation
-                    ? `Variazione da ${variationSourceContractNumber} · Nuovo N° ${contractPreview.prefix}•••• + Storno ST-${variationSourceContractNumber}`
-                    : editingSaleId
-                      ? `Contratto ${draft.numeroContratto || 'n.d.'}`
-                      : `Nuovo Contratto · Serie automatica ${contractPreview.prefix}0001+`}
+                  {isManualImmatricolato
+                    ? editingSaleId
+                      ? `Immatricolato Manuale · Pratica ${draft.numeroContratto || 'n.d.'}`
+                      : `Immatricolato Manuale (Fuori Venduto) · Serie ${manualImmPrefix}0001+`
+                    : isCrossMonthVariation
+                      ? `Variazione da ${variationSourceContractNumber} · Nuovo N° ${contractPreview.prefix}•••• + Storno ST-${variationSourceContractNumber}`
+                      : editingSaleId
+                        ? `Contratto ${draft.numeroContratto || 'n.d.'}`
+                        : `Nuovo Contratto · Serie automatica ${contractPreview.prefix}0001+`}
                 </div>
                 <h2 className="font-display text-lg sm:text-xl font-extrabold text-white truncate">
-                  {isCrossMonthVariation
-                    ? `Variazione Contratto Mese Diverso (Storno + Nuovo)`
-                    : isSameMonthVariation
-                      ? `Variazione Contratto Stesso Mese — ${draft.numeroContratto}`
-                      : editingSaleId
-                        ? canEdit
-                          ? formMode === 'fi'
-                            ? 'Gestione Pratica Finanziamento F&I'
-                            : 'Gestione Contratto Venduto'
-                          : 'Dettaglio Contratto (Solo Visione)'
-                        : 'Inserimento Nuova Vendita Back Office'}
+                  {isManualImmatricolato
+                    ? editingSaleId
+                      ? canEdit
+                        ? 'Modifica Immatricolato Manuale (Fuori Venduto)'
+                        : 'Dettaglio Immatricolato Manuale (Solo Visione)'
+                      : 'Inserisci Immatricolato Manuale (Fuori Venduto)'
+                    : isCrossMonthVariation
+                      ? `Variazione Contratto Mese Diverso (Storno + Nuovo)`
+                      : isSameMonthVariation
+                        ? `Variazione Contratto Stesso Mese — ${draft.numeroContratto}`
+                        : editingSaleId
+                          ? canEdit
+                            ? formMode === 'fi'
+                              ? 'Gestione Pratica Finanziamento F&I'
+                              : 'Gestione Contratto Venduto'
+                            : 'Dettaglio Contratto (Solo Visione)'
+                          : 'Inserimento Nuova Vendita Back Office'}
                 </h2>
               </div>
             </div>
@@ -430,7 +490,9 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                     userProfile.displayName || userProfile.email,
                     formMode === 'fi'
                       ? '2° Gestione Finanziamenti F.&I. Manager'
-                      : '1° Gestione Contratti Back Office · Scheda Contratto'
+                      : isManualImmatricolato
+                        ? '1° Gestione Contratti Back Office · b) Immatricolato (Manuale)'
+                        : '1° Gestione Contratti Back Office · Scheda Contratto'
                   )
                 }
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
@@ -446,6 +508,17 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
         <form onSubmit={onSubmit} className="flex-1 flex flex-col min-h-0">
           <div className="flex-1 overflow-y-auto bg-slate-50 px-4 sm:px-8 py-6 sm:py-8">
             <div className="max-w-7xl mx-auto w-full bg-white border border-slate-200 rounded-xl p-5 sm:p-8 space-y-6">
+          {isManualImmatricolato && (
+            <div className="bg-blue-50/90 border border-blue-200 rounded-xl px-4 py-3 text-xs text-[#0B1F42] leading-relaxed">
+              <strong>Immatricolato Manuale (diverso da KM0 / Demo · fuori registro Venduto):</strong>{' '}
+              usa questa scheda per registrare immatricolazione e campagne di vendite non in carico
+              sul Venduto corrente (es. contratti dell&apos;anno precedente). I campi sono gli stessi
+              del Venduto, ma questa pratica <strong>non altera il Venduto né i report Venduto</strong>{' '}
+              e sarà visibile in <strong>b) Immatricolato</strong> e{' '}
+              <strong>c) Incasso Campagne e Premi</strong>.
+            </div>
+          )}
+
           {isSameMonthVariation && canEdit && (
             <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 text-xs text-[#0B1F42] leading-relaxed">
               <strong>Variazione nel medesimo mese di registrazione:</strong> il contratto{' '}
@@ -503,10 +576,12 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
             </legend>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-              {/* N° Contratto (automatico con anno davanti) */}
+              {/* N° Contratto (automatico o manuale per Immatricolato Manuale) */}
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  N° Contratto (automatico)
+                  {isManualImmatricolato && !editingSaleId
+                    ? 'N° Contratto Origine (opz. — altrimenti auto)'
+                    : 'N° Contratto (automatico)'}
                 </label>
                 {editingSaleId ? (
                   <input
@@ -514,6 +589,20 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                     value={draft.numeroContratto}
                     readOnly
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-mono text-xs font-bold text-[#0B1F42]"
+                  />
+                ) : isManualImmatricolato ? (
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={draft.numeroContratto}
+                    onChange={(e) =>
+                      setDraft((p) => ({
+                        ...p,
+                        numeroContratto: e.target.value.toUpperCase(),
+                      }))
+                    }
+                    placeholder={`Auto: ${manualImmPrefix}0001 (es. 2025VNFI0042)`}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs font-bold uppercase text-[#0B1F42] placeholder:font-normal focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
                   />
                 ) : (
                   <div className="px-3 py-2 rounded-xl border border-dashed border-[#0B1F42]/35 bg-[#F8FAFC] flex items-center justify-between gap-2">
@@ -771,34 +860,43 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                 <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
                   Tipo Veicolo *
                 </label>
-                <div className="grid grid-cols-3 gap-2.5 max-w-xl">
-                  {channelButtons.map((ch) => {
-                    const selected = draft.canaleVendita === ch;
-                    const prefixHint = ch === 'NUOVO' ? 'VN' : ch === 'KM0' ? 'VD' : ch === 'USATO' ? 'VO' : 'NL';
-                    return (
-                      <button
-                        key={ch}
-                        type="button"
-                        disabled={!canEdit}
-                        onClick={() => handleChannelChange(ch)}
-                        className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer disabled:opacity-60 flex items-center justify-center gap-1.5 ${
-                          selected
-                            ? 'bg-[#0B1F42] text-white border-[#0B1F42] shadow-xs'
-                            : 'bg-white text-[#0B1F42] border-slate-300 hover:border-[#0B1F42]'
-                        }`}
-                      >
-                        <span>{BO_SALE_CHANNEL_LABELS[ch]}</span>
-                        <span
-                          className={`font-mono text-[10px] ${
-                            selected ? 'text-slate-300' : 'text-slate-400'
+                {isManualImmatricolato ? (
+                  <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#0B1F42] text-white text-xs font-bold">
+                    <span>Nuovo — Immatricolato Manuale Cliente</span>
+                    <span className="font-mono text-[10px] text-slate-300">
+                      (diverso da KM0 / Demo)
+                    </span>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-2.5 max-w-xl">
+                    {channelButtons.map((ch) => {
+                      const selected = draft.canaleVendita === ch;
+                      const prefixHint = ch === 'NUOVO' ? 'VN' : ch === 'KM0' ? 'VD' : ch === 'USATO' ? 'VO' : 'NL';
+                      return (
+                        <button
+                          key={ch}
+                          type="button"
+                          disabled={!canEdit}
+                          onClick={() => handleChannelChange(ch)}
+                          className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer disabled:opacity-60 flex items-center justify-center gap-1.5 ${
+                            selected
+                              ? 'bg-[#0B1F42] text-white border-[#0B1F42] shadow-xs'
+                              : 'bg-white text-[#0B1F42] border-slate-300 hover:border-[#0B1F42]'
                           }`}
                         >
-                          ({prefixHint})
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                          <span>{BO_SALE_CHANNEL_LABELS[ch]}</span>
+                          <span
+                            className={`font-mono text-[10px] ${
+                              selected ? 'text-slate-300' : 'text-slate-400'
+                            }`}
+                          >
+                            ({prefixHint})
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Conditional Block: NUOVO / KM ZERO vs USATO */}
@@ -2193,6 +2291,257 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
             </fieldset>
           )}
 
+          {/* ================================================================
+              SEZIONE 05 & 06 — DATI IMMATRICOLAZIONE & CAMPAGNE (solo Immatricolato Manuale)
+          ================================================================ */}
+          {isManualImmatricolato && (
+            <>
+              <fieldset className="border-2 border-[#0B1F42]/25 bg-slate-50/60 rounded-2xl p-4 sm:p-5 space-y-4">
+                <legend className="px-2 text-xs font-display font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                  05. Dati Immatricolazione, CCF, Targa &amp; OCF
+                </legend>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#0B1F42] mb-1">
+                      Data Immatricolazione *
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      disabled={!canEdit}
+                      value={draft.dataImmatricolazione}
+                      onChange={(e) =>
+                        setDraft((p) => ({ ...p, dataImmatricolazione: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#0B1F42] mb-1">
+                      TARGA
+                    </label>
+                    <input
+                      type="text"
+                      disabled={!canEdit}
+                      value={draft.targa}
+                      onChange={(e) =>
+                        setDraft((p) => ({ ...p, targa: e.target.value.toUpperCase() }))
+                      }
+                      placeholder="es. GX123AB"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs font-bold uppercase text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#B00014] mb-1">CCF</label>
+                    <input
+                      type="text"
+                      disabled={!canEdit}
+                      value={draft.numeroCcf}
+                      onChange={(e) =>
+                        setDraft((p) => ({ ...p, numeroCcf: e.target.value.toUpperCase() }))
+                      }
+                      placeholder="es. CCF-2026/0145"
+                      className="w-full px-3 py-2 rounded-xl border border-[#B00014]/45 bg-white font-mono text-xs font-bold uppercase text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#B00014] mb-1">
+                      DATA CCF
+                    </label>
+                    <input
+                      type="date"
+                      disabled={!canEdit}
+                      value={draft.dataCcf}
+                      onChange={(e) => setDraft((p) => ({ ...p, dataCcf: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl border border-[#B00014]/45 bg-white text-xs font-semibold text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Data OCF (opz.)
+                    </label>
+                    <input
+                      type="date"
+                      disabled={!canEdit}
+                      value={draft.dataOcf}
+                      onChange={(e) => setDraft((p) => ({ ...p, dataOcf: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Fattura Acquisto € (opz.)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      disabled={!canEdit}
+                      value={draft.importoFatturaAcquisto || ''}
+                      onChange={(e) =>
+                        setDraft((p) => ({
+                          ...p,
+                          importoFatturaAcquisto: parseFloat(e.target.value) || 0,
+                        }))
+                      }
+                      placeholder="0.00"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs text-right text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
+                    />
+                  </div>
+                </div>
+              </fieldset>
+
+              <fieldset className="border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+                <legend className="px-2 text-xs font-display font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                  06. Campagne &amp; Premi da Incassare ({(draft.campagne || []).length})
+                </legend>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] text-slate-600">
+                    Inserisci le campagne Casa Madre / ripianamenti previsti (potrai gestire gli
+                    incassi con documento fiscale in <strong>c) Incasso Campagne e Premi</strong>).
+                  </p>
+                  <div className="flex items-center gap-3">
+                    <div className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+                      <span className="text-slate-500">Totale previsto: </span>
+                      <strong className="font-mono tabular-nums text-[#0B1F42]">
+                        {formatEuro(totaleCampagneAtteso)}
+                      </strong>
+                    </div>
+                    {canEdit && (draft.campagne || []).length < MAX_CAMPAIGNS_PER_SALE && (
+                      <button
+                        type="button"
+                        onClick={handleAddCampaignRow}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#0B1F42] text-[#0B1F42] hover:bg-[#0B1F42] hover:text-white text-xs font-bold transition-colors cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Aggiungi Campagna</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {(draft.campagne || []).length === 0 ? (
+                  <div className="border border-dashed border-slate-200 rounded-xl px-4 py-4 text-center text-xs text-slate-500">
+                    Nessuna campagna inserita. Clicca <strong>Aggiungi Campagna</strong> oppure
+                    aggiungila in seguito da <strong>c) Incasso Campagne e Premi</strong>.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {(draft.campagne || []).map((c, idx) => (
+                      <div
+                        key={c.id}
+                        className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[11px] font-extrabold text-[#0B1F42]">
+                            Campagna #{idx + 1}
+                          </span>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveCampaignRow(c.id)}
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#B00014] hover:underline cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Rimuovi</span>
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                          <div>
+                            <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                              Tipologia
+                            </label>
+                            <select
+                              disabled={!canEdit}
+                              value={c.tipologia}
+                              onChange={(e) =>
+                                handleUpdateCampaignRow(c.id, {
+                                  tipologia: e.target.value as BackOfficeCampaignType,
+                                })
+                              }
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-[#0B1F42] disabled:bg-slate-50"
+                            >
+                              {(
+                                Object.keys(BO_CAMPAIGN_TYPE_LABELS) as BackOfficeCampaignType[]
+                              ).map((tp) => (
+                                <option key={tp} value={tp}>
+                                  {BO_CAMPAIGN_TYPE_LABELS[tp]}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                              Codice Campagna
+                            </label>
+                            <input
+                              type="text"
+                              disabled={!canEdit}
+                              value={c.codiceCampagna}
+                              onChange={(e) =>
+                                handleUpdateCampaignRow(c.id, {
+                                  codiceCampagna: e.target.value.toUpperCase(),
+                                })
+                              }
+                              placeholder="es. CMP-2025-12"
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs uppercase text-[#0B1F42] disabled:bg-slate-50"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                              Descrizione
+                            </label>
+                            <input
+                              type="text"
+                              disabled={!canEdit}
+                              value={c.descrizione}
+                              onChange={(e) =>
+                                handleUpdateCampaignRow(c.id, { descrizione: e.target.value })
+                              }
+                              placeholder="es. Campagna Casa Madre / Permuta"
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-[#0B1F42] disabled:bg-slate-50"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                              Importo Previsto (€)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              disabled={!canEdit}
+                              value={c.importoAtteso || ''}
+                              onChange={(e) =>
+                                handleUpdateCampaignRow(c.id, {
+                                  importoAtteso: parseFloat(e.target.value) || 0,
+                                })
+                              }
+                              placeholder="0.00"
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs text-right font-bold text-[#0B1F42] disabled:bg-slate-50"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </fieldset>
+            </>
+          )}
+
           {/* Note Back Office (sempre disponibile su tutti i canali) */}
           <div className="border border-slate-200 rounded-2xl p-4 sm:p-5">
             <label className="block text-[11px] font-bold text-slate-600 mb-1">
@@ -2270,13 +2619,17 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                 >
                   {saving
                     ? 'Salvataggio...'
-                    : isCrossMonthVariation
-                      ? `Conferma Variazione (Storna + Genera ${contractPreview.prefix}••••)`
-                      : editingSaleId
-                        ? isSameMonthVariation
-                          ? 'Salva Variazione Contratto'
-                          : 'Salva Modifiche'
-                        : `Salva e Genera ${contractPreview.prefix}••••`}
+                    : isManualImmatricolato
+                      ? editingSaleId
+                        ? 'Salva Modifiche Immatricolato'
+                        : 'Salva Immatricolato Manuale'
+                      : isCrossMonthVariation
+                        ? `Conferma Variazione (Storna + Genera ${contractPreview.prefix}••••)`
+                        : editingSaleId
+                          ? isSameMonthVariation
+                            ? 'Salva Variazione Contratto'
+                            : 'Salva Modifiche'
+                          : `Salva e Genera ${contractPreview.prefix}••••`}
                 </button>
               )}
             </div>

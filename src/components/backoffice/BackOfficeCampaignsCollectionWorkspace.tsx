@@ -37,6 +37,7 @@ import {
   isBackOfficeOwnerAdmin,
   isContractReversed,
   isEligibleForCampaignsCollection,
+  isManualImmatricolazione,
   isSoldKm0Contract,
   isStornoContract,
   subscribeBackOfficeSales,
@@ -586,6 +587,7 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
         s.telaio,
         s.venditoreNome,
         getAutoImmatricolazioneLabel(s),
+        isManualImmatricolazione(s) ? 'Immatricolato Manuale Fuori Venduto' : '',
         cmpText,
       ]
         .filter(Boolean)
@@ -846,7 +848,9 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
                   <span>
                     {isAutoImmatricolazione(selectedSale)
                       ? getAutoImmatricolazioneLabel(selectedSale)
-                      : BO_SALE_CHANNEL_LABELS[selectedSale.canaleVendita]}
+                      : isManualImmatricolazione(selectedSale)
+                        ? 'Immatricolato Manuale (Fuori Venduto)'
+                        : BO_SALE_CHANNEL_LABELS[selectedSale.canaleVendita]}
                   </span>
                   {selectedSale.targa && (
                     <>
@@ -1570,6 +1574,10 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
                           {isAutoImmatricolazione(sale) ? (
                             <span className="font-bold text-[#B00014]">
                               {getAutoImmatricolazioneLabel(sale)}
+                            </span>
+                          ) : isManualImmatricolazione(sale) ? (
+                            <span className="font-bold text-[#0B1F42]">
+                              Immatricolato Manuale
                             </span>
                           ) : (
                             BO_SALE_CHANNEL_LABELS[sale.canaleVendita]

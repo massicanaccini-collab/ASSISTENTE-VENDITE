@@ -2441,7 +2441,9 @@
             "STORNO_ANNULLAMENTO",
             "VARIAZIONE",
             "AUTO_IMMATRICOLAZIONE_KM0",
-            "AUTO_IMMATRICOLAZIONE_DEMO"
+            "AUTO_IMMATRICOLAZIONE_DEMO",
+            "IMMATRICOLAZIONE_MANUALE",
+            "LIQUIDAZIONE_MANUALE_FI"
           ]
         },
         "contrattoOrigineId": {

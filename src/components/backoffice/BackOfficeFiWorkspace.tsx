@@ -31,12 +31,14 @@ import {
   createEmptySalesCatalog,
   deleteBackOfficeSale,
   getAllowedBackOfficeSaleCompanies,
+  isAutoImmatricolazione,
   isBackOfficeOwnerAdmin,
   isContractReversed,
   isFiFinancingRegistered,
   isFiManagerUser,
   isFiPaymentMethod,
   isManualFiLiquidazione,
+  isManualImmatricolazione,
   isStornoContract,
   subscribeBackOfficeSales,
   subscribeBackOfficeSalesCatalog,
@@ -299,7 +301,9 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
         (s) =>
           s.statoPratica !== 'ANNULLATA' &&
           !isStornoContract(s) &&
-          !isContractReversed(s)
+          !isContractReversed(s) &&
+          !isAutoImmatricolazione(s) &&
+          !isManualImmatricolazione(s)
       ),
     [sales]
   );
