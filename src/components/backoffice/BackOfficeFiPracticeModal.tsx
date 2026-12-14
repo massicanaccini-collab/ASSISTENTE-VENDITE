@@ -83,6 +83,7 @@ interface BackOfficeFiPracticeModalProps {
   onClose: () => void;
   onSaved: (message: string) => void;
   onOpenTariffeImport?: (tab?: 'tariffe' | 'multipliers', finanziaria?: string) => void;
+  monthClosedNotice?: string | null;
 }
 
 function formatDateIT(isoDate: string): string {
@@ -326,7 +327,9 @@ export const BackOfficeFiPracticeModal: React.FC<BackOfficeFiPracticeModalProps>
   onClose,
   onSaved,
   onOpenTariffeImport,
+  monthClosedNotice = null,
 }) => {
+  const isMonthLocked = Boolean(monthClosedNotice);
   const isManualMode = Boolean(manualLiquidazione);
   const effectiveSale = manualLiquidazione ? manualLiquidazione.editingSale || null : sale;
   const activeCompany: BackOfficeSaleCompany | null = manualLiquidazione
@@ -828,7 +831,7 @@ export const BackOfficeFiPracticeModal: React.FC<BackOfficeFiPracticeModalProps>
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isFiManager) return;
+    if (!isFiManager || isMonthLocked) return;
     setSaving(true);
     setErrorMsg(null);
     try {
@@ -1077,12 +1080,19 @@ export const BackOfficeFiPracticeModal: React.FC<BackOfficeFiPracticeModalProps>
         {/* Full-Screen Scrollable Body — Customer Anagrafica + Reserved F&I Manager Section (+ Manual Liquidation) */}
         <div className="flex-1 overflow-y-auto bg-slate-50 px-4 sm:px-8 py-6 sm:py-8">
           <div className="max-w-7xl mx-auto w-full bg-white border border-slate-200 rounded-xl p-5 sm:p-8 space-y-7">
+          {monthClosedNotice && (
+            <div className="bg-red-50 border border-red-300 text-[#B00014] rounded-xl px-4 py-3 text-xs font-semibold flex items-center gap-2">
+              <Lock className="w-4 h-4 shrink-0" />
+              <span>{monthClosedNotice}</span>
+            </div>
+          )}
           {errorMsg && (
             <div className="bg-red-50 border border-red-200 text-[#B00014] rounded-xl px-4 py-3 text-xs font-medium flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>{errorMsg}</span>
             </div>
           )}
+          <fieldset disabled={isMonthLocked} className="space-y-7 min-w-0 border-0 p-0 m-0">
 
           {/* 01. Dati Anagrafici Cliente & Veicolo */}
           <section className="space-y-4">
@@ -3552,6 +3562,7 @@ export const BackOfficeFiPracticeModal: React.FC<BackOfficeFiPracticeModalProps>
               </section>
             );
           })()}
+          </fieldset>
           </div>
         </div>
 
@@ -3566,7 +3577,7 @@ export const BackOfficeFiPracticeModal: React.FC<BackOfficeFiPracticeModalProps>
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Torna indietro</span>
             </button>
-            {isFiManager && (
+            {isFiManager && !isMonthLocked && (
               <button
                 type="submit"
                 disabled={saving}

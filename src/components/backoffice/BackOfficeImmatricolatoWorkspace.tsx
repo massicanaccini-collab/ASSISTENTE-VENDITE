@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Download,
   FileCheck2,
+  Lock,
   Pencil,
   Plus,
   Printer,
@@ -44,9 +45,14 @@ import {
   subscribeBackOfficeSalesCatalog,
   updateBackOfficeSale,
 } from '../../services/backOfficeSalesService';
+import {
+  formatBackOfficeMonthLabel,
+  subscribeBackOfficeMonthClosures,
+} from '../../services/backOfficeMonthClosureService';
 import { subscribeActiveStaffDirectory } from '../../services/vgfService';
 import type {
   BackOfficeCampaignType,
+  BackOfficeMonthClosureDoc,
   BackOfficeSaleCampaignItem,
   BackOfficeSaleCompany,
   BackOfficeSaleDoc,
@@ -59,6 +65,10 @@ import type {
 import { DealershipCompanyLogo } from '../BrandLogos';
 import { BackOfficeCatalogModal } from './BackOfficeCatalogModal';
 import { BackOfficeManualAutoRegModal } from './BackOfficeManualAutoRegModal';
+import {
+  BackOfficeMonthClosedBanner,
+  BackOfficeMonthClosureButton,
+} from './BackOfficeMonthClosureControl';
 import { BackOfficeSaleFormModal } from './BackOfficeSaleFormModal';
 
 interface BackOfficeImmatricolatoWorkspaceProps {
@@ -245,6 +255,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [manualModalOpen, setManualModalOpen] = useState(false);
+  const [monthClosures, setMonthClosures] = useState<BackOfficeMonthClosureDoc[]>([]);
 
   // Full manual immatricolazione (fuori Venduto, diverso da KM0/Demo) modal state
   const [manualImmModalOpen, setManualImmModalOpen] = useState(false);
@@ -307,9 +318,16 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
       (docData) => setCatalog(docData),
       () => setCatalog(createEmptySalesCatalog(activeCompany))
     );
+    const unsubClosures = subscribeBackOfficeMonthClosures(
+      activeCompany,
+      'contratti_immatricolato',
+      (items) => setMonthClosures(items),
+      () => setMonthClosures([])
+    );
     return () => {
       unsub();
       unsubCatalog();
+      unsubClosures();
     };
   }, [activeCompany]);
 
@@ -447,6 +465,30 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
     [sales]
   );
 
+  const closedMonthsSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of monthClosures) {
+      if (c.closed) set.add(c.month);
+    }
+    return set;
+  }, [monthClosures]);
+  const isSelectedMonthClosed = monthFilter !== 'ALL' && closedMonthsSet.has(monthFilter);
+
+  const isSaleImmMonthClosed = (sale: BackOfficeSaleDoc): boolean => {
+    const hasImm =
+      isAutoImmatricolazione(sale) ||
+      isManualImmatricolazione(sale) ||
+      Boolean(
+        (sale.dataCcf && sale.dataCcf.length >= 7) ||
+          (sale.dataImmatricolazione && sale.dataImmatricolazione.length >= 7) ||
+          (sale.targa && sale.targa.trim().length >= 2)
+      );
+    if (!hasImm) return false;
+    const refMonth =
+      sale.dataCcf?.slice(0, 7) || sale.dataImmatricolazione?.slice(0, 7) || sale.meseCompetenza;
+    return Boolean(refMonth && closedMonthsSet.has(refMonth));
+  };
+
   const selectedSaleDoc = useMemo(
     () => activeSales.find((s) => s.id === selectedSaleId) || null,
     [activeSales, selectedSaleId]
@@ -455,8 +497,10 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
   const selectedSaleIsManualImm = selectedSaleDoc
     ? isManualImmatricolazione(selectedSaleDoc)
     : false;
+  const selectedSaleImmLocked = selectedSaleDoc ? isSaleImmMonthClosed(selectedSaleDoc) : false;
   const canEditRecalled =
-    canEditActiveCompany || (selectedSaleIsManualImm && canModifyManualImm);
+    !selectedSaleImmLocked &&
+    (canEditActiveCompany || (selectedSaleIsManualImm && canModifyManualImm));
 
   // Instant suggestions for contract recall input
   const recallSuggestions = useMemo(() => {
@@ -575,6 +619,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
       await updateBackOfficeSale(selectedSaleId, updatedDraft, userProfile, {
         allowKm0Campaigns: selectedSaleIsAutoReg,
         preserveExistingFiFields: true,
+        immatricolatoFieldsOnly: !selectedSaleIsAutoReg && !selectedSaleIsManualImm,
       });
       setDraft(updatedDraft);
       setFeedbackMsg(
@@ -626,8 +671,11 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
       const m = s.dataCcf?.slice(0, 7) || s.dataImmatricolazione?.slice(0, 7) || s.meseCompetenza;
       if (m) set.add(m);
     }
+    for (const c of monthClosures) {
+      if (c.closed && c.month) set.add(c.month);
+    }
     return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [activeSales]);
+  }, [activeSales, monthClosures]);
 
   const filteredRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -723,7 +771,10 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                   <button
                     key={comp}
                     type="button"
-                    onClick={() => setActiveCompany(comp)}
+                    onClick={() => {
+                      setActiveCompany(comp);
+                      setMonthFilter('ALL');
+                    }}
                     className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                       activeCompany === comp
                         ? 'bg-[#0B1F42] text-white shadow-sm'
@@ -741,11 +792,28 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
               </div>
             )}
 
+            <BackOfficeMonthClosureButton
+              company={activeCompany}
+              section="contratti_immatricolato"
+              selectedMonth={monthFilter}
+              availableMonths={availableMonths}
+              closures={monthClosures}
+              userProfile={userProfile}
+              onChanged={(msg) => setFeedbackMsg(msg)}
+              onSelectMonth={(ym) => setMonthFilter(ym)}
+            />
+
             {canCreateManualImm && (
               <button
                 type="button"
+                disabled={isSelectedMonthClosed}
                 onClick={handleOpenCreateManualImm}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B1F42] hover:bg-[#132E5E] text-white text-xs font-bold transition-colors shadow-sm cursor-pointer"
+                title={
+                  isSelectedMonthClosed
+                    ? 'Mese chiuso: impossibile inserire nuovi immatricolati in questo mese'
+                    : 'Inserisci un immatricolato manuale'
+                }
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B1F42] hover:bg-[#132E5E] text-white text-xs font-bold transition-colors shadow-sm cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Inserisci Immatricolato Manuale</span>
@@ -755,8 +823,14 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
             {canEditActiveCompany && (
               <button
                 type="button"
+                disabled={isSelectedMonthClosed}
                 onClick={() => setManualModalOpen(true)}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#B00014] hover:bg-[#8E0010] text-white text-xs font-bold transition-colors shadow-sm cursor-pointer"
+                title={
+                  isSelectedMonthClosed
+                    ? 'Mese chiuso: impossibile inserire KM0 / Demo in questo mese'
+                    : 'Inserisci auto-immatricolazione KM0 / Demo'
+                }
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#B00014] hover:bg-[#8E0010] text-white text-xs font-bold transition-colors shadow-sm cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Inserisci KM0 / Demo</span>
@@ -820,6 +894,16 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
           </div>
         </div>
       </section>
+
+      <BackOfficeMonthClosedBanner
+        company={activeCompany}
+        section="contratti_immatricolato"
+        selectedMonth={monthFilter}
+        closures={monthClosures}
+        userProfile={userProfile}
+        onChanged={(msg) => setFeedbackMsg(msg)}
+        onSelectMonth={(ym) => setMonthFilter(ym)}
+      />
 
       {/* Contract Number Recall Bar */}
       <section
@@ -977,16 +1061,19 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {selectedSaleIsManualImm && selectedSaleDoc && canModifyManualImm && (
-                  <button
-                    type="button"
-                    onClick={() => handleOpenEditManualImm(selectedSaleDoc)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#B00014] hover:bg-red-800 text-white text-xs font-bold transition-colors cursor-pointer"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                    <span>Modifica Scheda Completa</span>
-                  </button>
-                )}
+                {selectedSaleIsManualImm &&
+                  selectedSaleDoc &&
+                  canModifyManualImm &&
+                  !selectedSaleImmLocked && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditManualImm(selectedSaleDoc)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#B00014] hover:bg-red-800 text-white text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>Modifica Scheda Completa</span>
+                    </button>
+                  )}
                 <button
                   type="button"
                   onClick={() =>
@@ -1017,6 +1104,16 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
             </div>
 
             <div className="p-5 space-y-5">
+              {selectedSaleImmLocked && (
+                <div className="bg-red-50 border border-red-300 text-[#B00014] rounded-xl px-4 py-3 text-xs font-semibold flex items-center gap-2">
+                  <Lock className="w-4 h-4 shrink-0" />
+                  <span>
+                    Il mese di immatricolazione di questa pratica è CHIUSO: i dati sono bloccati in
+                    sola lettura. Solo Massimiliano Canaccini può riaprire il mese.
+                  </span>
+                </div>
+              )}
+
               {/* Dati Immatricolazione: CCF, DATA CCF, TARGA, TELAIO, DATA IMMATRICOLAZIONE */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
@@ -1319,7 +1416,8 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
               <option value="ALL">Tutti i mesi</option>
               {availableMonths.map((m) => (
                 <option key={m} value={m}>
-                  {m}
+                  {formatBackOfficeMonthLabel(m)}
+                  {closedMonthsSet.has(m) ? ' (CHIUSO)' : ''}
                 </option>
               ))}
             </select>
@@ -1368,6 +1466,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
               <tbody className="divide-y divide-slate-100">
                 {filteredRows.map((sale) => {
                   const isSelected = sale.id === selectedSaleId;
+                  const rowImmLocked = isSaleImmMonthClosed(sale);
                   return (
                     <tr
                       key={sale.id}
@@ -1376,8 +1475,19 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                       }`}
                     >
                       <td className="py-3 px-4 align-top">
-                        <div className="font-mono font-extrabold text-[#0B1F42]">
-                          {sale.numeroContratto}
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-extrabold text-[#0B1F42]">
+                            {sale.numeroContratto}
+                          </span>
+                          {rowImmLocked && (
+                            <span
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-100 border border-red-200 text-[#B00014] text-[10px] font-extrabold uppercase"
+                              title="Mese chiuso: sola lettura"
+                            >
+                              <Lock className="w-2.5 h-2.5" />
+                              Chiuso
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-slate-500 mt-0.5">
                           {formatDateIT(sale.dataContratto)} ·{' '}
@@ -1432,17 +1542,19 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                       </td>
                       <td className="py-3 px-4 align-top text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-1.5">
-                          {isManualImmatricolazione(sale) && canModifyManualImm && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditManualImm(sale)}
-                              title="Modifica scheda completa immatricolato manuale"
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#0B1F42]/35 bg-white hover:bg-[#0B1F42] hover:text-white text-xs font-bold text-[#0B1F42] transition-colors cursor-pointer"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                              <span>Modifica</span>
-                            </button>
-                          )}
+                          {isManualImmatricolazione(sale) &&
+                            canModifyManualImm &&
+                            !rowImmLocked && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditManualImm(sale)}
+                                title="Modifica scheda completa immatricolato manuale"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#0B1F42]/35 bg-white hover:bg-[#0B1F42] hover:text-white text-xs font-bold text-[#0B1F42] transition-colors cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                <span>Modifica</span>
+                              </button>
+                            )}
                           <button
                             type="button"
                             onClick={() =>
@@ -1465,13 +1577,14 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                           >
                             <FileCheck2 className="w-3.5 h-3.5" />
                             <span>
-                              {canEditActiveCompany ||
-                              (isManualImmatricolazione(sale) && canModifyManualImm)
+                              {!rowImmLocked &&
+                              (canEditActiveCompany ||
+                                (isManualImmatricolazione(sale) && canModifyManualImm))
                                 ? 'Richiama'
                                 : 'Dettaglio'}
                             </span>
                           </button>
-                          {isOwnerAdmin && (
+                          {isOwnerAdmin && !rowImmLocked && (
                             <button
                               type="button"
                               onClick={() => setOwnerDeleteTarget(sale)}

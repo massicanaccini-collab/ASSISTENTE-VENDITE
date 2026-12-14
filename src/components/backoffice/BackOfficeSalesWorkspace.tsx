@@ -8,6 +8,7 @@ import {
   Eye,
   FileSpreadsheet,
   FolderUp,
+  Lock,
   Plus,
   Printer,
   RefreshCw,
@@ -50,8 +51,10 @@ import {
   updateBackOfficeSale,
   varyBackOfficeSaleDifferentMonth,
 } from '../../services/backOfficeSalesService';
+import { subscribeBackOfficeMonthClosures } from '../../services/backOfficeMonthClosureService';
 import { subscribeActiveStaffDirectory } from '../../services/vgfService';
 import type {
+  BackOfficeMonthClosureDoc,
   BackOfficeSaleChannel,
   BackOfficeSaleCompany,
   BackOfficeSaleDoc,
@@ -62,6 +65,10 @@ import type {
 } from '../../types';
 import { DealershipCompanyLogo } from '../BrandLogos';
 import { BackOfficeCatalogModal, type BackOfficeCatalogTab } from './BackOfficeCatalogModal';
+import {
+  BackOfficeMonthClosedBanner,
+  BackOfficeMonthClosureButton,
+} from './BackOfficeMonthClosureControl';
 import { BackOfficeSaleFormModal } from './BackOfficeSaleFormModal';
 
 interface BackOfficeSalesWorkspaceProps {
@@ -265,6 +272,7 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [monthClosures, setMonthClosures] = useState<BackOfficeMonthClosureDoc[]>([]);
 
   // Active staff directory for seller autocomplete
   const [staffList, setStaffList] = useState<StaffDirectoryEntryDoc[]>([]);
@@ -365,6 +373,30 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
     return () => unsub();
   }, []);
 
+  // Subscribe to monthly closures for contratti_venduto
+  useEffect(() => {
+    if (!allowedCompanies.includes(activeCompany)) {
+      setMonthClosures([]);
+      return;
+    }
+    const unsub = subscribeBackOfficeMonthClosures(
+      activeCompany,
+      'contratti_venduto',
+      (items) => setMonthClosures(items),
+      () => setMonthClosures([])
+    );
+    return () => unsub();
+  }, [activeCompany, allowedCompanies]);
+
+  const closedMonthsSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of monthClosures) {
+      if (c.closed) set.add(c.month);
+    }
+    return set;
+  }, [monthClosures]);
+  const isSelectedMonthClosed = monthFilter !== 'ALL' && closedMonthsSet.has(monthFilter);
+
   const canEditActiveCompany = canEditBackOfficeSaleForCompany(userProfile, activeCompany);
   const canCreateVenduto = canCreateBackOfficeVendutoForCompany(userProfile, activeCompany);
   const canModifyVenduto = canModifyBackOfficeVendutoForCompany(userProfile, activeCompany);
@@ -382,8 +414,11 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
       }
       if (s.meseCompetenza) set.add(s.meseCompetenza);
     }
+    for (const c of monthClosures) {
+      if (c.closed && c.month) set.add(c.month);
+    }
     return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [sales]);
+  }, [sales, monthClosures]);
 
   const filteredSales = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -778,11 +813,28 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
               </button>
             )}
 
+            <BackOfficeMonthClosureButton
+              company={activeCompany}
+              section="contratti_venduto"
+              selectedMonth={monthFilter}
+              availableMonths={availableMonths}
+              closures={monthClosures}
+              userProfile={userProfile}
+              onChanged={(msg) => setFeedbackMsg(msg)}
+              onSelectMonth={(ym) => setMonthFilter(ym)}
+            />
+
             {canCreateVenduto && (
               <button
                 type="button"
+                disabled={isSelectedMonthClosed}
                 onClick={handleOpenCreateModal}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0B1F42] hover:bg-[#B00014] text-white text-xs font-bold transition-colors cursor-pointer shadow-xs whitespace-nowrap"
+                title={
+                  isSelectedMonthClosed
+                    ? 'Mese chiuso: impossibile registrare nuove vendite in questo mese'
+                    : 'Registra una nuova vendita'
+                }
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0B1F42] hover:bg-[#B00014] text-white text-xs font-bold transition-colors cursor-pointer shadow-xs whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 <Plus className="w-4 h-4" />
                 <span>Registra Vendita</span>
@@ -857,6 +909,16 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
           </div>
         </div>
       </section>
+
+      <BackOfficeMonthClosedBanner
+        company={activeCompany}
+        section="contratti_venduto"
+        selectedMonth={monthFilter}
+        closures={monthClosures}
+        userProfile={userProfile}
+        onChanged={(msg) => setFeedbackMsg(msg)}
+        onSelectMonth={(ym) => setMonthFilter(ym)}
+      />
 
       {/* Feedback & Error Banners */}
       {feedbackMsg && (
@@ -986,6 +1048,7 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
             {availableMonths.map((ym) => (
               <option key={ym} value={ym}>
                 {formatMonthLabel(ym)}
+                {closedMonthsSet.has(ym) ? ' (CHIUSO)' : ''}
               </option>
             ))}
           </select>
@@ -1074,6 +1137,9 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
                     const reversed = isContractReversed(sale);
                     const isVariationReplacement = sale.tipoMovimento === 'VARIAZIONE';
                     const sameMonth = isSameRegistrationMonth(sale);
+                    const rowMonthClosed = Boolean(
+                      sale.meseCompetenza && closedMonthsSet.has(sale.meseCompetenza)
+                    );
                     const fatturatoVal = sale.fatturato ?? sale.prezzoVendita ?? 0;
                     const deltaVal = sale.delta ?? 0;
                     const serviziCount = (sale.serviziAccessori || []).length;
@@ -1110,6 +1176,15 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
                             >
                               {sale.numeroContratto || 'Senza N°'}
                             </span>
+                            {rowMonthClosed && (
+                              <span
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-100 border border-red-200 text-[#B00014] text-[10px] font-extrabold uppercase"
+                                title="Mese chiuso: sola lettura"
+                              >
+                                <Lock className="w-2.5 h-2.5" />
+                                Chiuso
+                              </span>
+                            )}
                           </div>
 
                           {storno && (
@@ -1366,7 +1441,7 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
                               <Printer className="w-3.5 h-3.5" />
                               <span>Stampa</span>
                             </button>
-                            {canModifyVenduto && !storno && !reversed ? (
+                            {canModifyVenduto && !storno && !reversed && !rowMonthClosed ? (
                               <>
                                 <button
                                   type="button"
@@ -1401,7 +1476,7 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
                                 <span>Dettaglio</span>
                               </button>
                             )}
-                            {isOwnerAdmin && (
+                            {isOwnerAdmin && !rowMonthClosed && (
                               <button
                                 type="button"
                                 onClick={() => {

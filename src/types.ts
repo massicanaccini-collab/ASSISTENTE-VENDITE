@@ -1768,6 +1768,30 @@ export interface BackOfficeFiHistoricalVendutoDoc {
   updatedAt?: unknown;
 }
 
+export type BackOfficeMonthClosureSection =
+  | 'contratti_venduto'
+  | 'contratti_immatricolato'
+  | 'fi_venduto'
+  | 'fi_fatturato';
+
+export interface BackOfficeMonthClosureDoc {
+  id: string; // '{companySlug}__{section}__{YYYY-MM}'
+  company: BackOfficeSaleCompany;
+  section: BackOfficeMonthClosureSection;
+  month: string; // 'YYYY-MM'
+  closed: boolean;
+  note: string;
+  closedByUid: string;
+  closedByName: string;
+  closedAt?: unknown;
+  reopenedByUid: string;
+  reopenedByName: string;
+  reopenedAt?: unknown;
+  updatedByUid: string;
+  updatedByName: string;
+  updatedAt?: unknown;
+}
+
 
 
 

@@ -2821,6 +2821,92 @@
         "updatedByName",
         "updatedAt"
       ]
+    },
+    "BackOfficeMonthClosure": {
+      "title": "BackOfficeMonthClosure",
+      "description": "Stato di chiusura mensile bloccata per azienda (PALMUCCI SPA / NUOVA 4M SRL) e sezione operativa (Contratti Venduto, Contratti Immatricolato, F&I Venduto, F&I Fatturato). Riapertura riservata esclusivamente all'amministratore proprietario.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^(palmucci_spa|nuova_4m_srl)__(contratti_venduto|contratti_immatricolato|fi_venduto|fi_fatturato)__[0-9]{4}-(0[1-9]|1[0-2])$",
+          "maxLength": 80
+        },
+        "company": {
+          "type": "string",
+          "enum": ["PALMUCCI SPA", "NUOVA 4M SRL"]
+        },
+        "section": {
+          "type": "string",
+          "enum": ["contratti_venduto", "contratti_immatricolato", "fi_venduto", "fi_fatturato"]
+        },
+        "month": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+          "maxLength": 7
+        },
+        "closed": {
+          "type": "boolean"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "closedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "closedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "closedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reopenedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "reopenedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "reopenedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "company",
+        "section",
+        "month",
+        "closed",
+        "note",
+        "closedByUid",
+        "closedByName",
+        "closedAt",
+        "reopenedByUid",
+        "reopenedByName",
+        "reopenedAt",
+        "updatedByUid",
+        "updatedByName",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -2923,6 +3009,10 @@
     "/backoffice_fi_historical_venduto/{docId}": {
       "schema": { "$ref": "#/entities/BackOfficeFiHistoricalVenduto" },
       "description": "Archivio storico annuale Venduto F&I per mese e segmento (Nuovo, Km Zero, Imperdibili, Stock Locator, Usato) inserito a mano o importato da Excel per confronto anno su anno."
+    },
+    "/backoffice_month_closures/{closureId}": {
+      "schema": { "$ref": "#/entities/BackOfficeMonthClosure" },
+      "description": "Chiusure mensili bloccate per Palmucci S.p.A. e Nuova 4M S.r.l. su Contratti Venduto, Contratti Immatricolato, Finanziamenti Venduto e Finanziamenti Fatturato; riapertura consentita solo all'amministratore proprietario."
     }
   }
 }

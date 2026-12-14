@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   limit,
   onSnapshot,
   query,
@@ -19,6 +20,7 @@ import {
 } from '../constants/packages';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { isBootstrappedAdminEmail } from './firestoreService';
+import { assertBackOfficeMonthOpen } from './backOfficeMonthClosureService';
 import type {
   BackOfficeAccessoryServiceItem,
   BackOfficeAccessoryServiceMode,
@@ -3665,6 +3667,7 @@ export async function createBackOfficeSale(
   const id = generateSaleId();
   const salePath = `${BO_SALES_COLLECTION}/${id}`;
   const base = buildValidatedPayload(draft);
+  await assertBackOfficeMonthOpen(base.company, 'contratti_venduto', base.meseCompetenza);
   const fiFields = buildFiFields(draft, userProfile);
   const actorUid = auth.currentUser?.uid || userProfile.uid;
   const actorName =
@@ -3863,6 +3866,8 @@ export async function createManualAutoImmatricolazione(
   };
 
   const base = buildValidatedPayload(draft, { allowKm0Campaigns: true });
+  const immMonth = (base.dataCcf || base.dataImmatricolazione || base.meseCompetenza).slice(0, 7);
+  await assertBackOfficeMonthOpen(base.company, 'contratti_immatricolato', immMonth);
   const id = generateSaleId();
   const salePath = `${BO_SALES_COLLECTION}/${id}`;
   const saleRef = doc(db, BO_SALES_COLLECTION, id);
@@ -3986,6 +3991,8 @@ export async function createManualImmatricolazione(
   };
 
   const base = buildValidatedPayload(normalizedDraft);
+  const immMonth = (base.dataCcf || base.dataImmatricolazione || base.meseCompetenza).slice(0, 7);
+  await assertBackOfficeMonthOpen(base.company, 'contratti_immatricolato', immMonth);
   const id = generateSaleId();
   const salePath = `${BO_SALES_COLLECTION}/${id}`;
   const saleRef = doc(db, BO_SALES_COLLECTION, id);
@@ -4065,6 +4072,30 @@ export async function createManualImmatricolazione(
   }
 }
 
+function resolveImmMonthFromFields(fields: {
+  dataCcf?: string;
+  dataImmatricolazione?: string;
+  meseCompetenza?: string;
+}): string {
+  if (fields.dataCcf && fields.dataCcf.length >= 7) return fields.dataCcf.slice(0, 7);
+  if (fields.dataImmatricolazione && fields.dataImmatricolazione.length >= 7) {
+    return fields.dataImmatricolazione.slice(0, 7);
+  }
+  return fields.meseCompetenza || '';
+}
+
+function hasImmDataFields(fields: {
+  dataCcf?: string;
+  dataImmatricolazione?: string;
+  targa?: string;
+}): boolean {
+  return Boolean(
+    (fields.dataCcf && fields.dataCcf.length >= 7) ||
+      (fields.dataImmatricolazione && fields.dataImmatricolazione.length >= 7) ||
+      (fields.targa && fields.targa.trim().length >= 2)
+  );
+}
+
 export async function updateBackOfficeSale(
   saleId: string,
   draft: BackOfficeSaleDraft,
@@ -4073,22 +4104,100 @@ export async function updateBackOfficeSale(
     allowKm0Campaigns?: boolean;
     allowOwnerFiVendutoEdit?: boolean;
     preserveExistingFiFields?: boolean;
+    immatricolatoFieldsOnly?: boolean;
   }
 ): Promise<void> {
   const canEdit =
     canModifyBackOfficeVendutoForCompany(userProfile, draft.company) ||
+    Boolean(
+      options?.immatricolatoFieldsOnly &&
+        canEditBackOfficeSaleForCompany(userProfile, draft.company)
+    ) ||
     Boolean(options?.allowOwnerFiVendutoEdit && isBackOfficeOwnerAdmin(userProfile));
   if (!canEdit) {
     throw new Error('Non hai i permessi Back Office per modificare vendite di questa società.');
   }
 
   const path = `${BO_SALES_COLLECTION}/${saleId}`;
+  const saleRef = doc(db, BO_SALES_COLLECTION, saleId);
   const base = buildValidatedPayload(draft, options);
   const actorUid = auth.currentUser?.uid || userProfile.uid;
   const actorName =
     (userProfile.displayName || userProfile.email || auth.currentUser?.email || 'Operatore')
       .trim()
       .slice(0, 120) || 'Operatore';
+
+  const existingSnap = await getDoc(saleRef);
+  const existingData = existingSnap.exists()
+    ? (existingSnap.data() as Partial<BackOfficeSaleDoc>)
+    : null;
+  const targetCompany = existingData?.company || base.company;
+
+  if (options?.immatricolatoFieldsOnly) {
+    if (existingData && hasImmDataFields(existingData)) {
+      await assertBackOfficeMonthOpen(
+        targetCompany,
+        'contratti_immatricolato',
+        resolveImmMonthFromFields(existingData)
+      );
+    }
+    if (hasImmDataFields(base)) {
+      await assertBackOfficeMonthOpen(
+        targetCompany,
+        'contratti_immatricolato',
+        resolveImmMonthFromFields(base)
+      );
+    }
+
+    try {
+      await updateDoc(saleRef, {
+        numeroCcf: base.numeroCcf,
+        dataCcf: base.dataCcf,
+        targa: base.targa,
+        telaio: base.telaio,
+        dataImmatricolazione: base.dataImmatricolazione,
+        statoPratica: base.statoPratica,
+        dataConsegna: '',
+        updatedByUid: actorUid,
+        updatedByName: actorName,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+      throw err;
+    }
+    return;
+  }
+
+  const existingMov = existingData?.tipoMovimento || 'NORMALE';
+  const isStandaloneImm =
+    existingMov === 'AUTO_IMMATRICOLAZIONE_KM0' ||
+    existingMov === 'AUTO_IMMATRICOLAZIONE_DEMO' ||
+    existingMov === 'IMMATRICOLAZIONE_MANUALE';
+
+  if (isStandaloneImm) {
+    if (existingData) {
+      await assertBackOfficeMonthOpen(
+        targetCompany,
+        'contratti_immatricolato',
+        resolveImmMonthFromFields(existingData)
+      );
+    }
+    await assertBackOfficeMonthOpen(
+      targetCompany,
+      'contratti_immatricolato',
+      resolveImmMonthFromFields(base)
+    );
+  } else {
+    if (existingData?.meseCompetenza) {
+      await assertBackOfficeMonthOpen(
+        targetCompany,
+        'contratti_venduto',
+        existingData.meseCompetenza
+      );
+    }
+    await assertBackOfficeMonthOpen(targetCompany, 'contratti_venduto', base.meseCompetenza);
+  }
 
   // Exclude immutable company/societa from update diff
   const {
@@ -4112,7 +4221,7 @@ export async function updateBackOfficeSale(
   };
 
   try {
-    await updateDoc(doc(db, BO_SALES_COLLECTION, saleId), updatePayload);
+    await updateDoc(saleRef, updatePayload);
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
     throw err;
@@ -4148,77 +4257,7 @@ export async function quickMarkCampaignSettled(
     };
   });
 
-  await updateBackOfficeSale(
-    sale.id,
-    {
-      company: sale.company,
-      numeroContratto: sale.numeroContratto,
-      dataContratto: sale.dataContratto,
-      canaleVendita: sale.canaleVendita,
-      tipoUsato: sale.tipoUsato || '',
-      usatoInCaricoA: sale.usatoInCaricoA || '',
-      tipoVendita: sale.tipoVendita || '',
-      statoPratica: sale.statoPratica,
-      codiceCliente: sale.codiceCliente || '',
-      clienteNome: sale.clienteNome,
-      comuneResidenza: sale.comuneResidenza || '',
-      provinciaResidenza: sale.provinciaResidenza || '',
-      clienteTelefono: sale.clienteTelefono || '',
-      clienteEmail: sale.clienteEmail || '',
-      venditoreNome: sale.venditoreNome,
-      hasMediazione: Boolean(sale.hasMediazione),
-      salonistaNome: sale.salonistaNome || '',
-      sede: sale.sede,
-      marca: sale.marca,
-      codiceMvs: sale.codiceMvs || '',
-      modello: sale.modello,
-      codiceModello: sale.codiceModello || '',
-      allestimento: sale.allestimento || '',
-      codiceAllestimento: sale.codiceAllestimento || '',
-      disponibilitaVeicolo: sale.disponibilitaVeicolo || '',
-      telaio: sale.telaio,
-      targa: sale.targa,
-      dataImmatricolazione: sale.dataImmatricolazione,
-      numeroCcf: sale.numeroCcf || '',
-      dataCcf: sale.dataCcf || '',
-      dataConsegna: sale.dataConsegna,
-      serviziAccessori: Array.isArray(sale.serviziAccessori)
-        ? sale.serviziAccessori.map((s) => ({ ...s }))
-        : [],
-      modalitaPagamento: sale.modalitaPagamento,
-      finanziaria: sale.finanziaria,
-      prezzoListino: sale.prezzoListino,
-      prezzoVendita: sale.prezzoVendita,
-      fatturato: sale.fatturato ?? sale.prezzoVendita,
-      delta: sale.delta ?? 0,
-      scontoApplicato: sale.scontoApplicato,
-      hasPermuta: Boolean(sale.hasPermuta ?? sale.valorePermuta > 0),
-      valorePermuta: sale.valorePermuta,
-      hasRottamazione: sale.hasRottamazione,
-      permutaMarca: sale.permutaMarca || '',
-      permutaModello: sale.permutaModello || '',
-      permutaTarga: sale.permutaTarga || '',
-      permutaDataImmatricolazione: sale.permutaDataImmatricolazione || '',
-      permutaDestinazione: sale.permutaDestinazione || '',
-      permutaIntestatarioDiverso: Boolean(sale.permutaIntestatarioDiverso),
-      permutaGradoParentela: sale.permutaGradoParentela || '',
-      permutaIntestatarioNome: sale.permutaIntestatarioNome || '',
-      dataOcf: sale.dataOcf || '',
-      importoFatturaAcquisto: sale.importoFatturaAcquisto ?? 0,
-      fiFinanziaria: sale.fiFinanziaria || '',
-      fiImportoFinanziato: sale.fiImportoFinanziato ?? 0,
-      fiDurataMesi: sale.fiDurataMesi ?? 0,
-      fiServizi: sale.fiServizi || '',
-      fiRemunerativita: sale.fiRemunerativita ?? 0,
-      fiNote: sale.fiNote || '',
-      fiUpdatedByUid: sale.fiUpdatedByUid || '',
-      fiUpdatedByName: sale.fiUpdatedByName || '',
-      campagne: updatedCampaigns,
-      noteBackOffice: sale.noteBackOffice,
-    },
-    userProfile,
-    { allowKm0Campaigns: isAutoImmatricolazione(sale) }
-  );
+  await updateBackOfficeSaleCampaigns(sale, updatedCampaigns, userProfile);
 }
 
 function negateAmount(val: number | undefined): number {
@@ -4397,6 +4436,17 @@ export async function cancelBackOfficeSaleWithStorno(
     actorName
   );
 
+  await assertBackOfficeMonthOpen(
+    originalSale.company,
+    'contratti_venduto',
+    originalSale.meseCompetenza
+  );
+  await assertBackOfficeMonthOpen(
+    originalSale.company,
+    'contratti_venduto',
+    stornoPayload.meseCompetenza
+  );
+
   const stornoPath = `${BO_SALES_COLLECTION}/${stornoId}`;
   try {
     await setDoc(doc(db, BO_SALES_COLLECTION, stornoId), stornoPayload);
@@ -4452,6 +4502,12 @@ export async function varyBackOfficeSaleDifferentMonth(
       .slice(0, 120) || 'Operatore';
 
   const base = buildValidatedPayload(modifiedDraft);
+  await assertBackOfficeMonthOpen(
+    originalSale.company,
+    'contratti_venduto',
+    originalSale.meseCompetenza
+  );
+  await assertBackOfficeMonthOpen(base.company, 'contratti_venduto', base.meseCompetenza);
   const fiFields = buildFiFields(modifiedDraft, userProfile);
 
   // 1. Allocate new progressive contract number
@@ -4623,6 +4679,7 @@ export async function updateBackOfficeSaleFiAnagrafica(
   if (!isFiManagerUser(userProfile)) {
     throw new Error('La compilazione della sezione F&I è riservata esclusivamente al profilo F&I Manager.');
   }
+  await assertBackOfficeMonthOpen(sale.company, 'fi_venduto', sale.meseCompetenza);
   const actorUid = auth.currentUser?.uid || userProfile.uid;
   const actorName =
     (userProfile.displayName || userProfile.email || auth.currentUser?.email || 'F&I Manager')
@@ -5036,6 +5093,15 @@ export async function registerBackOfficeFiLiquidazione(
       .trim()
       .slice(0, 120) || 'F&I Manager';
 
+  if (sale.fiDataLiquidazione && sale.fiDataLiquidazione.length >= 7) {
+    await assertBackOfficeMonthOpen(
+      sale.company,
+      'fi_fatturato',
+      sale.fiDataLiquidazione.slice(0, 7)
+    );
+  }
+  await assertBackOfficeMonthOpen(sale.company, 'fi_fatturato', fiDataLiquidazione.slice(0, 7));
+
   let protocollo = (sale.fiProtocolloLiquidazione || '').trim();
   if (!protocollo) {
     const allocated = await allocateFiLiquidazioneProtocol(
@@ -5133,6 +5199,8 @@ export async function createManualBackOfficeFiLiquidazione(
     (userProfile.displayName || userProfile.email || auth.currentUser?.email || 'F&I Manager')
       .trim()
       .slice(0, 120) || 'F&I Manager';
+
+  await assertBackOfficeMonthOpen(input.company, 'fi_fatturato', fiDataLiquidazione.slice(0, 7));
 
   const fiFields = buildSanitizedFiAnagraficaFields(input.fiDraft, stellantisMultipliers);
   const allocated = await allocateFiLiquidazioneProtocol(
@@ -5302,6 +5370,15 @@ export async function updateManualBackOfficeFiLiquidazione(
       .trim()
       .slice(0, 120) || 'F&I Manager';
 
+  if (sale.fiDataLiquidazione && sale.fiDataLiquidazione.length >= 7) {
+    await assertBackOfficeMonthOpen(
+      sale.company,
+      'fi_fatturato',
+      sale.fiDataLiquidazione.slice(0, 7)
+    );
+  }
+  await assertBackOfficeMonthOpen(sale.company, 'fi_fatturato', fiDataLiquidazione.slice(0, 7));
+
   const fiFields = buildSanitizedFiAnagraficaFields(input.fiDraft, stellantisMultipliers);
 
   let protocollo = (sale.fiProtocolloLiquidazione || '').trim();
@@ -5373,6 +5450,53 @@ export function isBackOfficeOwnerAdmin(
   );
 }
 
+async function assertSaleCanBeDeletedByMonthClosure(
+  sale: Partial<BackOfficeSaleDoc>
+): Promise<void> {
+  if (!sale.company) return;
+  const mov = sale.tipoMovimento || 'NORMALE';
+  if (
+    mov === 'AUTO_IMMATRICOLAZIONE_KM0' ||
+    mov === 'AUTO_IMMATRICOLAZIONE_DEMO' ||
+    mov === 'IMMATRICOLAZIONE_MANUALE'
+  ) {
+    await assertBackOfficeMonthOpen(
+      sale.company,
+      'contratti_immatricolato',
+      resolveImmMonthFromFields(sale)
+    );
+    return;
+  }
+  if (mov === 'LIQUIDAZIONE_MANUALE_FI') {
+    if (sale.fiDataLiquidazione && sale.fiDataLiquidazione.length >= 7) {
+      await assertBackOfficeMonthOpen(
+        sale.company,
+        'fi_fatturato',
+        sale.fiDataLiquidazione.slice(0, 7)
+      );
+    }
+    return;
+  }
+  if (sale.meseCompetenza) {
+    await assertBackOfficeMonthOpen(sale.company, 'contratti_venduto', sale.meseCompetenza);
+    await assertBackOfficeMonthOpen(sale.company, 'fi_venduto', sale.meseCompetenza);
+  }
+  if (hasImmDataFields(sale)) {
+    await assertBackOfficeMonthOpen(
+      sale.company,
+      'contratti_immatricolato',
+      resolveImmMonthFromFields(sale)
+    );
+  }
+  if (sale.fiDataLiquidazione && sale.fiDataLiquidazione.length >= 7) {
+    await assertBackOfficeMonthOpen(
+      sale.company,
+      'fi_fatturato',
+      sale.fiDataLiquidazione.slice(0, 7)
+    );
+  }
+}
+
 export async function deleteBackOfficeSale(
   saleId: string,
   _company: BackOfficeSaleCompany,
@@ -5384,8 +5508,13 @@ export async function deleteBackOfficeSale(
     );
   }
   const path = `${BO_SALES_COLLECTION}/${saleId}`;
+  const saleRef = doc(db, BO_SALES_COLLECTION, saleId);
+  const snap = await getDoc(saleRef);
+  if (snap.exists()) {
+    await assertSaleCanBeDeletedByMonthClosure(snap.data() as Partial<BackOfficeSaleDoc>);
+  }
   try {
-    await deleteDoc(doc(db, BO_SALES_COLLECTION, saleId));
+    await deleteDoc(saleRef);
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
     throw err;
@@ -5402,6 +5531,11 @@ export async function purgeBackOfficeSalesAndCounters(
     throw new Error(
       'Eliminazione scritture riservata esclusivamente all’amministratore proprietario.'
     );
+  }
+
+  for (const sale of salesToDelete) {
+    if (sale.company !== company) continue;
+    await assertSaleCanBeDeletedByMonthClosure(sale);
   }
 
   const counterIds = new Set<string>();

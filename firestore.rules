@@ -3043,6 +3043,180 @@ service cloud.firestore {
           );
       }
 
+      function boCompanySlug(company) {
+        return company == 'PALMUCCI SPA' ? 'palmucci_spa' : 'nuova_4m_srl';
+      }
+
+      function isBoMonthClosed(company, section, ym) {
+        return ym is string
+          && ym.size() == 7
+          && ym.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+          && exists(/databases/$(database)/documents/backoffice_month_closures/$(boCompanySlug(company) + '__' + section + '__' + ym))
+          && get(/databases/$(database)/documents/backoffice_month_closures/$(boCompanySlug(company) + '__' + section + '__' + ym)).data.closed == true;
+      }
+
+      function getBoImmMonth(d) {
+        return (d.get('dataCcf', '') is string && d.get('dataCcf', '').size() >= 7)
+          ? d.get('dataCcf', '')[0:7]
+          : ((d.get('dataImmatricolazione', '') is string && d.get('dataImmatricolazione', '').size() >= 7)
+            ? d.get('dataImmatricolazione', '')[0:7]
+            : d.get('meseCompetenza', ''));
+      }
+
+      function hasBoImmData(d) {
+        return (d.get('dataCcf', '') is string && d.get('dataCcf', '').size() >= 7)
+          || (d.get('dataImmatricolazione', '') is string && d.get('dataImmatricolazione', '').size() >= 7)
+          || (d.get('targa', '') is string && d.get('targa', '').size() >= 2);
+      }
+
+      function getBoFiLiqMonth(d) {
+        return (d.get('fiDataLiquidazione', '') is string && d.get('fiDataLiquidazione', '').size() >= 7)
+          ? d.get('fiDataLiquidazione', '')[0:7]
+          : '';
+      }
+
+      function isBoCampaignCollectionOnlyDiff(diff) {
+        return diff.hasOnly([
+          'campagne',
+          'campagneCount',
+          'totaleCampagneAtteso',
+          'totaleCampagneIncassato',
+          'totaleRipianamentoResiduo',
+          'statoRipianamento',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ]);
+      }
+
+      function isBoImmatricolatoOnlyDiff(diff) {
+        return diff.hasOnly([
+          'numeroCcf',
+          'dataCcf',
+          'targa',
+          'telaio',
+          'dataImmatricolazione',
+          'statoPratica',
+          'dataConsegna',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ]);
+      }
+
+      function isBoFiLiquidazioneOnlyDiff(diff) {
+        return diff.hasOnly([
+          'fiNumeroContrattoFinanziamento',
+          'fiDataLiquidazione',
+          'fiImportoLiquidato',
+          'fiProtocolloLiquidazione',
+          'fiLiquidazioneRegistrata',
+          'fiLiquidazioneByUid',
+          'fiLiquidazioneByName',
+          'fiLiquidazioneNote',
+          'updatedByUid',
+          'updatedByName',
+          'updatedAt'
+        ]);
+      }
+
+      function hasBoFiLiquidazioneKeys(diff) {
+        return diff.hasAny([
+          'fiNumeroContrattoFinanziamento',
+          'fiDataLiquidazione',
+          'fiImportoLiquidato',
+          'fiProtocolloLiquidazione',
+          'fiLiquidazioneRegistrata',
+          'fiLiquidazioneByUid',
+          'fiLiquidazioneByName',
+          'fiLiquidazioneNote'
+        ]);
+      }
+
+      function isBoCreateAllowedByMonthClosure(d) {
+        let mov = d.get('tipoMovimento', 'NORMALE');
+        return (
+          mov in ['AUTO_IMMATRICOLAZIONE_KM0', 'AUTO_IMMATRICOLAZIONE_DEMO', 'IMMATRICOLAZIONE_MANUALE']
+            ? !isBoMonthClosed(d.company, 'contratti_immatricolato', getBoImmMonth(d))
+            : (
+              mov == 'LIQUIDAZIONE_MANUALE_FI'
+                ? !isBoMonthClosed(d.company, 'fi_fatturato', getBoFiLiqMonth(d))
+                : !isBoMonthClosed(d.company, 'contratti_venduto', d.meseCompetenza)
+            )
+        );
+      }
+
+      function isBoUpdateAllowedByMonthClosure(d, e) {
+        let diff = d.diff(e).affectedKeys();
+        let mov = e.get('tipoMovimento', 'NORMALE');
+        return (
+          // 1. Campaign collection updates (c) Incasso Campagne e Premi — independent from month locks
+          isBoCampaignCollectionOnlyDiff(diff)
+          // 2. Manual / Auto Immatricolato rows -> governed by contratti_immatricolato
+          || (
+            mov in ['AUTO_IMMATRICOLAZIONE_KM0', 'AUTO_IMMATRICOLAZIONE_DEMO', 'IMMATRICOLAZIONE_MANUALE']
+            && !isBoMonthClosed(e.company, 'contratti_immatricolato', getBoImmMonth(e))
+            && !isBoMonthClosed(d.company, 'contratti_immatricolato', getBoImmMonth(d))
+          )
+          // 3. Manual F&I Liquidation rows -> governed by fi_fatturato
+          || (
+            mov == 'LIQUIDAZIONE_MANUALE_FI'
+            && !isBoMonthClosed(e.company, 'fi_fatturato', getBoFiLiqMonth(e))
+            && !isBoMonthClosed(d.company, 'fi_fatturato', getBoFiLiqMonth(d))
+          )
+          // 4. F&I-only updates on Venduto contracts -> fi_fatturato (liquidation) / fi_venduto (financing data)
+          || (
+            !(mov in ['AUTO_IMMATRICOLAZIONE_KM0', 'AUTO_IMMATRICOLAZIONE_DEMO', 'IMMATRICOLAZIONE_MANUALE', 'LIQUIDAZIONE_MANUALE_FI'])
+            && isFiOnlyBackOfficeSaleDiff(diff)
+            && (
+              !hasBoFiLiquidazioneKeys(diff)
+              || (
+                !isBoMonthClosed(e.company, 'fi_fatturato', getBoFiLiqMonth(e))
+                && !isBoMonthClosed(d.company, 'fi_fatturato', getBoFiLiqMonth(d))
+              )
+            )
+            && (
+              isBoFiLiquidazioneOnlyDiff(diff)
+              || !isBoMonthClosed(e.company, 'fi_venduto', e.meseCompetenza)
+            )
+          )
+          // 5. Immatricolato-only updates on Venduto contracts (CCF, Targa, Telaio, Data Imm.) -> governed by contratti_immatricolato
+          || (
+            !(mov in ['AUTO_IMMATRICOLAZIONE_KM0', 'AUTO_IMMATRICOLAZIONE_DEMO', 'IMMATRICOLAZIONE_MANUALE', 'LIQUIDAZIONE_MANUALE_FI'])
+            && isBoImmatricolatoOnlyDiff(diff)
+            && d.statoPratica != 'ANNULLATA'
+            && (!hasBoImmData(e) || !isBoMonthClosed(e.company, 'contratti_immatricolato', getBoImmMonth(e)))
+            && (!hasBoImmData(d) || !isBoMonthClosed(d.company, 'contratti_immatricolato', getBoImmMonth(d)))
+          )
+          // 6. Full Venduto contract updates (Modifica / Variazione / Annullamento) -> governed by contratti_venduto
+          || (
+            !(mov in ['AUTO_IMMATRICOLAZIONE_KM0', 'AUTO_IMMATRICOLAZIONE_DEMO', 'IMMATRICOLAZIONE_MANUALE', 'LIQUIDAZIONE_MANUALE_FI'])
+            && !isFiOnlyBackOfficeSaleDiff(diff)
+            && !isBoImmatricolatoOnlyDiff(diff)
+            && !isBoMonthClosed(e.company, 'contratti_venduto', e.meseCompetenza)
+            && !isBoMonthClosed(d.company, 'contratti_venduto', d.meseCompetenza)
+          )
+        );
+      }
+
+      function isBoDeleteAllowedByMonthClosure(e) {
+        let mov = e.get('tipoMovimento', 'NORMALE');
+        return (
+          mov in ['AUTO_IMMATRICOLAZIONE_KM0', 'AUTO_IMMATRICOLAZIONE_DEMO', 'IMMATRICOLAZIONE_MANUALE']
+            ? !isBoMonthClosed(e.company, 'contratti_immatricolato', getBoImmMonth(e))
+            : (
+              mov == 'LIQUIDAZIONE_MANUALE_FI'
+                ? !isBoMonthClosed(e.company, 'fi_fatturato', getBoFiLiqMonth(e))
+                : (
+                  !isBoMonthClosed(e.company, 'contratti_venduto', e.meseCompetenza)
+                  && (!hasBoImmData(e) || !isBoMonthClosed(e.company, 'contratti_immatricolato', getBoImmMonth(e)))
+                  && !isBoMonthClosed(e.company, 'fi_venduto', e.meseCompetenza)
+                  && !isBoMonthClosed(e.company, 'fi_fatturato', getBoFiLiqMonth(e))
+                )
+            )
+        );
+      }
+
       allow get: if isSignedIn()
         && isValidBackOfficeSaleId(saleId)
         && canReadBackOfficeSaleCompany(existing().company);
@@ -3061,7 +3235,8 @@ service cloud.firestore {
           || (isBootstrappedAdmin() && incoming().get('tipoMovimento', '') in ['VARIAZIONE', 'STORNO_VARIAZIONE', 'STORNO_ANNULLAMENTO', 'IMMATRICOLAZIONE_MANUALE'])
           || (isAdmin() && incoming().get('tipoMovimento', '') == 'LIQUIDAZIONE_MANUALE_FI')
         )
-        && isValidBackOfficeSaleCreate(incoming(), saleId);
+        && isValidBackOfficeSaleCreate(incoming(), saleId)
+        && isBoCreateAllowedByMonthClosure(incoming());
 
       allow update: if isSignedIn()
         && isValidBackOfficeSaleId(saleId)
@@ -3071,11 +3246,13 @@ service cloud.firestore {
           || (isAdmin() && existing().get('tipoMovimento', '') == 'LIQUIDAZIONE_MANUALE_FI')
           || (isAdmin() && isFiOnlyBackOfficeSaleDiff(incoming().diff(existing()).affectedKeys()))
         )
-        && isValidBackOfficeSaleUpdate(incoming(), existing());
+        && isValidBackOfficeSaleUpdate(incoming(), existing())
+        && isBoUpdateAllowedByMonthClosure(incoming(), existing());
 
       allow delete: if isSignedIn()
         && isBootstrappedAdmin()
-        && isValidBackOfficeSaleId(saleId);
+        && isValidBackOfficeSaleId(saleId)
+        && isBoDeleteAllowedByMonthClosure(existing());
     }
 
     // Atomic monotonic contract number counters (Anno + VN/VD/VO + 2-letter code + 4-digit seq)
@@ -3471,6 +3648,130 @@ service cloud.firestore {
       allow delete: if isSignedIn()
         && isValidFiHistoricalId(docId)
         && isAdmin();
+    }
+
+    // =========================================================================
+    // Collection: /backoffice_month_closures/{closureId}
+    // Monthly hard locks per company (PALMUCCI SPA / NUOVA 4M SRL) and section
+    // (contratti_venduto, contratti_immatricolato, fi_venduto, fi_fatturato).
+    // Closing allowed for authorized section operators; reopening STRICTLY Bootstrapped Admin ONLY.
+    // =========================================================================
+    match /backoffice_month_closures/{closureId} {
+      function isValidMonthClosureId(id) {
+        return id is string
+          && id.size() <= 80
+          && id.matches('^(palmucci_spa|nuova_4m_srl)__(contratti_venduto|contratti_immatricolato|fi_venduto|fi_fatturato)__[0-9]{4}-(0[1-9]|1[0-2])$');
+      }
+
+      function canReadClosureCompany(company) {
+        return isAdmin()
+          || isTitolare()
+          || isDirettoreAmministrativo()
+          || isReferenteBdc()
+          || isRespNuovo()
+          || isRespUsato()
+          || isBackOfficeGeneral()
+          || (company == 'PALMUCCI SPA' && isBackOfficePalmucci())
+          || (company == 'NUOVA 4M SRL' && isBackOfficeNuova4m());
+      }
+
+      function canCloseMonthForSection(company, section) {
+        return isBootstrappedAdmin()
+          || (section in ['contratti_venduto', 'contratti_immatricolato'] && canManagePlatform1Company(company))
+          || (section in ['fi_venduto', 'fi_fatturato'] && isAdmin());
+      }
+
+      function isValidMonthClosureDoc(d, id) {
+        let slug = d.company == 'PALMUCCI SPA' ? 'palmucci_spa' : 'nuova_4m_srl';
+        return d.keys().hasAll([
+            'id', 'company', 'section', 'month', 'closed', 'note',
+            'closedByUid', 'closedByName', 'closedAt',
+            'reopenedByUid', 'reopenedByName', 'reopenedAt',
+            'updatedByUid', 'updatedByName', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'company', 'section', 'month', 'closed', 'note',
+            'closedByUid', 'closedByName', 'closedAt',
+            'reopenedByUid', 'reopenedByName', 'reopenedAt',
+            'updatedByUid', 'updatedByName', 'updatedAt'
+          ])
+          && d.id == id
+          && d.company in ['PALMUCCI SPA', 'NUOVA 4M SRL']
+          && d.section in ['contratti_venduto', 'contratti_immatricolato', 'fi_venduto', 'fi_fatturato']
+          && d.month is string && d.month.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+          && id == (slug + '__' + d.section + '__' + d.month)
+          && d.closed is bool
+          && d.note is string && d.note.size() <= 300
+          && d.closedByUid is string && d.closedByUid.size() <= 128
+          && d.closedByName is string && d.closedByName.size() <= 120
+          && (d.closedAt == null || d.closedAt is timestamp)
+          && d.reopenedByUid is string && d.reopenedByUid.size() <= 128
+          && d.reopenedByName is string && d.reopenedByName.size() <= 120
+          && (d.reopenedAt == null || d.reopenedAt is timestamp)
+          && d.updatedByUid == request.auth.uid
+          && d.updatedByName is string && d.updatedByName.size() >= 1 && d.updatedByName.size() <= 120
+          && d.updatedAt == request.time;
+      }
+
+      allow get: if isSignedIn()
+        && isValidMonthClosureId(closureId)
+        && canReadClosureCompany(existing().company);
+
+      allow list: if isSignedIn()
+        && (
+          (resource.data.company == 'PALMUCCI SPA' && (isAdmin() || isTitolare() || isDirettoreAmministrativo() || isReferenteBdc() || isRespNuovo() || isRespUsato() || isBackOfficeGeneral() || isBackOfficePalmucci()))
+          || (resource.data.company == 'NUOVA 4M SRL' && (isAdmin() || isTitolare() || isDirettoreAmministrativo() || isReferenteBdc() || isRespNuovo() || isRespUsato() || isBackOfficeGeneral() || isBackOfficeNuova4m()))
+        );
+
+      allow create: if isSignedIn()
+        && isValidMonthClosureId(closureId)
+        && isValidMonthClosureDoc(incoming(), closureId)
+        && incoming().closed == true
+        && incoming().closedByUid == request.auth.uid
+        && incoming().closedByName.size() >= 1
+        && incoming().closedAt == request.time
+        && incoming().reopenedByUid == ''
+        && incoming().reopenedByName == ''
+        && incoming().reopenedAt == null
+        && canCloseMonthForSection(incoming().company, incoming().section);
+
+      allow update: if isSignedIn()
+        && isValidMonthClosureId(closureId)
+        && isValidMonthClosureDoc(incoming(), closureId)
+        && incoming().id == existing().id
+        && incoming().company == existing().company
+        && incoming().section == existing().section
+        && incoming().month == existing().month
+        && (
+          // Action 1: Re-close a previously reopened month
+          (
+            existing().closed == false
+            && incoming().closed == true
+            && incoming().closedByUid == request.auth.uid
+            && incoming().closedByName.size() >= 1
+            && incoming().closedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'closed', 'note', 'closedByUid', 'closedByName', 'closedAt',
+              'updatedByUid', 'updatedByName', 'updatedAt'
+            ])
+            && canCloseMonthForSection(existing().company, existing().section)
+          )
+          // Action 2: Reopen a closed month — STRICTLY Bootstrapped Admin (massi.canaccini@gmail.com) ONLY
+          || (
+            existing().closed == true
+            && incoming().closed == false
+            && incoming().reopenedByUid == request.auth.uid
+            && incoming().reopenedByName.size() >= 1
+            && incoming().reopenedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'closed', 'note', 'reopenedByUid', 'reopenedByName', 'reopenedAt',
+              'updatedByUid', 'updatedByName', 'updatedAt'
+            ])
+            && isBootstrappedAdmin()
+          )
+        );
+
+      allow delete: if false;
     }
   }
 }

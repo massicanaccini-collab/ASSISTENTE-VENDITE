@@ -48,9 +48,14 @@ import {
   saleHasInsideaPolicies,
   subscribeBackOfficeInsideaPractices,
 } from '../../services/backOfficeInsideaService';
+import {
+  formatBackOfficeMonthLabel,
+  subscribeBackOfficeMonthClosures,
+} from '../../services/backOfficeMonthClosureService';
 import { subscribeActiveStaffDirectory } from '../../services/vgfService';
 import type {
   BackOfficeInsideaPracticeDoc,
+  BackOfficeMonthClosureDoc,
   BackOfficeSaleCompany,
   BackOfficeSaleDoc,
   BackOfficeSaleDraft,
@@ -70,6 +75,10 @@ import {
   type BackOfficeInsideaModalContext,
 } from './BackOfficeInsideaModal';
 import { BackOfficeInsideaTabView } from './BackOfficeInsideaTabView';
+import {
+  BackOfficeMonthClosedBanner,
+  BackOfficeMonthClosureButton,
+} from './BackOfficeMonthClosureControl';
 import { BackOfficeSaleFormModal } from './BackOfficeSaleFormModal';
 
 export type BackOfficeFiSectionMode = 'venduto' | 'fatturato' | 'insidea' | 'report';
@@ -201,6 +210,8 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
   const [catalog, setCatalog] = useState<BackOfficeSalesCatalogDoc>(() =>
     createEmptySalesCatalog(allowedCompanies[0] || 'PALMUCCI SPA')
   );
+  const [vendutoClosures, setVendutoClosures] = useState<BackOfficeMonthClosureDoc[]>([]);
+  const [fatturatoClosures, setFatturatoClosures] = useState<BackOfficeMonthClosureDoc[]>([]);
 
   const [monthFilter, setMonthFilter] = useState<string>('ALL');
   const [paymentFilter, setPaymentFilter] = useState<string>('ALL');
@@ -262,7 +273,23 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
 
   useEffect(() => {
     const unsub = subscribeBackOfficeSalesCatalog(activeCompany, (cat) => setCatalog(cat));
-    return () => unsub();
+    const unsubVendutoClosures = subscribeBackOfficeMonthClosures(
+      activeCompany,
+      'fi_venduto',
+      (items) => setVendutoClosures(items),
+      () => setVendutoClosures([])
+    );
+    const unsubFatturatoClosures = subscribeBackOfficeMonthClosures(
+      activeCompany,
+      'fi_fatturato',
+      (items) => setFatturatoClosures(items),
+      () => setFatturatoClosures([])
+    );
+    return () => {
+      unsub();
+      unsubVendutoClosures();
+      unsubFatturatoClosures();
+    };
   }, [activeCompany]);
 
   useEffect(() => {
@@ -323,6 +350,44 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
     [fiEligibleSales, mode]
   );
 
+  const closedVendutoSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of vendutoClosures) {
+      if (c.closed) set.add(c.month);
+    }
+    return set;
+  }, [vendutoClosures]);
+
+  const closedFatturatoSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of fatturatoClosures) {
+      if (c.closed) set.add(c.month);
+    }
+    return set;
+  }, [fatturatoClosures]);
+
+  const activeSectionClosures = mode === 'fatturato' ? fatturatoClosures : vendutoClosures;
+  const activeClosedSet = mode === 'fatturato' ? closedFatturatoSet : closedVendutoSet;
+  const isSelectedMonthClosed =
+    (mode === 'venduto' || mode === 'fatturato') &&
+    monthFilter !== 'ALL' &&
+    activeClosedSet.has(monthFilter);
+
+  const isRowMonthClosed = (sale: BackOfficeSaleDoc): boolean => {
+    if (mode === 'fatturato') {
+      return Boolean(
+        sale.fiLiquidazioneRegistrata &&
+          sale.fiDataLiquidazione &&
+          sale.fiDataLiquidazione.length >= 7 &&
+          closedFatturatoSet.has(sale.fiDataLiquidazione.slice(0, 7))
+      );
+    }
+    if (mode === 'venduto') {
+      return Boolean(sale.meseCompetenza && closedVendutoSet.has(sale.meseCompetenza));
+    }
+    return false;
+  };
+
   const getRowMonth = (s: BackOfficeSaleDoc): string => {
     if (mode === 'fatturato' && s.fiDataLiquidazione && s.fiDataLiquidazione.length >= 7) {
       return s.fiDataLiquidazione.slice(0, 7);
@@ -336,8 +401,11 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
       const m = getRowMonth(s);
       if (m) set.add(m);
     }
+    for (const c of activeSectionClosures) {
+      if (c.closed && c.month) set.add(c.month);
+    }
     return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [modeScopedSales, mode]);
+  }, [modeScopedSales, mode, activeSectionClosures]);
 
   const filteredRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -647,11 +715,30 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
               </div>
             )}
 
+            {(mode === 'venduto' || mode === 'fatturato') && (
+              <BackOfficeMonthClosureButton
+                company={activeCompany}
+                section={mode === 'fatturato' ? 'fi_fatturato' : 'fi_venduto'}
+                selectedMonth={monthFilter}
+                availableMonths={availableMonths}
+                closures={activeSectionClosures}
+                userProfile={userProfile}
+                onChanged={(msg) => setFeedbackMsg(msg)}
+                onSelectMonth={(ym) => setMonthFilter(ym)}
+              />
+            )}
+
             {mode === 'fatturato' && isFiManager && (
               <button
                 type="button"
+                disabled={isSelectedMonthClosed}
                 onClick={() => setManualLiqModal({ company: activeCompany, editingSale: null })}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B1F42] hover:bg-[#16346B] text-white text-xs font-extrabold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+                title={
+                  isSelectedMonthClosed
+                    ? 'Mese chiuso: impossibile inserire nuove liquidazioni in questo mese'
+                    : 'Inserisci una nuova liquidazione manuale'
+                }
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B1F42] hover:bg-[#16346B] text-white text-xs font-extrabold shadow-sm transition-colors cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 <Plus className="w-3.5 h-3.5 text-amber-300" />
                 <span>Nuova Liquidazione Manuale</span>
@@ -775,6 +862,18 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
         ))}
       </section>
 
+      {(mode === 'venduto' || mode === 'fatturato') && (
+        <BackOfficeMonthClosedBanner
+          company={activeCompany}
+          section={mode === 'fatturato' ? 'fi_fatturato' : 'fi_venduto'}
+          selectedMonth={monthFilter}
+          closures={activeSectionClosures}
+          userProfile={userProfile}
+          onChanged={(msg) => setFeedbackMsg(msg)}
+          onSelectMonth={(ym) => setMonthFilter(ym)}
+        />
+      )}
+
       {!isFiManager && (
         <div className="bg-slate-50 border border-slate-200 text-slate-700 rounded-xl px-4 py-3 text-xs flex items-center gap-2">
           <Lock className="w-4 h-4 text-slate-500 shrink-0" />
@@ -865,7 +964,8 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
               </option>
               {availableMonths.map((m) => (
                 <option key={m} value={m}>
-                  {m}
+                  {formatBackOfficeMonthLabel(m)}
+                  {activeClosedSet.has(m) ? ' (CHIUSO)' : ''}
                 </option>
               ))}
             </select>
@@ -904,7 +1004,7 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
                 ? 'I contratti inseriti dal Back Office con pagamento Rateale, Leasing o Noleggio confluiscono automaticamente qui per la gestione F&I Manager.'
                 : 'In questa sezione compaiono esclusivamente i finanziamenti già registrati in Venduto e le liquidazioni inserite manualmente.'}
             </p>
-            {mode === 'fatturato' && isFiManager && (
+            {mode === 'fatturato' && isFiManager && !isSelectedMonthClosed && (
               <div className="pt-1">
                 <button
                   type="button"
@@ -945,6 +1045,7 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
                 {filteredRows.map((sale) => {
                   const isLiqRegistered = Boolean(sale.fiLiquidazioneRegistrata);
                   const isManualLiq = isManualFiLiquidazione(sale);
+                  const rowMonthClosed = isRowMonthClosed(sale);
                   const isRowLocked = mode === 'fatturato' && isLiqRegistered;
                   const expectedVenduto =
                     sale.fiImportoDaLiquidare ||
@@ -981,6 +1082,15 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
                           {isManualLiq && (
                             <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">
                               Manuale
+                            </span>
+                          )}
+                          {rowMonthClosed && (
+                            <span
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-100 border border-red-200 text-[#B00014] text-[10px] font-extrabold uppercase"
+                              title="Mese chiuso: sola lettura"
+                            >
+                              <Lock className="w-2.5 h-2.5" />
+                              Chiuso
                             </span>
                           )}
                         </div>
@@ -1284,7 +1394,7 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
                                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                                     <span>Liquidazione Registrata</span>
                                   </span>
-                                  {isFiManager && (
+                                  {isFiManager && !rowMonthClosed ? (
                                     <button
                                       type="button"
                                       onClick={() => handleOpenLiquidazioneForSale(sale)}
@@ -1293,7 +1403,17 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
                                       <Edit3 className="w-3.5 h-3.5" />
                                       <span>Modifica</span>
                                     </button>
-                                  )}
+                                  ) : rowMonthClosed ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenLiquidazioneForSale(sale)}
+                                      title="Mese chiuso: sola lettura"
+                                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-[#0B1F42] text-xs font-bold text-slate-600 hover:text-[#0B1F42] transition-colors cursor-pointer whitespace-nowrap"
+                                    >
+                                      <Lock className="w-3.5 h-3.5 text-[#B00014]" />
+                                      <span>Dettaglio</span>
+                                    </button>
+                                  ) : null}
                                 </>
                               ) : (
                                 <button
@@ -1381,26 +1501,30 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
                                     type="button"
                                     onClick={() => handleOpenVendutoPractice(sale)}
                                     className={
-                                      isFiManager
+                                      isFiManager && !rowMonthClosed
                                         ? 'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#0B1F42] bg-[#0B1F42] hover:bg-[#16346B] text-white text-xs font-extrabold shadow-sm hover:shadow transition-all cursor-pointer whitespace-nowrap'
                                         : 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:border-[#0B1F42] text-xs font-bold text-slate-700 hover:text-[#0B1F42] transition-colors cursor-pointer whitespace-nowrap'
                                     }
                                   >
-                                    {isFiManager ? (
+                                    {isFiManager && !rowMonthClosed ? (
                                       <>
                                         <ShieldCheck className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                                         <span>Registra Finanziamento Venduto</span>
                                       </>
                                     ) : (
                                       <>
-                                        <Edit3 className="w-3.5 h-3.5 shrink-0" />
-                                        <span>Visualizza</span>
+                                        {rowMonthClosed ? (
+                                          <Lock className="w-3.5 h-3.5 text-[#B00014] shrink-0" />
+                                        ) : (
+                                          <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                                        )}
+                                        <span>{rowMonthClosed ? 'Dettaglio (Chiuso)' : 'Visualizza'}</span>
                                       </>
                                     )}
                                   </button>
                                 );
                               })()}
-                              {isOwnerAdmin && (
+                              {isOwnerAdmin && !rowMonthClosed && (
                                 <button
                                   type="button"
                                   onClick={() => handleOpenOwnerEdit(sale)}
@@ -1414,7 +1538,7 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
                             </>
                           )}
 
-                          {isOwnerAdmin && (
+                          {isOwnerAdmin && !rowMonthClosed && (
                             <button
                               type="button"
                               onClick={() => setOwnerDeleteTarget(sale)}
@@ -1487,6 +1611,21 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
         isFiManager={isFiManager}
         userProfile={userProfile}
         catalog={catalog}
+        monthClosedNotice={(() => {
+          if (manualLiqModal?.editingSale) {
+            const ym = manualLiqModal.editingSale.fiDataLiquidazione?.slice(0, 7) || '';
+            if (ym && closedFatturatoSet.has(ym)) {
+              return `Il mese ${formatBackOfficeMonthLabel(ym)} (Finanziamenti Fatturato) è CHIUSO: la pratica è in sola lettura. Solo Massimiliano Canaccini può riaprire il mese.`;
+            }
+          }
+          if (!manualLiqModal && selectedSale) {
+            const ym = selectedSale.meseCompetenza || '';
+            if (ym && closedVendutoSet.has(ym)) {
+              return `Il mese ${formatBackOfficeMonthLabel(ym)} (Finanziamenti Venduto) è CHIUSO: la pratica è in sola lettura. Solo Massimiliano Canaccini può riaprire il mese.`;
+            }
+          }
+          return null;
+        })()}
         onClose={() => {
           setSelectedSaleId(null);
           setManualLiqModal(null);
@@ -1500,6 +1639,19 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
         sale={selectedLiqSale}
         isFiManager={isFiManager}
         userProfile={userProfile}
+        monthClosedNotice={(() => {
+          if (
+            selectedLiqSale?.fiLiquidazioneRegistrata &&
+            selectedLiqSale.fiDataLiquidazione &&
+            selectedLiqSale.fiDataLiquidazione.length >= 7
+          ) {
+            const ym = selectedLiqSale.fiDataLiquidazione.slice(0, 7);
+            if (closedFatturatoSet.has(ym)) {
+              return `Il mese ${formatBackOfficeMonthLabel(ym)} (Finanziamenti Fatturato) è CHIUSO: la liquidazione è bloccata in sola lettura. Solo Massimiliano Canaccini può riaprire il mese.`;
+            }
+          }
+          return null;
+        })()}
         existingInsideaPractice={
           selectedLiqSale ? insideaBySaleId[selectedLiqSale.id]?.[0] || null : null
         }
