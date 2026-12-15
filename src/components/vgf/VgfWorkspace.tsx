@@ -24,6 +24,7 @@ import {
   getVgfFormulaAlert,
   isNuova4mBackupCertifierEmail,
   isNuova4mPrimaryCertifierEmail,
+  isPalmucciTradeInPrimaryCertifierEmail,
 } from '../../constants/packages';
 import { isBootstrappedAdminEmail } from '../../services/firestoreService';
 import {
@@ -111,7 +112,10 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
     userProfile.role !== 'back_office_palmucci' &&
     userProfile.role !== 'back_office_nuova4m';
   const canEditWaNuovo = isAdmin || userProfile.role === 'resp_nuovo';
-  const canEditWaUsato = isAdmin || userProfile.role === 'resp_usato';
+  const canEditWaUsato =
+    isAdmin ||
+    userProfile.role === 'resp_usato' ||
+    isPalmucciTradeInPrimaryCertifierEmail(userProfile.email);
   const canEditWaMuffi = isAdmin || isNuova4mPrimaryCertifierEmail(userProfile.email);
   const canEditWaParenti = isAdmin || isNuova4mBackupCertifierEmail(userProfile.email);
   const canOpenWaModal = canEditWaNuovo || canEditWaUsato || canEditWaMuffi || canEditWaParenti;

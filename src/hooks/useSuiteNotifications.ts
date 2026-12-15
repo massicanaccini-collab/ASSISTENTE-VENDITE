@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   canBackOfficeRoleHandleCompany,
   isNuova4mCertifierEmail,
+  isPalmucciTradeInPrimaryCertifierEmail,
 } from '../constants/packages';
 import {
   BACKOFFICE_MESSAGE_DEPARTMENT_LABELS,
@@ -213,6 +214,7 @@ export function useSuiteNotifications({
       return;
     }
     const unsub = subscribeTradeIns(
+      userProfile,
       (items) => setTradeIns(items),
       () => {
         // Non-blocking in notification center
@@ -600,7 +602,8 @@ export function useSuiteNotifications({
         v.approvazioneUsato?.stato === 'IN_ATTESA' &&
         (isNuova4m
           ? isNuova4mCertifierEmail(userProfile.email)
-          : userProfile.role === 'resp_usato');
+          : userProfile.role === 'resp_usato' ||
+            isPalmucciTradeInPrimaryCertifierEmail(userProfile.email));
 
       let emittedAction = false;
 

@@ -15,7 +15,10 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
-import { isNuova4mCertifierEmail } from '../constants/packages';
+import {
+  isNuova4mCertifierEmail,
+  isPalmucciTradeInPrimaryCertifierEmail,
+} from '../constants/packages';
 import { formatEuro } from '../utils/currency';
 import { isBootstrappedAdminEmail } from './firestoreService';
 import type {
@@ -182,7 +185,11 @@ export function subscribeVgfRequests(
     userProfile.role === 'admin' ||
     userProfile.role === 'titolare' ||
     userProfile.role === 'direttore_amministrativo' ||
-    userProfile.role === 'back_office';
+    userProfile.role === 'resp_nuovo' ||
+    userProfile.role === 'resp_usato' ||
+    userProfile.role === 'back_office' ||
+    userProfile.role === 'back_office_palmucci' ||
+    userProfile.role === 'back_office_nuova4m';
 
   if (canReadAllVgf) {
     return onSnapshot(
@@ -204,22 +211,15 @@ export function subscribeVgfRequests(
   }
 
   let ownDocs = new Map<string, VgfRequestDoc>();
-  let reviewerDocs = new Map<string, VgfRequestDoc>();
   let palmucciDocs = new Map<string, VgfRequestDoc>();
   let nuova4mDocs = new Map<string, VgfRequestDoc>();
 
-  const isPalmucciScopeRole =
-    userProfile.role === 'resp_nuovo' ||
-    userProfile.role === 'resp_usato' ||
-    userProfile.role === 'back_office_palmucci';
-  const isNuova4mScopeRole =
-    isNuova4mCertifierEmail(userProfile.email) ||
-    userProfile.role === 'back_office_nuova4m';
+  const isPalmucciScopeRole = isPalmucciTradeInPrimaryCertifierEmail(userProfile.email);
+  const isNuova4mScopeRole = isNuova4mCertifierEmail(userProfile.email);
 
   const emitMerged = () => {
     const merged = new Map<string, VgfRequestDoc>();
     ownDocs.forEach((v, k) => merged.set(k, v));
-    reviewerDocs.forEach((v, k) => merged.set(k, v));
     palmucciDocs.forEach((v, k) => merged.set(k, v));
     nuova4mDocs.forEach((v, k) => merged.set(k, v));
     const sorted = Array.from(merged.values()).sort(
@@ -230,30 +230,11 @@ export function subscribeVgfRequests(
 
   const currentUid = auth.currentUser?.uid || userProfile.uid;
   const qOwn = query(collection(db, 'vgf_requests'), where('venditoreUid', '==', currentUid));
-  const qReviewer = query(
-    collection(db, 'vgf_requests'),
-    where('reviewerUids', 'array-contains', currentUid)
-  );
 
   const unsubOwn = onSnapshot(
     qOwn,
     (snap) => {
       ownDocs = new Map(snap.docs.map((d) => [d.id, d.data() as VgfRequestDoc]));
-      emitMerged();
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, path);
-      } catch (wrapped) {
-        if (onError && wrapped instanceof Error) onError(wrapped);
-      }
-    }
-  );
-
-  const unsubReviewer = onSnapshot(
-    qReviewer,
-    (snap) => {
-      reviewerDocs = new Map(snap.docs.map((d) => [d.id, d.data() as VgfRequestDoc]));
       emitMerged();
     },
     (error) => {
@@ -308,7 +289,6 @@ export function subscribeVgfRequests(
 
   return () => {
     unsubOwn();
-    unsubReviewer();
     if (unsubPalmucci) unsubPalmucci();
     if (unsubNuova4m) unsubNuova4m();
   };
@@ -324,7 +304,11 @@ export function subscribeVgfAuditLogs(
     userProfile.role === 'admin' ||
     userProfile.role === 'titolare' ||
     userProfile.role === 'direttore_amministrativo' ||
-    userProfile.role === 'back_office';
+    userProfile.role === 'resp_nuovo' ||
+    userProfile.role === 'resp_usato' ||
+    userProfile.role === 'back_office' ||
+    userProfile.role === 'back_office_palmucci' ||
+    userProfile.role === 'back_office_nuova4m';
   const colRef = collection(db, 'vgf_requests', requestId, 'audit_log');
 
   if (canReadAllAudit) {
@@ -342,13 +326,8 @@ export function subscribeVgfAuditLogs(
     );
   }
 
-  const isPalmucciScopeRole =
-    userProfile.role === 'resp_nuovo' ||
-    userProfile.role === 'resp_usato' ||
-    userProfile.role === 'back_office_palmucci';
-  const isNuova4mScopeRole =
-    isNuova4mCertifierEmail(userProfile.email) ||
-    userProfile.role === 'back_office_nuova4m';
+  const isPalmucciScopeRole = isPalmucciTradeInPrimaryCertifierEmail(userProfile.email);
+  const isNuova4mScopeRole = isNuova4mCertifierEmail(userProfile.email);
 
   let visibleLogs = new Map<string, VgfAuditLogDoc>();
   let palmucciLogs = new Map<string, VgfAuditLogDoc>();
@@ -711,8 +690,10 @@ export async function submitVgfApproval(params: {
     };
   }
 
-  let nextNuovo = side === 'nuovo' ? newSig : request.approvazioneNuovo;
-  let nextUsato = side === 'usato' ? newSig : request.approvazioneUsato;
+  const existingNuovo = request.approvazioneNuovo || createPendingSignature();
+  const existingUsato = request.approvazioneUsato || createPendingSignature();
+  let nextNuovo = side === 'nuovo' ? newSig : existingNuovo;
+  let nextUsato = side === 'usato' ? newSig : existingUsato;
   let resetOtherSide = false;
 
   // If this side rectifies to a value different from the other already-signed side, reset the other side for re-approval
@@ -752,7 +733,10 @@ export async function submitVgfApproval(params: {
     if (nuovoValid && usatoValid) {
       nextStatus = 'CERTIFICATO';
       isUfficiale = true;
-      vgfFinaleCertificato = Math.min(nextNuovo.vgfCertificato, nextUsato.vgfCertificato);
+      const positiveAmounts = [nextNuovo.vgfCertificato, nextUsato.vgfCertificato].filter(
+        (n) => typeof n === 'number' && Number.isFinite(n) && n > 0
+      );
+      vgfFinaleCertificato = positiveAmounts.length > 0 ? Math.min(...positiveAmounts) : safeAmount;
       dataCertificazioneFinale = nowTs;
     } else if (decision === 'RETTIFICATO') {
       nextStatus = 'RETTIFICA_RICHIESTA';
@@ -810,15 +794,19 @@ export async function submitVgfApproval(params: {
           ? `${sideLabel} ha rettificato il VGF a ${formatEuro(safeAmount)} (cod. ${newSig.codiceFirma}). ${safeNote}`
           : `${sideLabel} ha validato ${formatEuro(safeAmount)} (cod. ${newSig.codiceFirma}). ${safeNote}`;
 
-  await appendAuditLog({
-    requestId: request.id,
-    actor,
-    azione,
-    vgfValore: decision === 'RESPINTO' ? 0 : isUfficiale ? vgfFinaleCertificato : safeAmount,
-    dettagli: detailText,
-    visibleToUids: buildVisibleAuditUids(request, safeActorUid),
-    azienda: request.azienda,
-  });
+  try {
+    await appendAuditLog({
+      requestId: request.id,
+      actor,
+      azione,
+      vgfValore: decision === 'RESPINTO' ? 0 : isUfficiale ? vgfFinaleCertificato : safeAmount,
+      dettagli: detailText,
+      visibleToUids: buildVisibleAuditUids(request, safeActorUid),
+      azienda: request.azienda,
+    });
+  } catch (auditError) {
+    console.warn('[VGF] Impossibile registrare audit log dopo firma salvata:', auditError);
+  }
 }
 
 export async function toggleVgfFreeze(params: {

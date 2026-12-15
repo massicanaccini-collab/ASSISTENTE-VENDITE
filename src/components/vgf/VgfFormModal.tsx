@@ -60,9 +60,6 @@ export const VgfFormModal: React.FC<VgfFormModalProps> = ({
   const [clienteNomeProp, setClienteNomeProp] = useState(splitName.nome);
   const [clienteCognome, setClienteCognome] = useState(splitName.cognome);
   const [tipoVgf, setTipoVgf] = useState<VgfType>(initialRequest?.tipoVgf || 'FREE_VALUE');
-  const [riferimentoPratica, setRiferimentoPratica] = useState(
-    initialRequest?.riferimentoPratica || ''
-  );
   const [tipoVendita, setTipoVendita] = useState<VgfSaleType>(
     initialRequest?.tipoVendita || 'NUOVO'
   );
@@ -144,7 +141,7 @@ export const VgfFormModal: React.FC<VgfFormModalProps> = ({
         clienteNomeProp,
         clienteCognome,
         tipoVgf,
-        riferimentoPratica,
+        riferimentoPratica: '',
         tipoVendita,
         marca,
         modello,
@@ -262,7 +259,7 @@ export const VgfFormModal: React.FC<VgfFormModalProps> = ({
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#0B1F42] border-b border-slate-200 pb-1.5">
               1. Dati Cliente &amp; Formula VGF
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Nome Cliente *
@@ -306,19 +303,6 @@ export const VgfFormModal: React.FC<VgfFormModalProps> = ({
                     </option>
                   ))}
                 </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Rif. Pratica / Contratto
-                </label>
-                <input
-                  type="text"
-                  value={riferimentoPratica}
-                  onChange={(e) => setRiferimentoPratica(e.target.value)}
-                  maxLength={60}
-                  placeholder="Es. PR-2026-0142"
-                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
-                />
               </div>
             </div>
 

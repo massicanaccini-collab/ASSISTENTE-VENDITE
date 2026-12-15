@@ -262,16 +262,25 @@ service cloud.firestore {
     function userCanReadDiscountSummary(u, company, needsUsed) {
       let em = u.email.lower();
       return u.active == true && (
-        u.role in ['admin', 'titolare', 'back_office', 'direttore_amministrativo']
+        u.role in [
+          'admin', 'titolare', 'direttore_amministrativo',
+          'resp_nuovo', 'resp_usato',
+          'back_office', 'back_office_palmucci', 'back_office_nuova4m'
+        ]
         || (needsUsed && em in ['stefano.palmucci@palmucci.it', 'christian.mendola@palmucci.it'])
-        || (company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && (u.role == 'back_office_palmucci' || em in ['simone.petroni@palmucci.it', 'maurizio.meoni@palmucci.it', 'stefano.palmucci@palmucci.it']))
-        || (company == 'NUOVA 4M SRL' && (u.role == 'back_office_nuova4m' || em in ['massimiliano.parenti@palmucci.it', 'maurizio.muffi@nuova4m.it']))
+        || (company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && em in ['simone.petroni@palmucci.it', 'maurizio.meoni@palmucci.it', 'stefano.palmucci@palmucci.it'])
+        || (company == 'NUOVA 4M SRL' && em in ['massimiliano.parenti@palmucci.it', 'maurizio.muffi@nuova4m.it'])
       );
     }
 
     function isGlobalDiscountSummaryReader() {
       return isBootstrappedAdmin()
-        || (isSignedIn() && hasUserDoc() && userDocHasRole(getUserDoc(), ['admin', 'titolare', 'back_office', 'direttore_amministrativo']));
+        || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
+        || (isSignedIn() && hasUserDoc() && userDocHasRole(getUserDoc(), [
+          'admin', 'titolare', 'direttore_amministrativo',
+          'resp_nuovo', 'resp_usato',
+          'back_office', 'back_office_palmucci', 'back_office_nuova4m'
+        ]));
     }
 
     function isPalmucciDiscountSummaryReader() {
@@ -629,7 +638,9 @@ service cloud.firestore {
     }
 
     function isValidPendingSignatureMap(sig) {
-      return sig.keys().hasOnly(vgfSignatureKeys())
+      let k = sig.keys();
+      return k.hasAll(vgfSignatureKeys())
+        && k.hasOnly(vgfSignatureKeys())
         && sig.stato == 'IN_ATTESA'
         && sig.validazioneFlag == false
         && sig.modalitaFirma == 'NONE'
@@ -647,46 +658,47 @@ service cloud.firestore {
     }
 
     function isValidApprovalSignature(sig) {
-      return isValidPendingSignature(sig)
-        || (
-          sig is map
-          && sig.keys().hasAll([
-            'stato', 'validazioneFlag', 'modalitaFirma', 'firmaSvgPath',
-            'codiceFirma', 'responsabileUid', 'responsabileNome',
-            'vgfCertificato', 'note', 'dataFirma'
-          ])
-          && sig.keys().hasOnly([
-            'stato', 'validazioneFlag', 'modalitaFirma', 'firmaSvgPath',
-            'codiceFirma', 'responsabileUid', 'responsabileNome',
-            'vgfCertificato', 'note', 'dataFirma'
-          ])
-          && (
-            (
-              sig.stato == 'RESPINTO'
-              && sig.validazioneFlag == false
-              && sig.modalitaFirma == 'NONE'
-              && sig.firmaSvgPath == ''
-              && sig.codiceFirma == ''
-              && sig.responsabileUid is string && sig.responsabileUid.size() <= 128
-              && sig.responsabileNome is string && sig.responsabileNome.size() <= 120
-              && sig.vgfCertificato == 0
-              && sig.note is string && sig.note.size() <= 600
-              && (sig.dataFirma == null || sig.dataFirma is timestamp)
-            )
-            || (
-              sig.stato in ['APPROVATO', 'RETTIFICATO']
-              && sig.validazioneFlag == true
-              && sig.responsabileUid is string && sig.responsabileUid.size() > 0 && sig.responsabileUid.size() <= 128
-              && sig.responsabileNome is string && sig.responsabileNome.size() > 0 && sig.responsabileNome.size() <= 120
-              && sig.vgfCertificato is number && sig.vgfCertificato > 0 && sig.vgfCertificato <= 1000000
-              && sig.note is string && sig.note.size() <= 600
-              && sig.dataFirma is timestamp
-              && sig.codiceFirma is string && sig.codiceFirma.size() >= 4 && sig.codiceFirma.size() <= 40
-              && sig.firmaSvgPath is string && sig.firmaSvgPath.size() <= 65536
-              && (
-                sig.modalitaFirma == 'FLAG_VALIDAZIONE'
-                || (sig.modalitaFirma == 'FIRMA_DIGITALE' && sig.firmaSvgPath.size() >= 4)
-              )
+      return sig is map
+        && sig.keys().hasAll(vgfSignatureKeys())
+        && sig.keys().hasOnly(vgfSignatureKeys())
+        && (
+          (
+            sig.stato == 'IN_ATTESA'
+            && sig.validazioneFlag == false
+            && sig.modalitaFirma == 'NONE'
+            && sig.firmaSvgPath == ''
+            && sig.codiceFirma == ''
+            && sig.responsabileUid == ''
+            && sig.responsabileNome == ''
+            && sig.vgfCertificato == 0
+            && sig.note == ''
+            && sig.dataFirma == null
+          )
+          || (
+            sig.stato == 'RESPINTO'
+            && sig.validazioneFlag == false
+            && sig.modalitaFirma == 'NONE'
+            && sig.firmaSvgPath == ''
+            && sig.codiceFirma == ''
+            && sig.responsabileUid is string && sig.responsabileUid.size() <= 128
+            && sig.responsabileNome is string && sig.responsabileNome.size() <= 120
+            && sig.vgfCertificato == 0
+            && sig.note is string && sig.note.size() <= 600
+            && (sig.dataFirma == null || sig.dataFirma is timestamp)
+          )
+          || (
+            sig.stato in ['APPROVATO', 'RETTIFICATO']
+            && sig.validazioneFlag == true
+            && sig.responsabileUid is string && sig.responsabileUid.size() > 0 && sig.responsabileUid.size() <= 128
+            && sig.responsabileNome is string && sig.responsabileNome.size() > 0 && sig.responsabileNome.size() <= 120
+            && sig.vgfCertificato is number && sig.vgfCertificato > 0 && sig.vgfCertificato <= 1000000
+            && sig.note is string && sig.note.size() <= 600
+            && sig.dataFirma is timestamp
+            && sig.codiceFirma is string && sig.codiceFirma.size() >= 4 && sig.codiceFirma.size() <= 40
+            && sig.firmaSvgPath is string && sig.firmaSvgPath.size() <= 65536
+            && (
+              sig.modalitaFirma == 'FLAG_VALIDAZIONE'
+              || (sig.modalitaFirma == 'FIRMA_DIGITALE' && sig.firmaSvgPath.size() >= 4)
             )
           )
         );
@@ -711,6 +723,19 @@ service cloud.firestore {
         && (
           (!data.isUfficiale && data.stato != 'CERTIFICATO')
           || (data.isUfficiale && data.stato == 'CERTIFICATO' && isDualValidatedOfficial(data))
+        );
+    }
+
+    function isValidVgfApprovalTransition(d, e) {
+      return d.stato in ['IN_ATTESA', 'PARZIALE', 'CERTIFICATO', 'RETTIFICA_RICHIESTA', 'RESPINTO']
+        && d.isUfficiale is bool
+        && (d.approvazioneNuovo == e.approvazioneNuovo || isValidApprovalSignature(d.approvazioneNuovo))
+        && (d.approvazioneUsato == e.approvazioneUsato || isValidApprovalSignature(d.approvazioneUsato))
+        && d.vgfFinaleCertificato is number && d.vgfFinaleCertificato >= 0 && d.vgfFinaleCertificato <= 1000000
+        && (d.dataCertificazioneFinale == null || d.dataCertificazioneFinale is timestamp)
+        && (
+          (!d.isUfficiale && d.stato != 'CERTIFICATO')
+          || (d.isUfficiale && d.stato == 'CERTIFICATO' && isDualValidatedOfficial(d))
         );
     }
 
@@ -818,7 +843,7 @@ service cloud.firestore {
       let isN4mPrim = u != null && userDocHasEmail(u, ['maurizio.muffi@nuova4m.it']);
       let isN4mBack = u != null && userDocHasEmail(u, ['massimiliano.parenti@palmucci.it']);
       let isRN = u != null && userDocHasRole(u, ['resp_nuovo']);
-      let isRU = u != null && userDocHasRole(u, ['resp_usato']);
+      let isRU = u != null && (userDocHasRole(u, ['resp_usato']) || userDocHasEmail(u, ['stefano.palmucci@palmucci.it']));
       let isSellerEditRole = u != null && userCanCreateOperationalDoc(u);
       return isValidId(requestId)
         && d.id == e.id
@@ -846,7 +871,7 @@ service cloud.firestore {
           // Action 2: Approval Signature (Admin non-N4M, Resp Nuovo / N4M Primary, Resp Usato / N4M Backup)
           || (
             isVgfApprovalOnlyKeys(d, e)
-            && isValidVgfApprovalFields(d)
+            && isValidVgfApprovalTransition(d, e)
             && (
               (isAdm && !isN4m && !isNuova4mVgf(d))
               || (
@@ -1316,7 +1341,7 @@ service cloud.firestore {
         && (
           isAdmin()
           || (side == 'nuovo' && isRespNuovo())
-          || (side == 'usato' && isRespUsato())
+          || (side == 'usato' && (isRespUsato() || isPalmucciTradeInPrimaryCertifier()))
           || (side == 'nuova4m_muffi' && isNuova4mPrimaryCertifier())
           || (side == 'nuova4m_parenti' && isNuova4mBackupCertifier())
         );
@@ -1330,11 +1355,18 @@ service cloud.firestore {
     function isVgfGlobalReader() {
       return isBootstrappedAdmin()
         || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
-        || (isSignedIn() && hasUserDoc() && userDocHasRole(getUserDoc(), ['admin', 'titolare', 'direttore_amministrativo', 'back_office']));
+        || (isSignedIn() && hasUserDoc() && userDocHasRole(getUserDoc(), [
+          'admin', 'titolare', 'direttore_amministrativo',
+          'resp_nuovo', 'resp_usato',
+          'back_office', 'back_office_palmucci', 'back_office_nuova4m'
+        ]));
     }
 
     function isVgfPalmucciReader() {
-      return isSignedIn() && hasUserDoc() && userDocHasRole(getUserDoc(), ['resp_nuovo', 'resp_usato', 'back_office_palmucci']);
+      return isSignedIn() && hasUserDoc() && (
+        userDocHasRole(getUserDoc(), ['resp_nuovo', 'resp_usato', 'back_office_palmucci'])
+        || userDocHasEmail(getUserDoc(), ['stefano.palmucci@palmucci.it'])
+      );
     }
 
     function isVgfNuova4mReader() {
@@ -1348,12 +1380,15 @@ service cloud.firestore {
       let isN4m = isNuova4mVgf(p);
       return isBootAdmin
         || p.venditoreUid == request.auth.uid
-        || request.auth.uid in p.reviewerUids
         || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
         || (
           u != null && userDocIsActiveNonBdc(u) && (
-            userDocHasRole(u, ['admin', 'titolare', 'direttore_amministrativo', 'back_office', 'back_office_palmucci', 'back_office_nuova4m'])
-            || (!isN4m && userDocHasRole(u, ['resp_nuovo', 'resp_usato']))
+            userDocHasRole(u, [
+              'admin', 'titolare', 'direttore_amministrativo',
+              'resp_nuovo', 'resp_usato',
+              'back_office', 'back_office_palmucci', 'back_office_nuova4m'
+            ])
+            || (!isN4m && userDocHasEmail(u, ['stefano.palmucci@palmucci.it']))
             || (isN4m && userDocHasEmail(u, ['maurizio.muffi@nuova4m.it', 'massimiliano.parenti@palmucci.it']))
           )
         );
@@ -1372,7 +1407,7 @@ service cloud.firestore {
       let isAdm = isBootAdmin || (u != null && userDocHasRole(u, ['admin'])) || exists(/databases/$(database)/documents/admins/$(request.auth.uid));
       let isTit = u != null && userDocHasRole(u, ['titolare']);
       let isN4mCert = u != null && userDocHasEmail(u, ['maurizio.muffi@nuova4m.it', 'massimiliano.parenti@palmucci.it']);
-      let isResp = u != null && userDocHasRole(u, ['resp_nuovo', 'resp_usato']);
+      let isResp = u != null && (userDocHasRole(u, ['resp_nuovo', 'resp_usato']) || userDocHasEmail(u, ['stefano.palmucci@palmucci.it']));
       let actorAllowed = isBootAdmin
         || (u != null && userCanCreateOperationalDoc(u))
         || isN4mCert
@@ -1407,7 +1442,6 @@ service cloud.firestore {
       allow list: if isNonBdcActiveSuiteUser()
         && (
           resource.data.venditoreUid == request.auth.uid
-          || request.auth.uid in resource.data.reviewerUids
           || isVgfGlobalReader()
           || (resource.data.azienda in ['PALMUCCI SPA', 'PALMUCCI SRL'] && isVgfPalmucciReader())
           || (resource.data.azienda == 'NUOVA 4M SRL' && isVgfNuova4mReader())
@@ -1743,13 +1777,41 @@ service cloud.firestore {
     // =========================================================================
     // Collection: /tradeIns/{tradeInId}
     // =========================================================================
+    function isTradeInGlobalReader() {
+      return isBootstrappedAdmin()
+        || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
+        || (isSignedIn() && hasUserDoc() && (
+          userDocHasRole(getUserDoc(), [
+            'admin', 'titolare', 'direttore_amministrativo',
+            'resp_nuovo', 'resp_usato',
+            'back_office', 'back_office_palmucci', 'back_office_nuova4m'
+          ])
+          || userDocHasEmail(getUserDoc(), [
+            'stefano.palmucci@palmucci.it',
+            'christian.mendola@palmucci.it',
+            'maurizio.muffi@nuova4m.it',
+            'massimiliano.parenti@palmucci.it'
+          ])
+        ));
+    }
+
     match /tradeIns/{tradeInId} {
       allow get: if isNonBdcActiveSuiteUser()
         && isValidTradeInId(tradeInId)
-        && existing().status in ['IN ATTESA', 'CERTIFICATO'];
+        && existing().status in ['IN ATTESA', 'CERTIFICATO']
+        && (
+          existing().sellerUid == request.auth.uid
+          || isTradeInGlobalReader()
+        );
 
       allow list: if isNonBdcActiveSuiteUser()
-        && resource.data.status in ['IN ATTESA', 'CERTIFICATO'];
+        && (
+          resource.data.sellerUid == request.auth.uid
+          || (
+            resource.data.status in ['IN ATTESA', 'CERTIFICATO']
+            && isTradeInGlobalReader()
+          )
+        );
 
       allow create: if isSignedIn()
         && isValidTradeInId(tradeInId)
@@ -1820,9 +1882,18 @@ service cloud.firestore {
           && isValidTradeInId(tradeInId)
           && isValidTradeInPhotoSlot(slotKey)
           && exists(/databases/$(database)/documents/tradeIns/$(tradeInId))
+          && (
+            get(/databases/$(database)/documents/tradeIns/$(tradeInId)).data.sellerUid == request.auth.uid
+            || isTradeInGlobalReader()
+          )
           && isValidTradeInPhotoSlot(existing().slot);
 
         allow list: if isNonBdcActiveSuiteUser()
+          && exists(/databases/$(database)/documents/tradeIns/$(tradeInId))
+          && (
+            get(/databases/$(database)/documents/tradeIns/$(tradeInId)).data.sellerUid == request.auth.uid
+            || isTradeInGlobalReader()
+          )
           && resource.data.slot in [
             'frontale',
             'retro',
@@ -2706,11 +2777,20 @@ service cloud.firestore {
         && d.createdAt == request.time;
     }
 
+    function isFinancingGlobalReader() {
+      return isBootstrappedAdmin()
+        || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
+        || (isSignedIn() && hasUserDoc() && userDocHasRole(getUserDoc(), [
+          'admin', 'titolare', 'direttore_amministrativo',
+          'resp_nuovo', 'resp_usato',
+          'back_office', 'back_office_palmucci', 'back_office_nuova4m'
+        ]));
+    }
+
     function canReadFinancingParentDoc(p) {
       return p.sellerUid == request.auth.uid
         || canEvaluateFinancingCompany(p.company)
-        || isDirettoreAmministrativo()
-        || isBootstrappedAdmin();
+        || isFinancingGlobalReader();
     }
 
     function canModifyFinancingParentDoc(p) {
@@ -2738,7 +2818,7 @@ service cloud.firestore {
               'BOZZA', 'IN_VALUTAZIONE', 'IN_LAVORAZIONE',
               'APPROVATA', 'INTEGRAZIONE_RICHIESTA', 'RESPINTA'
             ]
-            && (isBootstrappedAdmin() || isDirettoreAmministrativo())
+            && isFinancingGlobalReader()
           )
         );
 

@@ -383,10 +383,13 @@ export function canUserViewDiscountSummaryDetail(
   }
 ): boolean {
   if (
+    isBootstrappedAdminEmail(userProfile.email) ||
     userProfile.role === 'admin' ||
     userProfile.role === 'titolare' ||
     userProfile.role === 'direttore_amministrativo' ||
-    canBackOfficeRoleHandleCompany(userProfile.role, summary.company)
+    userProfile.role === 'resp_nuovo' ||
+    userProfile.role === 'resp_usato' ||
+    isAnyBackOfficeRole(userProfile.role)
   ) {
     return true;
   }
@@ -945,14 +948,16 @@ export function subscribeDiscountSummaries(
 ): Unsubscribe {
   const colRef = collection(db, SUMMARIES_COLLECTION);
 
+  const currentUid = auth.currentUser?.uid || userProfile.uid;
   const isGlobalReader =
+    isBootstrappedAdminEmail(userProfile.email) ||
     userProfile.role === 'admin' ||
     userProfile.role === 'titolare' ||
     userProfile.role === 'direttore_amministrativo' ||
-    userProfile.role === 'back_office';
+    userProfile.role === 'resp_nuovo' ||
+    userProfile.role === 'resp_usato' ||
+    isAnyBackOfficeRole(userProfile.role);
 
-  const isBoPalmucci = userProfile.role === 'back_office_palmucci';
-  const isBoNuova4m = userProfile.role === 'back_office_nuova4m';
   const isPalmucciCert =
     isRiepilogoPalmucciCertifierEmail(userProfile.email) ||
     isRiepilogoUsatoPalmucciCertifierEmail(userProfile.email);
@@ -961,8 +966,8 @@ export function subscribeDiscountSummaries(
     isRiepilogoUsatoNuova4mCertifierEmail(userProfile.email);
   const isUsedCert = isRiepilogoUsedCertifierEmail(userProfile.email);
 
-  const watchPalmucci = isBoPalmucci || isPalmucciCert;
-  const watchNuova4m = isBoNuova4m || isNuova4mCert;
+  const watchPalmucci = isPalmucciCert;
+  const watchNuova4m = isNuova4mCert;
 
   const queriesToWatch = isGlobalReader
     ? [query(colRef, where('status', 'in', ALL_STATUSES))]
@@ -977,11 +982,9 @@ export function subscribeDiscountSummaries(
           ...(isUsedCert
             ? [query(colRef, where('requiresUsedCertification', '==', true))]
             : []),
-          ...(!isAnyBackOfficeRole(userProfile.role)
-            ? [query(colRef, where('sellerUid', '==', userProfile.uid))]
-            : []),
+          query(colRef, where('sellerUid', '==', currentUid)),
         ]
-      : [query(colRef, where('sellerUid', '==', userProfile.uid))];
+      : [query(colRef, where('sellerUid', '==', currentUid))];
 
   const buckets: Array<Map<string, DiscountSummaryDoc>> = queriesToWatch.map(() => new Map());
 

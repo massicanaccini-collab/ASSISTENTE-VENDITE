@@ -27,6 +27,7 @@ import {
 import { isBootstrappedAdminEmail } from '../../services/firestoreService';
 import {
   canUserCertifyTradeIn,
+  canUserViewAllTradeIns,
   deleteTradeInWithPhotos,
   saveTradeInWhatsAppConfig,
   subscribeTradeIns,
@@ -135,6 +136,7 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
     !isDirettoreAmministrativo &&
     (isRespUsato || isPalmucciCertifier || userProfile.role === 'admin' || isNuova4mCertifier);
   const canDeleteTestRows = isBootstrappedAdminEmail(userProfile.email);
+  const canViewAllTradeIns = canUserViewAllTradeIns(userProfile);
 
   const roleCapabilityNote = useMemo(() => {
     if (isDirettoreAmministrativo) {
@@ -175,6 +177,7 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
   useEffect(() => {
     setLoading(true);
     const unsubList = subscribeTradeIns(
+      userProfile,
       (items) => {
         setTradeIns(items);
         setLoading(false);
@@ -197,7 +200,7 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
       unsubList();
       unsubWa();
     };
-  }, []);
+  }, [userProfile]);
 
   useEffect(() => {
     if (!initialTradeInId || loading) return;
@@ -409,7 +412,7 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
               ))}
             </div>
 
-            {canCreate && (
+            {canCreate && canViewAllTradeIns && (
               <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 cursor-pointer px-2">
                 <input
                   type="checkbox"

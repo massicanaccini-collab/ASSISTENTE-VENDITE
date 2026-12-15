@@ -20,6 +20,7 @@ import {
   isPalmucciTradeInPrimaryCertifierEmail,
 } from '../constants/packages';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import { isBootstrappedAdminEmail } from './firestoreService';
 import type {
   TradeInCompany,
   TradeInDamageMarker,
@@ -62,6 +63,34 @@ export function canUserCertifyTradeIn(
   }
   return (
     userProfile.role === 'resp_usato' || isPalmucciTradeInPrimaryCertifierEmail(userProfile.email)
+  );
+}
+
+/**
+ * Mirrors Firestore security rules 1-to-1:
+ * - Supervisors (admin, titolare, direttore_amministrativo, resp_nuovo, resp_usato, back_office*)
+ *   and designated company certifiers can view all trade-in requests.
+ * - Pure sellers (venditore, venditore_nuovo, venditore_usato) can ONLY view their own trade-ins.
+ */
+export function canUserViewAllTradeIns(
+  userProfile: Pick<UserProfileDoc, 'role' | 'email'>
+): boolean {
+  if (isBootstrappedAdminEmail(userProfile.email)) return true;
+  if (
+    userProfile.role === 'admin' ||
+    userProfile.role === 'titolare' ||
+    userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'resp_nuovo' ||
+    userProfile.role === 'resp_usato' ||
+    userProfile.role === 'back_office' ||
+    userProfile.role === 'back_office_palmucci' ||
+    userProfile.role === 'back_office_nuova4m'
+  ) {
+    return true;
+  }
+  return (
+    isPalmucciTradeInCertifierEmail(userProfile.email) ||
+    isNuova4mCertifierEmail(userProfile.email)
   );
 }
 
@@ -194,11 +223,16 @@ function tradeInTimestampToMillis(ts: unknown): number {
 }
 
 export function subscribeTradeIns(
+  userProfile: UserProfileDoc,
   onData: (items: TradeInDoc[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
   const colRef = collection(db, 'tradeIns');
-  const q = query(colRef, where('status', 'in', TRADE_IN_STATUS_LIST));
+  const canViewAll = canUserViewAllTradeIns(userProfile);
+  const currentUid = auth.currentUser?.uid || userProfile.uid;
+  const q = canViewAll
+    ? query(colRef, where('status', 'in', TRADE_IN_STATUS_LIST))
+    : query(colRef, where('sellerUid', '==', currentUid));
   return onSnapshot(
     q,
     (snap) => {
@@ -213,6 +247,11 @@ export function subscribeTradeIns(
             isFrozen: Boolean(raw.isFrozen),
             frozenNote: typeof raw.frozenNote === 'string' ? raw.frozenNote : '',
           };
+        })
+        .filter((item) => {
+          if (item.status !== 'IN ATTESA' && item.status !== 'CERTIFICATO') return false;
+          if (!canViewAll && item.sellerUid !== currentUid) return false;
+          return true;
         })
         .sort((a, b) => tradeInTimestampToMillis(b.createdAt) - tradeInTimestampToMillis(a.createdAt));
       onData(items);

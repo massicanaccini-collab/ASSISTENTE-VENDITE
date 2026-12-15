@@ -27,6 +27,7 @@ import {
   isNuova4mBackupCertifierEmail,
   isNuova4mCertifierEmail,
   isNuova4mPrimaryCertifierEmail,
+  isPalmucciTradeInPrimaryCertifierEmail,
 } from '../../constants/packages';
 import {
   formatTimestamp,
@@ -95,7 +96,8 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
   const isReadOnlyRole =
     userProfile.role === 'direttore_amministrativo' || userProfile.role === 'referente_bdc';
   const isRespNuovo = userProfile.role === 'resp_nuovo';
-  const isRespUsato = userProfile.role === 'resp_usato';
+  const isRespUsato =
+    userProfile.role === 'resp_usato' || isPalmucciTradeInPrimaryCertifierEmail(userProfile.email);
   const isBackOffice =
     userProfile.role === 'back_office' ||
     userProfile.role === 'back_office_palmucci' ||
@@ -139,7 +141,7 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
   const openSignPanel = (side: 'nuovo' | 'usato') => {
     const otherSig = side === 'nuovo' ? request.approvazioneUsato : request.approvazioneNuovo;
     const suggested =
-      otherSig.validazioneFlag && otherSig.vgfCertificato > 0
+      otherSig?.validazioneFlag && (otherSig?.vgfCertificato || 0) > 0
         ? otherSig.vgfCertificato
         : request.vgfProposto;
     setSigningSide(side);
@@ -609,7 +611,6 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
                   <strong className="text-[#0B1F42]">
                     {formatItalianNumber(kmTotali, 0)} km
                   </strong>
-                  {request.riferimentoPratica ? ` · Rif. ${request.riferimentoPratica}` : ''}
                 </div>
               </div>
               {canFreeze && !isFrozen && (

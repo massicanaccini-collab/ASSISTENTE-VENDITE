@@ -803,7 +803,10 @@ function renderVgfCertificateOnDoc(
       highlight: true,
     },
     { label: 'KILOMETRI TOTALI', value: `${formatItalianNumber(kmTotali, 0)} km` },
-    { label: 'RIF. PRATICA', value: req.riferimentoPratica || '-' },
+    {
+      label: 'DURATA PIANO / KM ANNUI',
+      value: `${req.durataMesi} mesi | ${formatItalianNumber(req.kmAnnui, 0)} km/anno`,
+    },
   ];
 
   const colW = contentWidth / 2;

@@ -305,11 +305,20 @@ export function subscribeFinancingApplications(
 ): Unsubscribe {
   const colRef = collection(db, FINANCING_APPS_COLLECTION);
   const isOwnerAdmin = isBootstrappedAdminEmail(userProfile.email);
-  const isReadOnlyDirector = userProfile.role === 'direttore_amministrativo';
+  const isGlobalReader =
+    isOwnerAdmin ||
+    userProfile.role === 'admin' ||
+    userProfile.role === 'titolare' ||
+    userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'resp_nuovo' ||
+    userProfile.role === 'resp_usato' ||
+    userProfile.role === 'back_office' ||
+    userProfile.role === 'back_office_palmucci' ||
+    userProfile.role === 'back_office_nuova4m';
   const isPalmucciEval = isFinancingPalmucciEvaluatorEmail(userProfile.email);
   const isNuova4mEval = isFinancingNuova4mEvaluatorEmail(userProfile.email);
 
-  if (isOwnerAdmin || isReadOnlyDirector) {
+  if (isGlobalReader) {
     const q = query(colRef, where('status', 'in', ALL_STATUSES));
     return onSnapshot(
       q,
