@@ -46,12 +46,13 @@ import {
   canUserReopenDiscountSummaryForSeller,
   certifyDiscountSummary,
   certifyDiscountSummaryUsed,
-  computePacchettoInsideaMargin,
   computeRiepilogoUsatoTotals,
+  computeUsatoPolicyMargin,
   createDefaultUsatoDetails,
   doesSummaryRequireUsedCert,
   formatRiepilogoTimestamp,
   getBackOfficeTeamLabel,
+  getEffectiveUsatoPolicies,
   getRiepilogoWhatsAppRecipient,
   hasNuovoSignature,
   hasUsedSignature,
@@ -74,6 +75,7 @@ import {
   hasRiepilogoUsatoOrRottamazione,
 } from '../../utils/riepilogoScontiPdfGenerator';
 import { downloadRiepilogoScontiUsatoPdf } from '../../utils/riepilogoScontiUsatoPdfGenerator';
+import { getClientEntityLabel } from '../ClientTypeSelector';
 
 interface RiepilogoScontiDetailModalProps {
   summary: DiscountSummaryDoc;
@@ -108,10 +110,16 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
   const [justResubmitted, setJustResubmitted] = useState(false);
 
   const data = summary.payload;
+  const effectiveTipoCliente = summary.tipoCliente ?? data.tipoCliente ?? 'PRIVATO';
+  const isAziendaCliente = effectiveTipoCliente === 'AZIENDA';
   const isUsatoSummary = summary.tipoVettura === 'USATO';
   const usatoDetails = useMemo(
     () => data.usatoDetails ?? createDefaultUsatoDetails(),
     [data.usatoDetails]
+  );
+  const usatoPolicies = useMemo(
+    () => getEffectiveUsatoPolicies(usatoDetails),
+    [usatoDetails]
   );
   const usatoTotals = useMemo(
     () => (isUsatoSummary ? computeRiepilogoUsatoTotals(data) : null),
@@ -401,10 +409,15 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 <p className="text-xs text-slate-300 mt-0.5 truncate">
                   {(summary.clienteCognome || data.clienteCognome || summary.clienteNome || data.clienteNome) && (
                     <>
-                      Cliente:{' '}
+                      {isAziendaCliente ? 'Azienda:' : 'Cliente:'}{' '}
                       <strong className="text-white uppercase">
                         {`${summary.clienteCognome ?? data.clienteCognome ?? ''} ${summary.clienteNome ?? data.clienteNome ?? ''}`.trim()}
                       </strong>{' '}
+                      {effectiveTipoCliente !== 'PRIVATO' && (
+                        <span className="text-sky-200 font-semibold">
+                          ({getClientEntityLabel(effectiveTipoCliente)})
+                        </span>
+                      )}{' '}
                       ·{' '}
                     </>
                   )}
@@ -501,6 +514,14 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                       <strong>Note Ref. Usato:</strong> {summary.usedCertification.notes}
                     </p>
                   )}
+                  <p className="text-emerald-900 pt-0.5 flex items-center gap-1.5 font-semibold">
+                    <Lock className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    <span>
+                      {canEditBO
+                        ? 'Documento certificato: bloccato in sola lettura per tutti gli altri ruoli (modificabile solo dal Back Office).'
+                        : 'Documento certificato in sola lettura: non è più modificabile salvo intervento del Back Office.'}
+                    </span>
+                  </p>
                 </div>
               </div>
 
@@ -519,7 +540,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                   <span>
                     {summary.isFrozen
                       ? 'Stampa bloccata (pratica congelata)'
-                      : 'Stampa PDF riservata al Back Office'}
+                      : 'Sola lettura · Stampa PDF riservata al Back Office'}
                   </span>
                 </div>
               )}
@@ -806,7 +827,12 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 </div>
                 <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2.5 text-xs">
                   <div>
-                    <dt className="text-slate-500 font-semibold">Cliente</dt>
+                    <dt className="text-slate-500 font-semibold">
+                      {isAziendaCliente ? 'Ragione Sociale' : 'Cliente'}{' '}
+                      <span className="text-[10px] font-bold text-slate-400">
+                        ({getClientEntityLabel(effectiveTipoCliente)})
+                      </span>
+                    </dt>
                     <dd className="font-bold text-[#0B1F42] uppercase">
                       {`${summary.clienteCognome ?? data.clienteCognome ?? ''} ${summary.clienteNome ?? data.clienteNome ?? ''}`.trim() ||
                         '—'}
@@ -949,41 +975,18 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                   </span>
                 </div>
                 <div className="divide-y divide-slate-100 text-xs">
-                  {(
-                    [
-                      {
-                        key: 'estensioneGaranzia',
-                        label: 'Estensione Garanzia',
-                        row: usatoDetails.estensioneGaranzia,
-                        showModalita: true,
-                        isInsideaPack: false,
-                      },
-                      {
-                        key: 'pacchettiInsidea',
-                        label: 'Pacchetto Insidea',
-                        row: usatoDetails.pacchettiInsidea,
-                        showModalita: false,
-                        isInsideaPack: true,
-                      },
-                    ] as const
-                  ).map(({ key, label, row, showModalita, isInsideaPack }) => {
-                    const rowMargin = isInsideaPack
-                      ? computePacchettoInsideaMargin(row)
-                      : row.attivo
-                        ? row.vendita - row.costo
-                        : 0;
-                    const isFlexy =
-                      isInsideaPack && row.tipo.toUpperCase().includes('FLEXY');
+                  {/* Estensione Garanzia */}
+                  {(() => {
+                    const row = usatoDetails.estensioneGaranzia;
+                    const rowMargin = row.attivo ? row.vendita - row.costo : 0;
                     return (
-                      <div key={key} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                      <div className="py-2 flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <span className="font-bold text-slate-900">{label}</span>
+                          <span className="font-bold text-slate-900">Estensione Garanzia</span>
                           {row.attivo ? (
                             <span className="ml-2 text-slate-600">
-                              {row.tipo || 'Attivo'}
-                              {showModalita ? ` · ${row.modalita}` : ''}
+                              {row.tipo || 'Attivo'} · {row.modalita}
                               {row.durataMesi ? ` · ${row.durataMesi}m` : ''}
-                              {isFlexy ? ' · (Canone mensile)' : ''}
                             </span>
                           ) : (
                             <span className="ml-2 text-slate-400 italic">Non previsto</span>
@@ -991,25 +994,66 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                         </div>
                         {row.attivo && (
                           <div className="font-mono text-[11px] text-slate-700">
-                            {isFlexy ? 'Canone Costo ' : 'Costo '}
-                            {formatEuro(row.costo)} · {isFlexy ? 'Canone Vend. ' : 'Vend. '}
-                            {formatEuro(row.vendita)} ·{' '}
+                            Costo {formatEuro(row.costo)} · Vend. {formatEuro(row.vendita)} ·{' '}
                             <strong
                               className={rowMargin >= 0 ? 'text-emerald-700' : 'text-[#B00014]'}
                             >
                               Marg. {rowMargin < 0 ? '-' : ''}
                               {formatEuro(Math.abs(rowMargin))}
                             </strong>
-                            {isInsideaPack && (
-                              <span className="ml-1 font-sans text-[10px] text-slate-500">
-                                (+45% costo)
-                              </span>
-                            )}
                           </div>
                         )}
                       </div>
                     );
-                  })}
+                  })()}
+
+                  {/* Polizze Assicurative a Pacchetti */}
+                  {usatoPolicies.length === 0 ? (
+                    <div className="py-2 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-bold text-slate-900">
+                          Polizze Assicurative a Pacchetti
+                        </span>
+                        <span className="ml-2 text-slate-400 italic">Non previste</span>
+                      </div>
+                    </div>
+                  ) : (
+                    usatoPolicies.map((pol, idx) => {
+                      const rowMargin = computeUsatoPolicyMargin(pol);
+                      const isFlexy = pol.pacchetto.toUpperCase().includes('FLEXY');
+                      return (
+                        <div
+                          key={pol.id || idx}
+                          className="py-2 flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <div>
+                            <span className="font-bold text-slate-900">
+                              Polizza Pacchetto{usatoPolicies.length > 1 ? ` #${idx + 1}` : ''}
+                            </span>
+                            <span className="ml-2 text-slate-600">
+                              {pol.pacchetto || 'Attiva'}
+                              {pol.durataMesi ? ` · ${pol.durataMesi}m` : ''}
+                              {isFlexy ? ' · (Canone mensile)' : ''}
+                            </span>
+                          </div>
+                          <div className="font-mono text-[11px] text-slate-700">
+                            {isFlexy ? 'Canone Costo ' : 'Costo '}
+                            {formatEuro(pol.costo)} · {isFlexy ? 'Canone Vend. ' : 'Vend. '}
+                            {formatEuro(pol.vendita)} ·{' '}
+                            <strong
+                              className={rowMargin >= 0 ? 'text-emerald-700' : 'text-[#B00014]'}
+                            >
+                              Marg. {rowMargin < 0 ? '-' : ''}
+                              {formatEuro(Math.abs(rowMargin))}
+                            </strong>
+                            <span className="ml-1 font-sans text-[10px] text-slate-500">
+                              (+45% costo)
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               </div>
 
@@ -1153,18 +1197,39 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     <span>Identificazione Cliente e Veicolo</span>
                   </div>
                   <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
-                    <div>
-                      <dt className="text-slate-500 font-semibold">Cognome Cliente</dt>
-                      <dd className="font-bold text-[#0B1F42] uppercase">
-                        {(summary.clienteCognome ?? data.clienteCognome) || '—'}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-slate-500 font-semibold">Nome Cliente</dt>
-                      <dd className="font-bold text-[#0B1F42] uppercase">
-                        {(summary.clienteNome ?? data.clienteNome) || '—'}
-                      </dd>
-                    </div>
+                    {isAziendaCliente ? (
+                      <div className="col-span-2">
+                        <dt className="text-slate-500 font-semibold">
+                          Ragione Sociale{' '}
+                          <span className="text-[10px] font-bold text-slate-400">(Azienda)</span>
+                        </dt>
+                        <dd className="font-bold text-[#0B1F42] uppercase">
+                          {(summary.clienteCognome ?? data.clienteCognome) || '—'}
+                        </dd>
+                      </div>
+                    ) : (
+                      <>
+                        <div>
+                          <dt className="text-slate-500 font-semibold">
+                            Cognome Cliente{' '}
+                            {effectiveTipoCliente === 'DITTA_INDIVIDUALE' && (
+                              <span className="text-[10px] font-bold text-slate-400">
+                                (Ditta Ind.)
+                              </span>
+                            )}
+                          </dt>
+                          <dd className="font-bold text-[#0B1F42] uppercase">
+                            {(summary.clienteCognome ?? data.clienteCognome) || '—'}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-slate-500 font-semibold">Nome Cliente</dt>
+                          <dd className="font-bold text-[#0B1F42] uppercase">
+                            {(summary.clienteNome ?? data.clienteNome) || '—'}
+                          </dd>
+                        </div>
+                      </>
+                    )}
                     <div>
                       <dt className="text-slate-500 font-semibold">Società</dt>
                       <dd className="font-bold text-[#0B1F42]">{data.societa}</dd>
@@ -1809,6 +1874,12 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                           : waRecipient.name}
                         ), riaprire il Riepilogo Sconti al venditore oppure inviare un messaggio
                         separato al venditore.
+                      </>
+                    ) : summary.status === 'CERTIFICATO' ? (
+                      <>
+                        Documento certificato in sola lettura (modificabile o riapribile
+                        esclusivamente dal Back Office). Puoi comunque inviare un messaggio
+                        operativo separato al venditore.
                       </>
                     ) : (
                       <>

@@ -65,6 +65,7 @@ import type {
   StaffDirectoryEntryDoc,
   UserProfileDoc,
 } from '../../types';
+import { ClientTypeSelector } from '../ClientTypeSelector';
 import { ComuneAutocomplete } from './ComuneAutocomplete';
 
 interface BackOfficeSaleFormModalProps {
@@ -647,11 +648,22 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
               </div>
             </div>
 
+            <div className="pt-1">
+              <ClientTypeSelector
+                value={draft.tipoCliente || 'PRIVATO'}
+                disabled={!canEdit}
+                compact
+                onChange={(next) => setDraft((p) => ({ ...p, tipoCliente: next }))}
+              />
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-              {/* Cognome e Nome Cliente */}
+              {/* Nome e Cognome / Ragione Sociale */}
               <div className="sm:col-span-2">
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  Cognome e Nome Cliente *
+                  {(draft.tipoCliente || 'PRIVATO') === 'AZIENDA'
+                    ? 'Ragione Sociale *'
+                    : 'Nome e Cognome Cliente *'}
                 </label>
                 <input
                   type="text"
@@ -659,7 +671,11 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                   disabled={!canEdit}
                   value={draft.clienteNome}
                   onChange={(e) => setDraft((p) => ({ ...p, clienteNome: e.target.value }))}
-                  placeholder="es. Rossi Mario / Ragione Sociale"
+                  placeholder={
+                    (draft.tipoCliente || 'PRIVATO') === 'AZIENDA'
+                      ? 'es. Rossi Impianti S.r.l.'
+                      : 'es. Rossi Mario'
+                  }
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
                 />
               </div>

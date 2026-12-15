@@ -36,6 +36,7 @@ import {
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { isBootstrappedAdminEmail } from './firestoreService';
 import type {
+  ClientEntityType,
   DiscountSummaryDoc,
   DiscountSummaryStatus,
   PalmucciSpaModelDiscountItem,
@@ -45,6 +46,7 @@ import type {
   RiepilogoScontiData,
   RiepilogoScontiUsatoDetails,
   RiepilogoScontiWhatsAppConfigDoc,
+  RiepilogoUsatoPolicyItem,
   RiepilogoUsatoServiceRow,
   RiepilogoVetturaType,
   TradeInCompany,
@@ -135,6 +137,7 @@ export function createDefaultUsatoDetails(): RiepilogoScontiUsatoDetails {
     costoAcquistoVetturaDesc: '',
     estensioneGaranzia: createDefaultUsatoServiceRow('RATEALE'),
     pacchettiInsidea: createDefaultUsatoServiceRow('RATEALE'),
+    polizzePacchetti: [],
     polizzaInsidea: createDefaultUsatoServiceRow('RATEALE'),
     valoreVgfCheck: false,
     certificazioneTiVale: false,
@@ -166,6 +169,43 @@ export function computePacchettoInsideaMargin(row?: RiepilogoUsatoServiceRow): n
   return Math.round((vendita - costo + costo * 0.45) * 100) / 100;
 }
 
+export function computeUsatoPolicyMargin(
+  item?: Pick<RiepilogoUsatoPolicyItem, 'costo' | 'vendita'>
+): number {
+  if (!item) return 0;
+  const vendita = Math.max(
+    0,
+    typeof item.vendita === 'number' && Number.isFinite(item.vendita) ? item.vendita : 0
+  );
+  const costo = Math.max(
+    0,
+    typeof item.costo === 'number' && Number.isFinite(item.costo) ? item.costo : 0
+  );
+  if (vendita === 0 && costo === 0) return 0;
+  return Math.round((vendita - costo + costo * 0.45) * 100) / 100;
+}
+
+export function getEffectiveUsatoPolicies(
+  u?: Partial<RiepilogoScontiUsatoDetails>
+): RiepilogoUsatoPolicyItem[] {
+  if (!u) return [];
+  if (Array.isArray(u.polizzePacchetti)) {
+    return u.polizzePacchetti;
+  }
+  if (u.pacchettiInsidea?.attivo) {
+    return [
+      {
+        id: 'legacy_insidea_1',
+        pacchetto: u.pacchettiInsidea.tipo || '',
+        durataMesi: u.pacchettiInsidea.durataMesi || '',
+        costo: Number(u.pacchettiInsidea.costo) || 0,
+        vendita: Number(u.pacchettiInsidea.vendita) || 0,
+      },
+    ];
+  }
+  return [];
+}
+
 export function computeRiepilogoUsatoTotals(data: RiepilogoScontiData): RiepilogoUsatoTotals {
   const u = data.usatoDetails ?? createDefaultUsatoDetails();
   const safe = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -192,7 +232,11 @@ export function computeRiepilogoUsatoTotals(data: RiepilogoScontiData): Riepilog
     row && row.attivo ? Math.max(0, safe(row.vendita)) - Math.max(0, safe(row.costo)) : 0;
 
   const margineEstensione = calcStandardMargin(u.estensioneGaranzia);
-  const marginePacchetti = computePacchettoInsideaMargin(u.pacchettiInsidea);
+  const effectivePolicies = getEffectiveUsatoPolicies(u);
+  const marginePacchetti =
+    Math.round(
+      effectivePolicies.reduce((acc, item) => acc + computeUsatoPolicyMargin(item), 0) * 100
+    ) / 100;
   const marginePolizza = 0;
   const margineServiziAggiuntivi = margineEstensione + marginePacchetti;
 
@@ -298,12 +342,15 @@ export function canUserEditDiscountSummary(
 
 export function canUserReopenDiscountSummaryForSeller(
   userProfile: Pick<UserProfileDoc, 'role' | 'email'>,
-  summary: Pick<DiscountSummaryDoc, 'company' | 'isFrozen'>
+  summary: Pick<DiscountSummaryDoc, 'company' | 'isFrozen' | 'status'>
 ): boolean {
+  if (summary.isFrozen) return false;
+  if (summary.status === 'CERTIFICATO') {
+    return canBackOfficeRoleHandleCompany(userProfile.role, summary.company);
+  }
   return (
-    (canBackOfficeRoleHandleCompany(userProfile.role, summary.company) ||
-      isBootstrappedAdminEmail(userProfile.email)) &&
-    !summary.isFrozen
+    canBackOfficeRoleHandleCompany(userProfile.role, summary.company) ||
+    isBootstrappedAdminEmail(userProfile.email)
   );
 }
 
@@ -368,17 +415,19 @@ export function canUserManagePalmucciSpaModels(
 
 /**
  * STRICT BUSINESS RULE:
- * After saving, a seller CANNOT reopen their Riepilogo Sconti document UNLESS Back Office
- * explicitly reopens it for correction (status === 'RIAPERTO_VENDITORE'), in which case the
- * seller opens the correction form directly.
- * Detail view is accessible to Back Office (scoped to Palmucci or Nuova 4M), Titolari, Admin,
- * the designated Company Certifier (Nuovo/Km0: Petroni / Meoni / Parenti; Usato: Stefano Palmucci /
- * Maurizio Muffi / Massimiliano Parenti), and the Referente Usato (christian.mendola@palmucci.it)
- * when valued trade-in is present on Nuovo/Km0.
+ * - After saving, a seller CANNOT reopen/edit their Riepilogo Sconti document UNLESS Back Office
+ *   explicitly reopens it for correction (status === 'RIAPERTO_VENDITORE').
+ * - Once CERTIFICATO, the summary becomes VISIBLE in read-only mode (including to the seller),
+ *   and is NEVER modifiable or reopenable except by Back Office.
+ * - Detail view is accessible to Back Office (scoped to Palmucci or Nuova 4M), Titolari, Admin,
+ *   designated Certifiers, Referente Usato (for valued trade-in), and the original seller when CERTIFICATO.
  */
 export function canUserViewDiscountSummaryDetail(
-  userProfile: Pick<UserProfileDoc, 'role' | 'email'>,
-  summary: Pick<DiscountSummaryDoc, 'company' | 'requiresUsedCertification' | 'payload'> & {
+  userProfile: Pick<UserProfileDoc, 'uid' | 'role' | 'email'>,
+  summary: Pick<
+    DiscountSummaryDoc,
+    'company' | 'requiresUsedCertification' | 'payload' | 'status' | 'sellerUid'
+  > & {
     tipoVettura?: RiepilogoVetturaType;
   }
 ): boolean {
@@ -391,6 +440,9 @@ export function canUserViewDiscountSummaryDetail(
     userProfile.role === 'resp_usato' ||
     isAnyBackOfficeRole(userProfile.role)
   ) {
+    return true;
+  }
+  if (summary.status === 'CERTIFICATO' && summary.sellerUid === userProfile.uid) {
     return true;
   }
   const effectiveTipo = summary.tipoVettura ?? summary.payload?.tipoVettura;
@@ -534,6 +586,49 @@ function sanitizeUsatoDetails(raw?: Partial<RiepilogoScontiUsatoDetails>): Riepi
     typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(10000000, v)) : 0;
   const cleanStr = (v: unknown, max = 140) => String(v || '').trim().slice(0, max);
 
+  const rawPolicies = Array.isArray(d.polizzePacchetti)
+    ? d.polizzePacchetti
+    : d.pacchettiInsidea?.attivo
+      ? [
+          {
+            id: 'pol_1',
+            pacchetto: d.pacchettiInsidea.tipo || '',
+            durataMesi: d.pacchettiInsidea.durataMesi || '',
+            costo: Number(d.pacchettiInsidea.costo) || 0,
+            vendita: Number(d.pacchettiInsidea.vendita) || 0,
+          },
+        ]
+      : [];
+
+  const cleanPolicies: RiepilogoUsatoPolicyItem[] = rawPolicies
+    .slice(0, 15)
+    .map((p, idx) => ({
+      id: String(p?.id || `pol_${idx + 1}`).slice(0, 48),
+      pacchetto: cleanStr(p?.pacchetto, 120),
+      durataMesi: cleanStr(p?.durataMesi, 20),
+      costo:
+        typeof p?.costo === 'number' && Number.isFinite(p.costo)
+          ? Math.max(0, Math.min(1000000, p.costo))
+          : 0,
+      vendita:
+        typeof p?.vendita === 'number' && Number.isFinite(p.vendita)
+          ? Math.max(0, Math.min(1000000, p.vendita))
+          : 0,
+    }))
+    .filter((p) => p.pacchetto !== '' || p.costo > 0 || p.vendita > 0);
+
+  const firstPolicy = cleanPolicies[0];
+  const syncedPacchettoInsidea: RiepilogoUsatoServiceRow = firstPolicy
+    ? {
+        attivo: true,
+        tipo: firstPolicy.pacchetto,
+        modalita: 'CONTANTI',
+        durataMesi: firstPolicy.durataMesi,
+        costo: firstPolicy.costo,
+        vendita: firstPolicy.vendita,
+      }
+    : createDefaultUsatoServiceRow('CONTANTI');
+
   return {
     targa: cleanStr(d.targa, 20).toUpperCase(),
     dataImmatricolazione: cleanStr(d.dataImmatricolazione, 20),
@@ -565,12 +660,18 @@ function sanitizeUsatoDetails(raw?: Partial<RiepilogoScontiUsatoDetails>): Riepi
     costoAcquistoVettura: cleanNum(d.costoAcquistoVettura),
     costoAcquistoVetturaDesc: cleanStr(d.costoAcquistoVetturaDesc),
     estensioneGaranzia: sanitizeUsatoServiceRow(d.estensioneGaranzia, 'RATEALE'),
-    pacchettiInsidea: sanitizeUsatoServiceRow(d.pacchettiInsidea, 'CONTANTI'),
+    pacchettiInsidea: syncedPacchettoInsidea,
+    polizzePacchetti: cleanPolicies,
     polizzaInsidea: createDefaultUsatoServiceRow('RATEALE'),
     valoreVgfCheck: false,
     certificazioneTiVale: false,
     scontoPushFigurativo: cleanNum(d.scontoPushFigurativo),
   };
+}
+
+function sanitizeClientEntityType(raw?: unknown): ClientEntityType {
+  if (raw === 'DITTA_INDIVIDUALE' || raw === 'AZIENDA') return raw;
+  return 'PRIVATO';
 }
 
 function sanitizePayloadForStorage(
@@ -581,14 +682,16 @@ function sanitizePayloadForStorage(
   const isNuova = raw.tipoVettura === 'NUOVA';
   const isKmZero = raw.tipoVettura === 'KMZERO';
   const isContanti = raw.tipoPagamento === 'CONTANTI';
+  const tipoCliente = sanitizeClientEntityType(raw.tipoCliente);
   const cleanUsatoDetails = isUsato ? sanitizeUsatoDetails(raw.usatoDetails) : undefined;
 
   const base: RiepilogoScontiData = {
     societa: raw.societa,
     tipoVettura: isUsato ? 'USATO' : isNuova ? 'NUOVA' : 'KMZERO',
     tipoPagamento: isContanti ? 'CONTANTI' : 'FINANZIATO',
+    tipoCliente,
     clienteCognome: (raw.clienteCognome || '').trim().slice(0, 80),
-    clienteNome: (raw.clienteNome || '').trim().slice(0, 80),
+    clienteNome: tipoCliente === 'AZIENDA' ? '' : (raw.clienteNome || '').trim().slice(0, 80),
     marca: (raw.marca || '').trim().slice(0, 80),
     dataContratto: (raw.dataContratto || new Date().toISOString().slice(0, 10))
       .trim()
@@ -844,7 +947,12 @@ export async function createDiscountSummary(
   if (!formData.tipoVettura || !formData.tipoPagamento) {
     throw new Error('Seleziona Tipologia Vettura e Modalità Pagamento prima di salvare.');
   }
-  if (!formData.clienteCognome?.trim() || !formData.clienteNome?.trim()) {
+  const tipoCliente = sanitizeClientEntityType(formData.tipoCliente);
+  if (tipoCliente === 'AZIENDA') {
+    if (!formData.clienteCognome?.trim()) {
+      throw new Error('Inserisci la Ragione Sociale dell’azienda prima di salvare.');
+    }
+  } else if (!formData.clienteCognome?.trim() || !formData.clienteNome?.trim()) {
     throw new Error('Inserisci Cognome e Nome del cliente prima di salvare.');
   }
 
@@ -872,6 +980,7 @@ export async function createDiscountSummary(
     societa: payload.societa,
     sellerUid,
     sellerName,
+    tipoCliente: payload.tipoCliente,
     clienteCognome: payload.clienteCognome,
     clienteNome: payload.clienteNome,
     marca: payload.marca,
@@ -1270,6 +1379,7 @@ export async function modifyDiscountSummaryAsBackOffice(
     status: sendDirectlyToCertifier ? 'IN_ATTESA' : 'MODIFICATO_BO',
     company,
     societa: payload.societa,
+    tipoCliente: payload.tipoCliente,
     clienteCognome: payload.clienteCognome,
     clienteNome: payload.clienteNome,
     marca: payload.marca,
@@ -1378,7 +1488,9 @@ export async function reopenDiscountSummaryForSeller(
 ): Promise<void> {
   if (!canUserReopenDiscountSummaryForSeller(userProfile, summary)) {
     throw new Error(
-      `Solo il personale di ${getBackOfficeTeamLabel(summary.company)} può riaprire il documento per il venditore.`
+      summary.status === 'CERTIFICATO'
+        ? `Dopo la certificazione il Riepilogo Sconti può essere modificato o riaperto esclusivamente dal personale di ${getBackOfficeTeamLabel(summary.company)}.`
+        : `Solo il personale di ${getBackOfficeTeamLabel(summary.company)} può riaprire il documento per il venditore.`
     );
   }
   if (summary.isFrozen) {
@@ -1437,7 +1549,12 @@ export async function saveSellerCorrectedDiscountSummary(
   if (!updatedFormData.tipoVettura || !updatedFormData.tipoPagamento) {
     throw new Error('Seleziona Tipologia Vettura e Modalità Pagamento prima di salvare.');
   }
-  if (!updatedFormData.clienteCognome?.trim() || !updatedFormData.clienteNome?.trim()) {
+  const tipoCliente = sanitizeClientEntityType(updatedFormData.tipoCliente);
+  if (tipoCliente === 'AZIENDA') {
+    if (!updatedFormData.clienteCognome?.trim()) {
+      throw new Error('Inserisci la Ragione Sociale dell’azienda prima di salvare.');
+    }
+  } else if (!updatedFormData.clienteCognome?.trim() || !updatedFormData.clienteNome?.trim()) {
     throw new Error('Inserisci Cognome e Nome del cliente prima di salvare.');
   }
 
@@ -1454,6 +1571,7 @@ export async function saveSellerCorrectedDiscountSummary(
       status: 'IN_VERIFICA_BO',
       company,
       societa: payload.societa,
+      tipoCliente: payload.tipoCliente,
       clienteCognome: payload.clienteCognome,
       clienteNome: payload.clienteNome,
       marca: payload.marca,

@@ -39,6 +39,7 @@ import type {
 } from '../../types';
 import { formatEuro, formatItalianNumber } from '../../utils/currency';
 import { downloadTradeInCertificatePdf } from '../../utils/tradeInPdfGenerator';
+import { getClientEntityLabel } from '../ClientTypeSelector';
 import { CarDamageMap } from './CarDamageMap';
 
 interface TradeInDetailModalProps {
@@ -682,7 +683,12 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3 text-xs">
               <div>
-                <div className="text-slate-500">Cliente Acquirente</div>
+                <div className="text-slate-500">
+                  {tradeIn.customerType === 'AZIENDA' ? 'Ragione Sociale' : 'Cliente Acquirente'}{' '}
+                  <span className="text-[10px] font-semibold text-slate-400">
+                    ({getClientEntityLabel(tradeIn.customerType)})
+                  </span>
+                </div>
                 <div className="font-semibold text-[#0B1F42] mt-0.5">{tradeIn.customerName}</div>
               </div>
               <div>
@@ -705,6 +711,12 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
                 <div className="text-slate-500">Immatricolazione</div>
                 <div className="font-semibold text-[#0B1F42] mt-0.5 tabular-nums">
                   {formatItalianDate(tradeIn.registrationDate)} (Anno {tradeIn.registrationYear})
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-500">Scadenza Revisione</div>
+                <div className="font-semibold text-[#0B1F42] mt-0.5 tabular-nums">
+                  {tradeIn.revisionExpiryDate ? formatItalianDate(tradeIn.revisionExpiryDate) : '—'}
                 </div>
               </div>
               <div>

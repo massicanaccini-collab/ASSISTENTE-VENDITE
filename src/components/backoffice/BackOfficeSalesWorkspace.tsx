@@ -123,6 +123,7 @@ function createInitialDraft(company: BackOfficeSaleCompany): BackOfficeSaleDraft
     usatoInCaricoA: '',
     tipoVendita: company === 'NUOVA 4M SRL' ? 'VENDITA_DIRETTA' : '',
     statoPratica: 'CONTRATTO',
+    tipoCliente: 'PRIVATO',
     codiceCliente: '',
     clienteNome: '',
     comuneResidenza: '',
@@ -194,6 +195,7 @@ function saleDocToDraft(sale: BackOfficeSaleDoc): BackOfficeSaleDraft {
     tipoVendita:
       sale.company === 'NUOVA 4M SRL' ? sale.tipoVendita || 'VENDITA_DIRETTA' : '',
     statoPratica: sale.statoPratica,
+    tipoCliente: sale.tipoCliente || 'PRIVATO',
     codiceCliente: sale.codiceCliente || '',
     clienteNome: sale.clienteNome,
     comuneResidenza: sale.comuneResidenza || '',

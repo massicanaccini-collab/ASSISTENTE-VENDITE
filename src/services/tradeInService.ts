@@ -22,6 +22,7 @@ import {
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { isBootstrappedAdminEmail } from './firestoreService';
 import type {
+  ClientEntityType,
   TradeInCompany,
   TradeInDamageMarker,
   TradeInDoc,
@@ -305,12 +306,14 @@ export interface CreateTradeInInput {
   company: TradeInCompany;
   sellerUid: string;
   sellerName: string;
+  customerType?: ClientEntityType;
   customerName: string;
   purchaseType: TradeInPurchaseType;
   purchasedModel: string;
   tradeInBrandModel: string;
   licensePlate: string;
   registrationDate: string; // YYYY-MM-DD
+  revisionExpiryDate?: string; // YYYY-MM-DD
   mileageKm: number;
   fuelAndGearbox: string;
   vatRegime: TradeInVatRegime;
@@ -349,6 +352,14 @@ export async function createTradeInWithPhotos(input: CreateTradeInInput): Promis
   const cleanExpectedReturnDate = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(rawExpectedReturn)
     ? rawExpectedReturn
     : '';
+  const rawRevisionExpiry = (input.revisionExpiryDate || '').trim().slice(0, 10);
+  const cleanRevisionExpiryDate = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(rawRevisionExpiry)
+    ? rawRevisionExpiry
+    : '';
+  const cleanCustomerType: ClientEntityType =
+    input.customerType === 'DITTA_INDIVIDUALE' || input.customerType === 'AZIENDA'
+      ? input.customerType
+      : 'PRIVATO';
   const cleanResaleChannel: TradeInResaleChannel | undefined =
     input.resaleChannel === 'Commerciante' || input.resaleChannel === 'Privato'
       ? input.resaleChannel
@@ -412,6 +423,7 @@ export async function createTradeInWithPhotos(input: CreateTradeInInput): Promis
       (input.sellerName || auth.currentUser?.displayName || auth.currentUser?.email?.split('@')[0] || 'Consulente')
         .trim()
         .slice(0, 120) || 'Consulente',
+    customerType: cleanCustomerType,
     customerName: input.customerName.trim().slice(0, 120),
     purchaseType: input.purchaseType,
     purchasedModel: input.purchasedModel.trim().slice(0, 140),
@@ -419,6 +431,7 @@ export async function createTradeInWithPhotos(input: CreateTradeInInput): Promis
     licensePlate: input.licensePlate.trim().toUpperCase().slice(0, 20),
     registrationDate: regDate,
     registrationYear,
+    revisionExpiryDate: cleanRevisionExpiryDate,
     mileageKm: cleanMileage,
     fuelAndGearbox: cleanFuelAndGearbox,
     vatRegime: input.vatRegime,
@@ -774,7 +787,7 @@ export function buildTradeInWhatsAppUrl(
     `Acquisto: ${tradeIn.purchaseType} · ${tradeIn.purchasedModel}`,
     `---`,
     `*Permuta:* ${tradeIn.tradeInBrandModel}`,
-    `Targa: ${tradeIn.licensePlate} | Imm.: ${tradeIn.registrationDate}`,
+    `Targa: ${tradeIn.licensePlate} | Imm.: ${tradeIn.registrationDate}${tradeIn.revisionExpiryDate ? ` | Scad. Rev.: ${tradeIn.revisionExpiryDate}` : ''}`,
     `Km: ${formatItalianNumber(tradeIn.mileageKm, 0)} km | ${tradeIn.fuelAndGearbox}`,
     `Regime IVA: ${tradeIn.vatRegime}${tradeIn.isVgfReturn ? ' | Rientro VGF' : ''}${tradeIn.isForScrapping ? ' | ROTTAMAZIONE' : ''}`,
     ...(tradeIn.resaleChannel ? [`Destinazione rivendita: ${tradeIn.resaleChannel}`] : []),

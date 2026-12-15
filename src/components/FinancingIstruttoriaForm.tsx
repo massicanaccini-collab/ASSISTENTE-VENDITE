@@ -55,6 +55,7 @@ import type {
 } from '../types';
 import { formatEuro } from '../utils/currency';
 import { downloadFinancingIstruttoriaPdf } from '../utils/istruttoriaPdfGenerator';
+import { ClientTypeSelector } from './ClientTypeSelector';
 import { FinancingDocumentUploadPanel } from './finanziamenti/FinancingDocumentUploadPanel';
 
 interface FinancingIstruttoriaFormProps {
@@ -1596,7 +1597,30 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
           <span className="text-xs text-slate-500">Dati di testata del documento</span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <ClientTypeSelector
+          value={
+            form.tipologiaCliente === 'Società'
+              ? 'AZIENDA'
+              : form.tipologiaCliente === 'Ditta Individuale'
+                ? 'DITTA_INDIVIDUALE'
+                : 'PRIVATO'
+          }
+          aziendaLabel="Azienda / Società"
+          onChange={(next) => {
+            const mapped: IstruttoriaClientType =
+              next === 'AZIENDA'
+                ? 'Società'
+                : next === 'DITTA_INDIVIDUALE'
+                  ? 'Ditta Individuale'
+                  : 'Privato';
+            setForm((prev) => ({
+              ...prev,
+              tipologiaCliente: mapped,
+            }));
+          }}
+        />
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
           <div>
             <label className={labelCls}>Concessionaria</label>
             <select
@@ -1626,26 +1650,6 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
               className={fieldCls(false)}
             >
               {DEALERSHIP_OPTIONS.map((opt) => (
-                <option key={opt} value={opt}>
-                  {opt}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className={labelCls}>Tipologia Cliente</label>
-            <select
-              value={form.tipologiaCliente}
-              onChange={(e) =>
-                setForm((prev) => ({
-                  ...prev,
-                  tipologiaCliente: e.target.value as IstruttoriaClientType,
-                }))
-              }
-              className={fieldCls(false, 'font-semibold')}
-            >
-              {CLIENT_TYPE_OPTIONS.map((opt) => (
                 <option key={opt} value={opt}>
                   {opt}
                 </option>

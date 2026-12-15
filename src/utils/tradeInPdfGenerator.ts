@@ -367,13 +367,21 @@ export async function downloadTradeInCertificatePdf(
   const fields: Array<{ label: string; value: string; accent?: boolean }> = [
     { label: 'AZIENDA DEL GRUPPO', value: companyMeta?.label || tradeIn.company },
     { label: 'CONSULENTE VENDITE', value: tradeIn.sellerName },
-    { label: 'CLIENTE', value: tradeIn.customerName },
+    {
+      label:
+        tradeIn.customerType === 'AZIENDA'
+          ? 'RAGIONE SOCIALE (AZIENDA)'
+          : tradeIn.customerType === 'DITTA_INDIVIDUALE'
+            ? 'CLIENTE (DITTA IND.)'
+            : 'CLIENTE',
+      value: tradeIn.customerName,
+    },
     { label: 'VEICOLO ACQUISTATO', value: `${tradeIn.purchaseType} - ${tradeIn.purchasedModel}` },
     { label: 'MARCA E MODELLO PERMUTA', value: tradeIn.tradeInBrandModel, accent: true },
     { label: 'TARGA VEICOLO', value: tradeIn.licensePlate.toUpperCase(), accent: true },
     {
-      label: 'DATA IMMATRICOLAZIONE',
-      value: `${formatItalianDate(tradeIn.registrationDate)} (Anno ${tradeIn.registrationYear})`,
+      label: 'IMMATRICOLAZIONE / SCAD. REVISIONE',
+      value: `${formatItalianDate(tradeIn.registrationDate)} | Rev.: ${tradeIn.revisionExpiryDate ? formatItalianDate(tradeIn.revisionExpiryDate) : '-'}`,
     },
     { label: 'CHILOMETRAGGIO', value: `${formatItalianNumber(tradeIn.mileageKm, 0)} km` },
     { label: 'ALIMENTAZIONE E CAMBIO', value: tradeIn.fuelAndGearbox },

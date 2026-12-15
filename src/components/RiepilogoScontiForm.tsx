@@ -20,6 +20,7 @@ import {
   Trash2,
   Wallet,
 } from 'lucide-react';
+import { ClientTypeSelector } from './ClientTypeSelector';
 import { getCompanyFinanziarie } from '../constants/riepilogoScontiCatalog';
 import { createDiscountSummary } from '../services/riepilogoScontiService';
 import type {
@@ -199,6 +200,7 @@ function createInitialData(
     societa,
     tipoVettura: '',
     tipoPagamento: '',
+    tipoCliente: 'PRIVATO',
     clienteCognome: '',
     clienteNome: '',
     marca: '',
@@ -280,6 +282,8 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
       ? {
           ...initialSummary.payload,
           codiceScontoConcessionaria: initialSummary.payload.codiceScontoConcessionaria ?? '',
+          tipoCliente:
+            initialSummary.payload.tipoCliente ?? initialSummary.tipoCliente ?? 'PRIVATO',
           clienteCognome:
             initialSummary.payload.clienteCognome ?? initialSummary.clienteCognome ?? '',
           clienteNome: initialSummary.payload.clienteNome ?? initialSummary.clienteNome ?? '',
@@ -638,6 +642,8 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
     if (isEditingExisting && initialSummary) {
       setData({
         ...initialSummary.payload,
+        tipoCliente:
+          initialSummary.payload.tipoCliente ?? initialSummary.tipoCliente ?? 'PRIVATO',
         clienteCognome:
           initialSummary.payload.clienteCognome ?? initialSummary.clienteCognome ?? '',
         clienteNome: initialSummary.payload.clienteNome ?? initialSummary.clienteNome ?? '',
@@ -673,7 +679,12 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
       setFormError('Seleziona prima Tipologia Vettura (Nuova / Km Zero) e Modalità di Pagamento.');
       return;
     }
-    if (!data.clienteCognome.trim() || !data.clienteNome.trim()) {
+    if ((data.tipoCliente || 'PRIVATO') === 'AZIENDA') {
+      if (!data.clienteCognome.trim()) {
+        setFormError('Inserisci la Ragione Sociale del cliente azienda prima di salvare.');
+        return;
+      }
+    } else if (!data.clienteCognome.trim() || !data.clienteNome.trim()) {
       setFormError('Inserisci Cognome e Nome del cliente prima di salvare.');
       return;
     }
@@ -1306,34 +1317,62 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
               </div>
 
               <div className="p-5 space-y-4">
-                {/* Cliente: Cognome poi Nome */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-3 border-b border-slate-100">
-                  <div>
-                    <label className={labelCls}>
-                      Cognome Cliente <span className="text-[#B00014]">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={80}
-                      value={data.clienteCognome}
-                      onChange={(e) => updateField('clienteCognome', e.target.value.toUpperCase())}
-                      placeholder="Es. ROSSI"
-                      className={`${inputCls} uppercase font-semibold`}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>
-                      Nome Cliente <span className="text-[#B00014]">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={80}
-                      value={data.clienteNome}
-                      onChange={(e) => updateField('clienteNome', e.target.value.toUpperCase())}
-                      placeholder="Es. MARIO"
-                      className={`${inputCls} uppercase font-semibold`}
-                    />
-                  </div>
+                {/* Tipologia Cliente + Dati Cliente */}
+                <div className="space-y-3 pb-3 border-b border-slate-100">
+                  <ClientTypeSelector
+                    value={data.tipoCliente || 'PRIVATO'}
+                    onChange={(next) =>
+                      setData((prev) => ({
+                        ...prev,
+                        tipoCliente: next,
+                        clienteNome: next === 'AZIENDA' ? '' : prev.clienteNome,
+                      }))
+                    }
+                  />
+                  {(data.tipoCliente || 'PRIVATO') === 'AZIENDA' ? (
+                    <div>
+                      <label className={labelCls}>
+                        Ragione Sociale <span className="text-[#B00014]">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={data.clienteCognome}
+                        onChange={(e) => updateField('clienteCognome', e.target.value.toUpperCase())}
+                        placeholder="Es. ROSSI IMPIANTI S.R.L."
+                        className={`${inputCls} uppercase font-semibold`}
+                      />
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className={labelCls}>
+                          Cognome Cliente <span className="text-[#B00014]">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={data.clienteCognome}
+                          onChange={(e) => updateField('clienteCognome', e.target.value.toUpperCase())}
+                          placeholder="Es. ROSSI"
+                          className={`${inputCls} uppercase font-semibold`}
+                        />
+                      </div>
+                      <div>
+                        <label className={labelCls}>
+                          Nome Cliente <span className="text-[#B00014]">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={data.clienteNome}
+                          onChange={(e) => updateField('clienteNome', e.target.value.toUpperCase())}
+                          placeholder="Es. MARIO"
+                          className={`${inputCls} uppercase font-semibold`}
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

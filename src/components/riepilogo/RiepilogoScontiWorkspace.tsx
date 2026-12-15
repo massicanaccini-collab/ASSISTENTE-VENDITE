@@ -94,6 +94,7 @@ import { downloadRiepilogoScontiPdf } from '../../utils/riepilogoScontiPdfGenera
 import { downloadRiepilogoScontiUsatoPdf } from '../../utils/riepilogoScontiUsatoPdfGenerator';
 import { RiepilogoScontiCatalogManager } from '../RiepilogoScontiCatalogManager';
 import { RiepilogoScontiForm } from '../RiepilogoScontiForm';
+import { getClientEntityLabel } from '../ClientTypeSelector';
 import { PalmucciSpaModelsManager } from './PalmucciSpaModelsManager';
 import { RiepilogoScontiDetailModal } from './RiepilogoScontiDetailModal';
 import { RiepilogoScontiUsatoForm } from './RiepilogoScontiUsatoForm';
@@ -336,7 +337,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
     if (userProfile.role === 'admin') {
       return 'Profilo Amministratore: visione completa pratiche Nuovo/Km0 e Usato, invio messaggi ai venditori, configurazione catalogo finanziarie/servizi e numeri WhatsApp.';
     }
-    return 'Profilo Venditore: compila Riepiloghi Sconti Nuovo/Km0 e Usato. Dopo il salvataggio il documento passa a Back Office e resta bloccato, salvo riapertura per correzione.';
+    return 'Profilo Venditore: compila Riepiloghi Sconti Nuovo/Km0 e Usato. Dopo il salvataggio il documento passa a Back Office; una volta certificato resta consultabile in sola lettura e modificabile esclusivamente dal Back Office.';
   }, [
     isBackOffice,
     isTitolare,
@@ -1033,7 +1034,17 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
 
                       <td className="py-3.5 px-4 align-top">
                         {clienteFull && (
-                          <div className="font-bold text-slate-900 uppercase">{clienteFull}</div>
+                          <div className="font-bold text-slate-900 uppercase flex flex-wrap items-center gap-1.5">
+                            <span>{clienteFull}</span>
+                            {(item.tipoCliente ?? item.payload?.tipoCliente) &&
+                              (item.tipoCliente ?? item.payload?.tipoCliente) !== 'PRIVATO' && (
+                                <span className="normal-case font-semibold text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
+                                  {getClientEntityLabel(
+                                    item.tipoCliente ?? item.payload?.tipoCliente
+                                  )}
+                                </span>
+                              )}
+                          </div>
                         )}
                         <div className="font-semibold text-[#0B1F42] text-[11px] mt-0.5">
                           {item.societa}
@@ -1288,6 +1299,11 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                                     <FileCheck2 className="w-3.5 h-3.5 text-indigo-700" />
                                     <span>Verifica / Invia</span>
                                   </>
+                                ) : item.status === 'CERTIFICATO' && !canEditBoRow ? (
+                                  <>
+                                    <Eye className="w-3.5 h-3.5 text-emerald-700" />
+                                    <span>Visualizza</span>
+                                  </>
                                 ) : (
                                   <>
                                     <Eye className="w-3.5 h-3.5" />
@@ -1416,7 +1432,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
         />
       )}
 
-      {/* Detail Modal (STRICTLY guarded: never opens for sellers) */}
+      {/* Detail Modal (guarded: sellers can view their own CERTIFICATO summaries in read-only mode) */}
       {selectedSummary && canUserViewDiscountSummaryDetail(userProfile, selectedSummary) && (
         <RiepilogoScontiDetailModal
           summary={selectedSummary}

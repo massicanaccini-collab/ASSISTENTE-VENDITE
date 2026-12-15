@@ -4,7 +4,6 @@ import {
   Bell,
   Calculator,
   CarFront,
-  CheckCheck,
   ClipboardList,
   FileCheck2,
   FileSpreadsheet,
@@ -48,9 +47,6 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
   pendingUsersCount = 0,
   reopenedSummaries = [],
   unreadBackOfficeMessages = [],
-  notifications = [],
-  actionCount = 0,
-  unreadNewsCount = 0,
   moduleCounts = {
     riepilogo_sconti: 0,
     gestione_finanziamenti: 0,
@@ -59,8 +55,6 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
     permuta: 0,
     users: 0,
   },
-  onMarkNotificationRead,
-  onMarkAllNewsRead,
 }) => {
   const isAdmin = userProfile.role === 'admin';
   const isDirettoreAmministrativo = userProfile.role === 'direttore_amministrativo';
@@ -210,92 +204,6 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
             <span>Apri Messaggi Back Office</span>
             <ArrowRight className="w-4 h-4" />
           </button>
-        </section>
-      )}
-
-      {/* Universal Suite-Wide Notifications & Pending Actions Feed (ALL Roles) */}
-      {!isReferenteBdc && (actionCount > 0 || unreadNewsCount > 0) && (
-        <section className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-[0_2px_8px_rgba(11,31,66,0.05)]">
-          <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div
-                className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                  actionCount > 0 ? 'bg-[#B00014] text-white' : 'bg-[#0B1F42] text-white'
-                }`}
-              >
-                <Bell className="w-4 h-4" />
-              </div>
-              <div>
-                <h2 className="font-display text-sm font-extrabold text-[#0B1F42]">
-                  Notifiche &amp; Operazioni da Gestire
-                </h2>
-                <p className="text-[11px] text-slate-600 tabular-nums">
-                  {actionCount > 0
-                    ? `${actionCount} ${actionCount === 1 ? 'operazione richiesta' : 'operazioni richieste'}`
-                    : 'Nessuna operazione urgente'}
-                  {unreadNewsCount > 0
-                    ? ` · ${unreadNewsCount} ${unreadNewsCount === 1 ? 'novità non letta' : 'novità non lette'}`
-                    : ''}
-                </p>
-              </div>
-            </div>
-
-            {unreadNewsCount > 0 && onMarkAllNewsRead && (
-              <button
-                type="button"
-                onClick={onMarkAllNewsRead}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#0B1F42] text-xs font-bold text-slate-700 hover:text-[#0B1F42] transition-colors cursor-pointer"
-              >
-                <CheckCheck className="w-3.5 h-3.5" />
-                <span>Segna novità lette</span>
-              </button>
-            )}
-          </div>
-
-          <div className="divide-y divide-slate-100">
-            {notifications
-              .filter((n) => n.kind === 'action' || !n.read)
-              .slice(0, 5)
-              .map((item) => {
-                const isAction = item.kind === 'action';
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      if (!isAction && onMarkNotificationRead) {
-                        onMarkNotificationRead(item.signature);
-                      }
-                      onSelectModule(item.module);
-                    }}
-                    className="w-full text-left px-5 py-3 hover:bg-slate-50 transition-colors cursor-pointer flex items-center justify-between gap-4"
-                  >
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`text-[10px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded ${
-                            isAction
-                              ? 'bg-red-100 text-[#B00014]'
-                              : 'bg-sky-100 text-[#0B1F42]'
-                          }`}
-                        >
-                          {isAction ? 'Da Fare' : 'Novità'}
-                        </span>
-                        <span className="text-[11px] font-bold text-slate-500">
-                          {item.moduleLabel}
-                        </span>
-                      </div>
-                      <div className="text-xs font-bold text-[#0B1F42] truncate">{item.title}</div>
-                      <div className="text-[11px] text-slate-600 truncate">{item.subtitle}</div>
-                    </div>
-                    <span className="inline-flex items-center gap-1 text-xs font-bold text-[#B00014] shrink-0">
-                      <span>Apri</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </span>
-                  </button>
-                );
-              })}
-          </div>
         </section>
       )}
 

@@ -26,6 +26,7 @@ import type {
   ApproverWhatsAppContactDoc,
   ApproverWhatsAppSide,
   BuybackClausesSettingsDoc,
+  ClientEntityType,
   SignatureMode,
   StaffDirectoryEntryDoc,
   SuiteRole,
@@ -445,6 +446,7 @@ async function appendAuditLog(params: {
 
 export interface VgfRequestFormInput {
   azienda: TradeInCompany;
+  tipoCliente?: ClientEntityType;
   clienteNomeProp: string;
   clienteCognome: string;
   tipoVgf: VgfType;
@@ -474,9 +476,16 @@ export async function createVgfRequest(
   const protocollo = generateProtocollo();
   const reviewerUids = buildReviewerUids(activeStaff, actor.uid);
 
-  const clienteNomeProp = input.clienteNomeProp.trim().slice(0, 80);
-  const clienteCognome = input.clienteCognome.trim().slice(0, 80);
-  const clienteNome = `${clienteNomeProp} ${clienteCognome}`.trim().slice(0, 120);
+  const tipoCliente: ClientEntityType =
+    input.tipoCliente === 'AZIENDA' || input.tipoCliente === 'DITTA_INDIVIDUALE'
+      ? input.tipoCliente
+      : 'PRIVATO';
+  const clienteNomeProp = tipoCliente === 'AZIENDA' ? '' : input.clienteNomeProp.trim().slice(0, 80);
+  const clienteCognome = input.clienteCognome.trim().slice(0, 120);
+  const clienteNome =
+    tipoCliente === 'AZIENDA'
+      ? clienteCognome.slice(0, 120)
+      : `${clienteNomeProp} ${clienteCognome}`.trim().slice(0, 120);
   const prezzoVendita = Math.max(
     0.01,
     Math.min(1000000, Math.round((Number(input.prezzoVendita) || 1) * 100) / 100)
@@ -509,9 +518,10 @@ export async function createVgfRequest(
     sede: safeSede,
     azienda: input.azienda,
     reviewerUids,
+    tipoCliente,
     clienteNome,
     clienteNomeProp,
-    clienteCognome,
+    clienteCognome: clienteCognome.slice(0, 80),
     tipoVgf: input.tipoVgf,
     riferimentoPratica: input.riferimentoPratica.trim().slice(0, 60),
     tipoVendita: input.tipoVendita,
@@ -569,9 +579,16 @@ export async function updateVgfRequestDetails(
   activeStaff: StaffDirectoryEntryDoc[]
 ): Promise<void> {
   const reviewerUids = buildReviewerUids(activeStaff, existing.venditoreUid);
-  const clienteNomeProp = input.clienteNomeProp.trim().slice(0, 80);
-  const clienteCognome = input.clienteCognome.trim().slice(0, 80);
-  const clienteNome = `${clienteNomeProp} ${clienteCognome}`.trim().slice(0, 120);
+  const tipoCliente: ClientEntityType =
+    input.tipoCliente === 'AZIENDA' || input.tipoCliente === 'DITTA_INDIVIDUALE'
+      ? input.tipoCliente
+      : 'PRIVATO';
+  const clienteNomeProp = tipoCliente === 'AZIENDA' ? '' : input.clienteNomeProp.trim().slice(0, 80);
+  const clienteCognome = input.clienteCognome.trim().slice(0, 120);
+  const clienteNome =
+    tipoCliente === 'AZIENDA'
+      ? clienteCognome.slice(0, 120)
+      : `${clienteNomeProp} ${clienteCognome}`.trim().slice(0, 120);
   const prezzoVendita = Math.max(
     0.01,
     Math.min(1000000, Math.round((Number(input.prezzoVendita) || 1) * 100) / 100)
@@ -599,9 +616,10 @@ export async function updateVgfRequestDetails(
     await updateDoc(doc(db, 'vgf_requests', existing.id), {
       azienda: input.azienda,
       reviewerUids,
+      tipoCliente,
       clienteNome,
       clienteNomeProp,
-      clienteCognome,
+      clienteCognome: clienteCognome.slice(0, 80),
       tipoVgf: input.tipoVgf,
       riferimentoPratica: input.riferimentoPratica.trim().slice(0, 60),
       tipoVendita: input.tipoVendita,

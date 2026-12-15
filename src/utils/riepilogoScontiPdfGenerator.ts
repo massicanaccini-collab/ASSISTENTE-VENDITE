@@ -447,7 +447,13 @@ export function downloadRiepilogoScontiPdf(
   );
 
   const p1X = MARGIN_X + 3.4;
-  drawField(doc, p1X, c1Body + 3.6, 58, 'Cliente (Cognome e Nome)', clienteFull || '-', {
+  const clienteLabel =
+    data.tipoCliente === 'AZIENDA'
+      ? 'Ragione Sociale (Azienda)'
+      : data.tipoCliente === 'DITTA_INDIVIDUALE'
+        ? 'Cliente (Ditta Individuale)'
+        : 'Cliente (Cognome e Nome)';
+  drawField(doc, p1X, c1Body + 3.6, 58, clienteLabel, clienteFull || '-', {
     highlight: true,
     size: 8.3,
   });

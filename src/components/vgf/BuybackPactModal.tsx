@@ -38,6 +38,7 @@ import {
 } from '../../utils/buybackPdfGenerator';
 import { computeVgfKmTotali, formatEuro, formatItalianNumber } from '../../utils/currency';
 import { downloadCombinedVgfAndBuybackPdf } from '../../utils/pdfGenerator';
+import { ClientTypeSelector } from '../ClientTypeSelector';
 import { CurrencyInput } from './CurrencyInput';
 
 interface BuybackPactModalProps {
@@ -615,29 +616,18 @@ export const BuybackPactModal: React.FC<BuybackPactModalProps> = ({
                   <h3 className="font-display font-bold text-sm text-[#0B1F42]">
                     2. Dati Anagrafici Cliente (tutti obbligatori)
                   </h3>
-                  <div className="flex items-center p-0.5 bg-slate-100 rounded-lg">
-                    {(['PRIVATO', 'AZIENDA'] as BuybackCustomerKind[]).map((kind) => (
-                      <button
-                        key={kind}
-                        type="button"
-                        onClick={() => updateField('clienteTipo', kind)}
-                        className={`px-3 py-1 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
-                          form.clienteTipo === kind
-                            ? 'bg-white text-[#0B1F42] shadow-xs'
-                            : 'text-slate-600 hover:text-[#0B1F42]'
-                        }`}
-                      >
-                        {kind === 'PRIVATO' ? 'Cliente Privato' : 'Azienda / P.IVA'}
-                      </button>
-                    ))}
-                  </div>
                 </div>
+
+                <ClientTypeSelector
+                  value={form.clienteTipo}
+                  onChange={(next) => updateField('clienteTipo', next as BuybackCustomerKind)}
+                />
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       {form.clienteTipo === 'AZIENDA'
-                        ? 'Ragione Sociale e Legale Rappresentante *'
+                        ? 'Ragione Sociale *'
                         : 'Nome e Cognome Cliente *'}
                     </label>
                     <input
@@ -645,7 +635,11 @@ export const BuybackPactModal: React.FC<BuybackPactModalProps> = ({
                       required
                       value={form.clienteNome}
                       onChange={(e) => updateField('clienteNome', e.target.value)}
-                      placeholder="Es. Mario Rossi"
+                      placeholder={
+                        form.clienteTipo === 'AZIENDA'
+                          ? 'Es. Rossi Impianti S.r.l.'
+                          : 'Es. Mario Rossi'
+                      }
                       className={`w-full px-3 py-2 text-sm border rounded-lg ${fieldRing(
                         !form.clienteNome.trim()
                       )}`}

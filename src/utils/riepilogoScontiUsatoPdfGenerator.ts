@@ -1,14 +1,14 @@
 import { jsPDF } from 'jspdf';
 import { DEFAULT_RIEPILOGO_SCONTI_CATALOG } from '../constants/riepilogoScontiCatalog';
 import {
-  computePacchettoInsideaMargin,
   computeRiepilogoUsatoTotals,
+  computeUsatoPolicyMargin,
   createDefaultUsatoDetails,
+  getEffectiveUsatoPolicies,
 } from '../services/riepilogoScontiService';
 import type {
   RiepilogoScontiCatalogDoc,
   RiepilogoScontiData,
-  RiepilogoUsatoServiceRow,
 } from '../types';
 import { formatEuro } from './currency';
 import {
@@ -155,7 +155,13 @@ export function downloadRiepilogoScontiUsatoPdf(
     doc.text(clipped, cx, cy + 4);
   };
 
-  drawInfoCell(0, 0, 'Cliente (Cognome Nome)', clienteFull);
+  const clienteLabel =
+    data.tipoCliente === 'AZIENDA'
+      ? 'Ragione Sociale (Azienda)'
+      : data.tipoCliente === 'DITTA_INDIVIDUALE'
+        ? 'Cliente (Ditta Ind.)'
+        : 'Cliente (Cognome Nome)';
+  drawInfoCell(0, 0, clienteLabel, clienteFull);
   drawInfoCell(1, 0, 'Venditore', data.venditore || '-');
   drawInfoCell(2, 0, 'Tipo Usato', (u.tipoUsato || '-').toUpperCase());
   drawInfoCell(3, 0, 'Data Contratto', formatDateIt(data.dataContratto));
@@ -346,76 +352,110 @@ export function downloadRiepilogoScontiUsatoPdf(
   doc.text('MARGINE', sx + srvCols.marg - 2, y + 3.5, { align: 'right' });
   y += 5.1;
 
-  const serviceEntries: Array<{
+  const effectivePolicies = getEffectiveUsatoPolicies(u);
+  const serviceDisplayRows: Array<{
     label: string;
-    row: RiepilogoUsatoServiceRow;
-    showModalita: boolean;
-    isInsideaPack: boolean;
+    active: boolean;
+    tipo: string;
+    modalita: string;
+    durataMesi: string;
+    costo: number;
+    vendita: number;
+    margin: number;
+    isFlexy: boolean;
   }> = [
     {
       label: 'Estensione Garanzia',
-      row: u.estensioneGaranzia,
-      showModalita: true,
-      isInsideaPack: false,
+      active: Boolean(u.estensioneGaranzia?.attivo),
+      tipo: u.estensioneGaranzia?.tipo || '',
+      modalita: u.estensioneGaranzia?.attivo ? u.estensioneGaranzia.modalita : '-',
+      durataMesi: u.estensioneGaranzia?.durataMesi || '',
+      costo: u.estensioneGaranzia?.costo || 0,
+      vendita: u.estensioneGaranzia?.vendita || 0,
+      margin: u.estensioneGaranzia?.attivo
+        ? (u.estensioneGaranzia.vendita || 0) - (u.estensioneGaranzia.costo || 0)
+        : 0,
+      isFlexy: false,
     },
-    {
-      label: 'Pacchetto Insidea',
-      row: u.pacchettiInsidea,
-      showModalita: false,
-      isInsideaPack: true,
-    },
+    ...(effectivePolicies.length === 0
+      ? [
+          {
+            label: 'Polizze Pacchetti',
+            active: false,
+            tipo: '',
+            modalita: '-',
+            durataMesi: '',
+            costo: 0,
+            vendita: 0,
+            margin: 0,
+            isFlexy: false,
+          },
+        ]
+      : effectivePolicies.map((pol, pIdx) => ({
+          label:
+            effectivePolicies.length > 1
+              ? `Polizza Pacchetto #${pIdx + 1}`
+              : 'Polizza Pacchetto',
+          active: true,
+          tipo: pol.pacchetto || 'ATTIVA',
+          modalita: '-',
+          durataMesi: pol.durataMesi || '',
+          costo: pol.costo || 0,
+          vendita: pol.vendita || 0,
+          margin: computeUsatoPolicyMargin(pol),
+          isFlexy: (pol.pacchetto || '').toUpperCase().includes('FLEXY'),
+        }))),
   ];
 
-  serviceEntries.forEach(({ label, row, showModalita, isInsideaPack }, idx) => {
-    const rowH = 5.2;
+  serviceDisplayRows.forEach((entry, idx) => {
+    const rowH = 5.0;
+    if (y + rowH > PAGE_H - 18) {
+      doc.addPage();
+      y = 14;
+    }
     doc.setFillColor(...(idx % 2 === 1 ? SURFACE_SOFT : ([255, 255, 255] as [number, number, number])));
     doc.setDrawColor(...BORDER_LIGHT);
     doc.rect(MARGIN_X, y, CONTENT_W, rowH, 'FD');
 
-    const active = Boolean(row?.attivo);
-    const margin = isInsideaPack
-      ? computePacchettoInsideaMargin(row)
-      : active
-        ? (row.vendita || 0) - (row.costo || 0)
-        : 0;
-    const isFlexy = isInsideaPack && active && (row.tipo || '').toUpperCase().includes('FLEXY');
-
     let rx = MARGIN_X + 2;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7);
-    doc.setTextColor(...(active ? INK : SLATE_500));
-    doc.text(label, rx, y + 3.6);
+    doc.setTextColor(...(entry.active ? INK : SLATE_500));
+    doc.text(entry.label, rx, y + 3.5);
     rx += srvCols.name;
 
     doc.setFont('helvetica', 'normal');
-    const tipoStr = active
-      ? `${safeText(row.tipo) || 'ATTIVO'}${isFlexy ? ' (Canone mensile)' : ''}`
+    const tipoStr = entry.active
+      ? `${safeText(entry.tipo) || 'ATTIVO'}${entry.isFlexy ? ' (Canone mensile)' : ''}`
       : 'Non previsto';
-    doc.text(doc.splitTextToSize(tipoStr, srvCols.tipo - 3)[0] || '', rx, y + 3.6);
+    doc.text(doc.splitTextToSize(tipoStr, srvCols.tipo - 3)[0] || '', rx, y + 3.5);
     rx += srvCols.tipo;
 
-    doc.text(active && showModalita ? row.modalita : '-', rx, y + 3.6);
+    doc.text(entry.active ? entry.modalita : '-', rx, y + 3.5);
     rx += srvCols.mod;
 
-    doc.text(active && row.durataMesi ? `${safeText(row.durataMesi)} m.` : '-', rx, y + 3.6);
+    doc.text(entry.active && entry.durataMesi ? `${safeText(entry.durataMesi)} m.` : '-', rx, y + 3.5);
     rx += srvCols.dur;
 
-    doc.setFont('courier', active ? 'bold' : 'normal');
+    doc.setFont('courier', entry.active ? 'bold' : 'normal');
     doc.setFontSize(7.1);
-    doc.text(active ? formatEuro(row.costo || 0) : '-', rx + srvCols.costo - 2, y + 3.6, {
+    doc.text(entry.active ? formatEuro(entry.costo) : '-', rx + srvCols.costo - 2, y + 3.5, {
       align: 'right',
     });
     rx += srvCols.costo;
 
-    doc.text(active ? formatEuro(row.vendita || 0) : '-', rx + srvCols.vend - 2, y + 3.6, {
+    doc.text(entry.active ? formatEuro(entry.vendita) : '-', rx + srvCols.vend - 2, y + 3.5, {
       align: 'right',
     });
     rx += srvCols.vend;
 
-    doc.setTextColor(...(active ? (margin >= 0 ? EMERALD : CRIMSON) : SLATE_500));
-    doc.text(active ? formatMoneySigned(margin) : '-', rx + srvCols.marg - 2, y + 3.6, {
-      align: 'right',
-    });
+    doc.setTextColor(...(entry.active ? (entry.margin >= 0 ? EMERALD : CRIMSON) : SLATE_500));
+    doc.text(
+      entry.active ? formatMoneySigned(entry.margin) : '-',
+      rx + srvCols.marg - 2,
+      y + 3.5,
+      { align: 'right' }
+    );
 
     y += rowH;
   });

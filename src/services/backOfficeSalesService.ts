@@ -3547,6 +3547,10 @@ function buildValidatedPayload(
     tipoVendita,
     statoPratica: draft.statoPratica || 'CONTRATTO',
     // Anagrafica Cliente
+    tipoCliente:
+      draft.tipoCliente === 'AZIENDA' || draft.tipoCliente === 'DITTA_INDIVIDUALE'
+        ? draft.tipoCliente
+        : 'PRIVATO',
     codiceCliente: draft.codiceCliente.trim().slice(0, 40),
     clienteNome,
     comuneResidenza: draft.comuneResidenza.trim().slice(0, 100),
@@ -4325,6 +4329,10 @@ function buildNegativeStornoPayload(
     nuovoContrattoNumero: nuovoContrattoNumero.slice(0, 40),
     motivoStorno: motivo.trim().slice(0, 300),
     // Anagrafica Cliente
+    tipoCliente:
+      original.tipoCliente === 'AZIENDA' || original.tipoCliente === 'DITTA_INDIVIDUALE'
+        ? original.tipoCliente
+        : 'PRIVATO',
     codiceCliente: original.codiceCliente || '',
     clienteNome: original.clienteNome,
     comuneResidenza: original.comuneResidenza || '',

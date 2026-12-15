@@ -14,6 +14,8 @@ export type SuiteRole =
   | 'back_office_palmucci'
   | 'back_office_nuova4m';
 
+export type ClientEntityType = 'PRIVATO' | 'DITTA_INDIVIDUALE' | 'AZIENDA';
+
 export type SuiteAppId =
   | 'assistente_nuovo'
   | 'assistente_usato'
@@ -220,6 +222,7 @@ export interface VgfRequestDoc {
   venditoreNome: string;
   sede: string;
   reviewerUids: string[];
+  tipoCliente?: ClientEntityType;
   clienteNome: string;
   clienteNomeProp?: string;
   clienteCognome?: string;
@@ -300,7 +303,7 @@ export interface ApproverWhatsAppContactDoc {
 // Patto di Riacquisto (Free-Value) Types
 // ============================================================================
 
-export type BuybackCustomerKind = 'PRIVATO' | 'AZIENDA';
+export type BuybackCustomerKind = 'PRIVATO' | 'DITTA_INDIVIDUALE' | 'AZIENDA';
 
 export interface BuybackClausesSettingsDoc {
   costoEccedenzaKm: number; // €/km IVA inclusa (default 0.20)
@@ -677,6 +680,14 @@ export interface RiepilogoUsatoServiceRow {
   vendita: number;
 }
 
+export interface RiepilogoUsatoPolicyItem {
+  id: string;
+  pacchetto: string;
+  durataMesi: string;
+  costo: number;
+  vendita: number;
+}
+
 export interface RiepilogoScontiUsatoDetails {
   targa: string;
   dataImmatricolazione: string; // YYYY-MM-DD
@@ -712,6 +723,7 @@ export interface RiepilogoScontiUsatoDetails {
   estensioneGaranzia: RiepilogoUsatoServiceRow;
   pacchettiInsidea: RiepilogoUsatoServiceRow;
   polizzaInsidea: RiepilogoUsatoServiceRow;
+  polizzePacchetti?: RiepilogoUsatoPolicyItem[];
 
   // Sezione 3 — Extra flag Finanziamento
   valoreVgfCheck: boolean;
@@ -727,6 +739,7 @@ export interface RiepilogoScontiData {
   tipoPagamento: RiepilogoPagamentoType;
 
   // 01. Identificazione Cliente e Veicolo
+  tipoCliente?: ClientEntityType;
   clienteCognome: string;
   clienteNome: string;
   marca: string;
@@ -834,6 +847,7 @@ export interface DiscountSummaryDoc {
   societa: RiepilogoScontiCompany;
   sellerUid: string;
   sellerName: string;
+  tipoCliente?: ClientEntityType;
   clienteCognome?: string;
   clienteNome?: string;
   marca: string;
@@ -938,6 +952,7 @@ export interface TradeInDoc {
   company: TradeInCompany;
   sellerUid: string;
   sellerName: string;
+  customerType?: ClientEntityType;
   customerName: string;
   purchaseType: TradeInPurchaseType;
   purchasedModel: string;
@@ -945,6 +960,7 @@ export interface TradeInDoc {
   licensePlate: string;
   registrationDate: string; // YYYY-MM-DD
   registrationYear: number;
+  revisionExpiryDate?: string; // YYYY-MM-DD
   mileageKm: number;
   fuelAndGearbox: string;
   vatRegime: TradeInVatRegime;
@@ -1453,6 +1469,7 @@ export interface BackOfficeSaleDoc {
   nuovoContrattoNumero?: string;
   motivoStorno?: string;
   // Anagrafica Cliente
+  tipoCliente?: ClientEntityType;
   codiceCliente?: string;
   clienteNome: string;
   comuneResidenza?: string;
@@ -1582,6 +1599,7 @@ export interface BackOfficeSaleDraft {
   tipoVendita?: BackOfficeNuova4mSaleType | '';
   statoPratica: BackOfficeSalePracticeStatus;
   // Anagrafica Cliente
+  tipoCliente?: ClientEntityType;
   codiceCliente: string;
   clienteNome: string;
   comuneResidenza: string;

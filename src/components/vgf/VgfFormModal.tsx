@@ -14,6 +14,7 @@ import {
 } from '../../constants/packages';
 import type { VgfRequestFormInput } from '../../services/vgfService';
 import type {
+  ClientEntityType,
   TradeInCompany,
   UserProfileDoc,
   VgfDurationMonths,
@@ -24,6 +25,7 @@ import type {
   VgfType,
 } from '../../types';
 import { computeVgfKmTotali, formatEuro, formatItalianNumber } from '../../utils/currency';
+import { ClientTypeSelector } from '../ClientTypeSelector';
 import { CurrencyInput } from './CurrencyInput';
 
 interface VgfFormModalProps {
@@ -57,8 +59,17 @@ export const VgfFormModal: React.FC<VgfFormModalProps> = ({
   const [azienda, setAzienda] = useState<TradeInCompany>(
     initialRequest?.azienda || 'PALMUCCI SPA'
   );
-  const [clienteNomeProp, setClienteNomeProp] = useState(splitName.nome);
-  const [clienteCognome, setClienteCognome] = useState(splitName.cognome);
+  const [tipoCliente, setTipoCliente] = useState<ClientEntityType>(
+    initialRequest?.tipoCliente || 'PRIVATO'
+  );
+  const [clienteNomeProp, setClienteNomeProp] = useState(
+    initialRequest?.tipoCliente === 'AZIENDA' ? '' : splitName.nome
+  );
+  const [clienteCognome, setClienteCognome] = useState(
+    initialRequest?.tipoCliente === 'AZIENDA'
+      ? initialRequest.clienteNome || splitName.cognome
+      : splitName.cognome
+  );
   const [tipoVgf, setTipoVgf] = useState<VgfType>(initialRequest?.tipoVgf || 'FREE_VALUE');
   const [tipoVendita, setTipoVendita] = useState<VgfSaleType>(
     initialRequest?.tipoVendita || 'NUOVO'
@@ -117,8 +128,13 @@ export const VgfFormModal: React.FC<VgfFormModalProps> = ({
     e.preventDefault();
     setErrorMsg(null);
 
-    if (!clienteNomeProp.trim() && !clienteCognome.trim()) {
-      setErrorMsg('Inserisci almeno nome o cognome del cliente.');
+    if (tipoCliente === 'AZIENDA') {
+      if (!clienteCognome.trim()) {
+        setErrorMsg('Inserisci la Ragione Sociale del cliente azienda.');
+        return;
+      }
+    } else if (!clienteNomeProp.trim() || !clienteCognome.trim()) {
+      setErrorMsg('Inserisci Nome e Cognome del cliente.');
       return;
     }
     if (prezzoVendita <= 0) {
@@ -138,7 +154,8 @@ export const VgfFormModal: React.FC<VgfFormModalProps> = ({
     try {
       await onSubmit({
         azienda,
-        clienteNomeProp,
+        tipoCliente,
+        clienteNomeProp: tipoCliente === 'AZIENDA' ? '' : clienteNomeProp,
         clienteCognome,
         tipoVgf,
         riferimentoPratica: '',
@@ -259,35 +276,64 @@ export const VgfFormModal: React.FC<VgfFormModalProps> = ({
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#0B1F42] border-b border-slate-200 pb-1.5">
               1. Dati Cliente &amp; Formula VGF
             </h3>
+            <ClientTypeSelector
+              value={tipoCliente}
+              onChange={(next) => {
+                setTipoCliente(next);
+                if (next === 'AZIENDA') {
+                  setClienteNomeProp('');
+                }
+              }}
+            />
+
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Nome Cliente *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={clienteNomeProp}
-                  onChange={(e) => setClienteNomeProp(e.target.value)}
-                  maxLength={80}
-                  placeholder="Es. Mario"
-                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Cognome / Ragione Sociale *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={clienteCognome}
-                  onChange={(e) => setClienteCognome(e.target.value)}
-                  maxLength={80}
-                  placeholder="Es. Rossi"
-                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
-                />
-              </div>
+              {tipoCliente === 'AZIENDA' ? (
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Ragione Sociale *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={clienteCognome}
+                    onChange={(e) => setClienteCognome(e.target.value)}
+                    maxLength={120}
+                    placeholder="Es. Rossi Impianti S.r.l."
+                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Nome Cliente *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={clienteNomeProp}
+                      onChange={(e) => setClienteNomeProp(e.target.value)}
+                      maxLength={80}
+                      placeholder="Es. Mario"
+                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Cognome Cliente *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={clienteCognome}
+                      onChange={(e) => setClienteCognome(e.target.value)}
+                      maxLength={80}
+                      placeholder="Es. Rossi"
+                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </>
+              )}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Formula VGF *

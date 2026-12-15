@@ -30,6 +30,7 @@ import {
   getTradeInWhatsAppRecipients,
 } from '../../services/tradeInService';
 import type {
+  ClientEntityType,
   TradeInCompany,
   TradeInDamageMarker,
   TradeInDoc,
@@ -40,6 +41,7 @@ import type {
   TradeInWhatsAppConfigDoc,
   UserProfileDoc,
 } from '../../types';
+import { ClientTypeSelector } from '../ClientTypeSelector';
 import { CarDamageMap } from './CarDamageMap';
 
 interface TradeInFormModalProps {
@@ -56,13 +58,17 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
   onCreated,
 }) => {
   const [company, setCompany] = useState<TradeInCompany>('PALMUCCI SPA');
-  const [customerName, setCustomerName] = useState('');
+  const [customerType, setCustomerType] = useState<ClientEntityType>('PRIVATO');
+  const [customerSurname, setCustomerSurname] = useState('');
+  const [customerFirstName, setCustomerFirstName] = useState('');
+  const [customerCompanyName, setCustomerCompanyName] = useState('');
   const [purchaseType, setPurchaseType] = useState<TradeInPurchaseType>('Nuovo');
   const [purchasedModel, setPurchasedModel] = useState('');
 
   const [tradeInBrandModel, setTradeInBrandModel] = useState('');
   const [licensePlate, setLicensePlate] = useState('');
   const [registrationDate, setRegistrationDate] = useState('');
+  const [revisionExpiryDate, setRevisionExpiryDate] = useState('');
   const [mileageKm, setMileageKm] = useState('');
   const [fuelType, setFuelType] = useState(TRADE_IN_FUEL_OPTIONS[0]);
   const [gearboxType, setGearboxType] = useState(TRADE_IN_GEARBOX_OPTIONS[0]);
@@ -88,6 +94,11 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [createdDoc, setCreatedDoc] = useState<TradeInDoc | null>(null);
+
+  const resolvedCustomerName =
+    customerType === 'AZIENDA'
+      ? customerCompanyName.trim()
+      : `${customerSurname.trim()} ${customerFirstName.trim()}`.trim();
 
   const uploadedPhotoCount = Object.keys(photos).length;
   const parsedProposedValue = isForScrapping
@@ -136,8 +147,13 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
     e.preventDefault();
     setError(null);
 
-    if (!customerName.trim()) {
-      setError('Inserisci il nominativo del Cliente Acquirente.');
+    if (customerType === 'AZIENDA') {
+      if (!customerCompanyName.trim()) {
+        setError('Inserisci la Ragione Sociale del cliente azienda.');
+        return;
+      }
+    } else if (!customerSurname.trim() || !customerFirstName.trim()) {
+      setError('Inserisci sia il Cognome sia il Nome del Cliente Acquirente.');
       return;
     }
     if (!purchasedModel.trim()) {
@@ -156,6 +172,10 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
     }
     if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(registrationDate)) {
       setError('Seleziona la data completa di immatricolazione.');
+      return;
+    }
+    if (revisionExpiryDate && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(revisionExpiryDate)) {
+      setError('Seleziona una Data Scadenza Revisione valida.');
       return;
     }
     const kmNum = Number.parseInt(mileageKm.replace(/\D+/g, ''), 10);
@@ -190,7 +210,7 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
 
     const resolvedTradeInOwner = isDifferentTradeInOwner
       ? tradeInOwner.trim()
-      : customerName.trim();
+      : resolvedCustomerName;
 
     setSubmitting(true);
     try {
@@ -198,12 +218,14 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
         company,
         sellerUid: userProfile.uid,
         sellerName: userProfile.displayName,
-        customerName: customerName.trim(),
+        customerType,
+        customerName: resolvedCustomerName,
         purchaseType,
         purchasedModel: purchasedModel.trim(),
         tradeInBrandModel: tradeInBrandModel.trim(),
         licensePlate: cleanPlate,
         registrationDate,
+        revisionExpiryDate,
         mileageKm: kmNum,
         fuelAndGearbox: `${fuelType} · ${gearboxType}`,
         vatRegime,
@@ -392,20 +414,60 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
-                  Cliente Acquirente *
-                </label>
-                <input
-                  type="text"
-                  required
-                  maxLength={120}
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="Nome e Cognome / Ragione Sociale"
-                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+              <div className="sm:col-span-2 lg:col-span-3">
+                <ClientTypeSelector
+                  value={customerType}
+                  onChange={setCustomerType}
                 />
               </div>
+
+              {customerType === 'AZIENDA' ? (
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                    Ragione Sociale *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={120}
+                    value={customerCompanyName}
+                    onChange={(e) => setCustomerCompanyName(e.target.value)}
+                    placeholder="Es. Rossi Impianti S.r.l."
+                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                      Cognome Cliente *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={60}
+                      value={customerSurname}
+                      onChange={(e) => setCustomerSurname(e.target.value)}
+                      placeholder="Es. Rossi"
+                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                      Nome Cliente *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={60}
+                      value={customerFirstName}
+                      onChange={(e) => setCustomerFirstName(e.target.value)}
+                      placeholder="Es. Mario"
+                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
@@ -503,6 +565,18 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                   required
                   value={registrationDate}
                   onChange={(e) => setRegistrationDate(e.target.value)}
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                  Scadenza Revisione
+                </label>
+                <input
+                  type="date"
+                  value={revisionExpiryDate}
+                  onChange={(e) => setRevisionExpiryDate(e.target.value)}
                   className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
                 />
               </div>
@@ -609,7 +683,7 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                   <div className="px-3 py-2 text-xs bg-slate-100 border border-slate-200 rounded-lg text-slate-600 truncate">
                     Coincide con acquirente:{' '}
                     <strong className="text-[#0B1F42]">
-                      {customerName.trim() || 'da inserire sopra'}
+                      {resolvedCustomerName || 'da inserire sopra'}
                     </strong>
                   </div>
                 )}

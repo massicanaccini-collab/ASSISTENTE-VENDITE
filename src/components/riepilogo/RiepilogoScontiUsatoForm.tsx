@@ -25,15 +25,17 @@ import {
 } from '../../constants/packages';
 import { getCompanyFinanziarie } from '../../constants/riepilogoScontiCatalog';
 import {
-  computePacchettoInsideaMargin,
   computeRiepilogoUsatoTotals,
+  computeUsatoPolicyMargin,
   createDefaultUsatoDetails,
   createDiscountSummary,
   formatRiepilogoTimestamp,
   getBackOfficeTeamLabel,
+  getEffectiveUsatoPolicies,
   societaToCompany,
 } from '../../services/riepilogoScontiService';
 import type {
+  ClientEntityType,
   DiscountSummaryDoc,
   RiepilogoFinanziamentoType,
   RiepilogoPagamentoType,
@@ -41,6 +43,7 @@ import type {
   RiepilogoScontiCompany,
   RiepilogoScontiData,
   RiepilogoScontiUsatoDetails,
+  RiepilogoUsatoPolicyItem,
   RiepilogoUsatoServiceRow,
   UserProfileDoc,
 } from '../../types';
@@ -49,6 +52,7 @@ import {
   FINANZIAMENTO_TYPE_LABELS,
   RIEPILOGO_PRESENTAZIONE_FIXED_COST,
 } from '../../utils/riepilogoScontiPdfGenerator';
+import { ClientTypeSelector } from '../ClientTypeSelector';
 
 interface RiepilogoScontiUsatoFormProps {
   userProfile: UserProfileDoc;
@@ -264,6 +268,7 @@ function createInitialUsatoFormData(sellerName: string): RiepilogoScontiData {
     societa: 'Dott. M. Palmucci S.p.A.',
     tipoVettura: 'USATO',
     tipoPagamento: 'CONTANTI',
+    tipoCliente: 'PRIVATO',
     clienteCognome: '',
     clienteNome: '',
     marca: '',
@@ -326,6 +331,7 @@ function hydrateInitialSummary(
 ): RiepilogoScontiData {
   const base = createInitialUsatoFormData(summary.sellerName || fallbackSeller);
   const p = summary.payload;
+  const migratedPolicies = getEffectiveUsatoPolicies(p.usatoDetails);
   const mergedUsato: RiepilogoScontiUsatoDetails = {
     ...createDefaultUsatoDetails(),
     ...(p.usatoDetails || {}),
@@ -337,6 +343,7 @@ function hydrateInitialSummary(
       ...createDefaultUsatoDetails().pacchettiInsidea,
       ...(p.usatoDetails?.pacchettiInsidea || {}),
     },
+    polizzePacchetti: migratedPolicies,
     polizzaInsidea: {
       ...createDefaultUsatoDetails().polizzaInsidea,
       ...(p.usatoDetails?.polizzaInsidea || {}),
@@ -346,6 +353,7 @@ function hydrateInitialSummary(
     ...base,
     ...p,
     tipoVettura: 'USATO',
+    tipoCliente: summary.tipoCliente ?? p.tipoCliente ?? 'PRIVATO',
     venditore: summary.sellerName || p.venditore || fallbackSeller,
     hasMediazione: Boolean(p.hasMediazione),
     mediazioneNomeSalonista: p.mediazioneNomeSalonista ?? '',
@@ -459,6 +467,73 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
     });
   };
 
+  const usatoPolicies: RiepilogoUsatoPolicyItem[] = getEffectiveUsatoPolicies(u);
+
+  const handleAddUsatoPolicy = () => {
+    setData((prev) => {
+      const currentDetails = prev.usatoDetails ?? createDefaultUsatoDetails();
+      const currentList = getEffectiveUsatoPolicies(currentDetails);
+      if (currentList.length >= 15) return prev;
+      const nextList: RiepilogoUsatoPolicyItem[] = [
+        ...currentList,
+        {
+          id: makeId(),
+          pacchetto: '',
+          durataMesi: '',
+          costo: 0,
+          vendita: 0,
+        },
+      ];
+      return {
+        ...prev,
+        usatoDetails: {
+          ...currentDetails,
+          polizzePacchetti: nextList,
+        },
+      };
+    });
+  };
+
+  const handleUpdateUsatoPolicy = (id: string, patch: Partial<RiepilogoUsatoPolicyItem>) => {
+    setData((prev) => {
+      const currentDetails = prev.usatoDetails ?? createDefaultUsatoDetails();
+      const currentList = getEffectiveUsatoPolicies(currentDetails);
+      const nextList = currentList.map((item) =>
+        item.id === id ? { ...item, ...patch } : item
+      );
+      return {
+        ...prev,
+        usatoDetails: {
+          ...currentDetails,
+          polizzePacchetti: nextList,
+        },
+      };
+    });
+  };
+
+  const handleRemoveUsatoPolicy = (id: string) => {
+    setData((prev) => {
+      const currentDetails = prev.usatoDetails ?? createDefaultUsatoDetails();
+      const currentList = getEffectiveUsatoPolicies(currentDetails);
+      const nextList = currentList.filter((item) => item.id !== id);
+      return {
+        ...prev,
+        usatoDetails: {
+          ...currentDetails,
+          polizzePacchetti: nextList,
+        },
+      };
+    });
+  };
+
+  const handleClientTypeChange = (nextType: ClientEntityType) => {
+    setData((prev) => ({
+      ...prev,
+      tipoCliente: nextType,
+      clienteNome: nextType === 'AZIENDA' ? '' : prev.clienteNome,
+    }));
+  };
+
   const handleAddCostRow = (key: CostAmountKey) => {
     if (!key) return;
     setVisibleCostKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
@@ -557,7 +632,11 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
     if (!data.tipoPagamento) {
       return 'Seleziona la Tipologia di Pagamento (Contanti o Rateale / Finanziato).';
     }
-    if (!data.clienteCognome.trim() || !data.clienteNome.trim()) {
+    if ((data.tipoCliente || 'PRIVATO') === 'AZIENDA') {
+      if (!data.clienteCognome.trim()) {
+        return 'Inserisci la Ragione Sociale dell’azienda.';
+      }
+    } else if (!data.clienteCognome.trim() || !data.clienteNome.trim()) {
       return 'Inserisci sia il Cognome sia il Nome del cliente.';
     }
     if (!data.marca.trim() || !data.modello.trim()) {
@@ -646,32 +725,7 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
   );
 
   const insideaPackageOptions = catalog.cashPackages.map((p) => p.label);
-
-  const serviceRowsConfig: Array<{
-    key: 'estensioneGaranzia' | 'pacchettiInsidea';
-    label: string;
-    placeholderTipo: string;
-    useCatalogSelect: boolean;
-    showModalita: boolean;
-    isInsideaPack: boolean;
-  }> = [
-    {
-      key: 'estensioneGaranzia',
-      label: 'Estensione Garanzia',
-      placeholderTipo: 'Es. Garanzia 24 mesi Conformgest / Spoticar...',
-      useCatalogSelect: false,
-      showModalita: true,
-      isInsideaPack: false,
-    },
-    {
-      key: 'pacchettiInsidea',
-      label: 'Pacchetto Insidea',
-      placeholderTipo: 'Es. Flexy / One Shot / Shield Pack...',
-      useCatalogSelect: true,
-      showModalita: false,
-      isInsideaPack: true,
-    },
-  ];
+  const tipoClienteEffective: ClientEntityType = data.tipoCliente || 'PRIVATO';
 
   return (
     <div className="space-y-5">
@@ -1055,34 +1109,58 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
               </div>
 
               <div className="p-5 space-y-4">
-                {/* Cognome e Nome Cliente */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-3 border-b border-slate-100">
-                  <div>
-                    <label className={labelCls}>
-                      Cognome Cliente <span className="text-[#B00014]">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={80}
-                      value={data.clienteCognome}
-                      onChange={(e) => updateField('clienteCognome', e.target.value.toUpperCase())}
-                      placeholder="Es. ROSSI"
-                      className={`${inputCls} uppercase font-semibold`}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls}>
-                      Nome Cliente <span className="text-[#B00014]">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={80}
-                      value={data.clienteNome}
-                      onChange={(e) => updateField('clienteNome', e.target.value.toUpperCase())}
-                      placeholder="Es. MARIO"
-                      className={`${inputCls} uppercase font-semibold`}
-                    />
-                  </div>
+                {/* Tipologia Cliente + Anagrafica */}
+                <div className="space-y-3 pb-3 border-b border-slate-100">
+                  <ClientTypeSelector
+                    value={tipoClienteEffective}
+                    onChange={handleClientTypeChange}
+                  />
+                  {tipoClienteEffective === 'AZIENDA' ? (
+                    <div>
+                      <label className={labelCls}>
+                        Ragione Sociale <span className="text-[#B00014]">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={data.clienteCognome}
+                        onChange={(e) => updateField('clienteCognome', e.target.value.toUpperCase())}
+                        placeholder="Es. ROSSI AUTOTRASPORTI S.R.L."
+                        className={`${inputCls} uppercase font-semibold`}
+                      />
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className={labelCls}>
+                          Cognome Cliente <span className="text-[#B00014]">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={data.clienteCognome}
+                          onChange={(e) =>
+                            updateField('clienteCognome', e.target.value.toUpperCase())
+                          }
+                          placeholder="Es. ROSSI"
+                          className={`${inputCls} uppercase font-semibold`}
+                        />
+                      </div>
+                      <div>
+                        <label className={labelCls}>
+                          Nome Cliente <span className="text-[#B00014]">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={data.clienteNome}
+                          onChange={(e) => updateField('clienteNome', e.target.value.toUpperCase())}
+                          placeholder="Es. MARIO"
+                          className={`${inputCls} uppercase font-semibold`}
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Vettura Usata refs */}
@@ -1560,19 +1638,12 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
               </div>
 
               <div className="p-5 space-y-3.5">
-                {serviceRowsConfig.map((srv) => {
-                  const row = u[srv.key];
-                  const rowMargin = srv.isInsideaPack
-                    ? computePacchettoInsideaMargin(row)
-                    : row.attivo
-                      ? row.vendita - row.costo
-                      : 0;
-                  const isFlexy =
-                    srv.isInsideaPack && row.tipo.toUpperCase().includes('FLEXY');
-
+                {/* 1. Estensione Garanzia */}
+                {(() => {
+                  const row = u.estensioneGaranzia;
+                  const rowMargin = row.attivo ? row.vendita - row.costo : 0;
                   return (
                     <div
-                      key={srv.key}
                       className={`rounded-xl border p-4 transition-colors ${
                         row.attivo
                           ? 'bg-slate-50/70 border-slate-300'
@@ -1585,47 +1656,39 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
                             type="checkbox"
                             checked={row.attivo}
                             onChange={(e) =>
-                              updateServiceRow(srv.key, {
+                              updateServiceRow('estensioneGaranzia', {
                                 attivo: e.target.checked,
-                                modalita: srv.showModalita
-                                  ? data.tipoPagamento === 'CONTANTI'
-                                    ? 'CONTANTI'
-                                    : row.modalita
-                                  : row.modalita,
+                                modalita:
+                                  data.tipoPagamento === 'CONTANTI' ? 'CONTANTI' : row.modalita,
                               })
                             }
                             className="w-4 h-4 rounded accent-[#0B1F42]"
                           />
                           <span className="font-display text-sm font-bold text-[#0B1F42]">
-                            {srv.label}
+                            Estensione Garanzia
                           </span>
                         </label>
 
                         {row.attivo && (
                           <div className="flex flex-wrap items-center gap-2.5">
-                            {srv.showModalita && (
-                              <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
-                                {(['RATEALE', 'CONTANTI'] as const).map((mod) => (
-                                  <button
-                                    key={mod}
-                                    type="button"
-                                    onClick={() => updateServiceRow(srv.key, { modalita: mod })}
-                                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
-                                      row.modalita === mod
-                                        ? 'bg-[#0B1F42] text-white'
-                                        : 'text-slate-600 hover:text-slate-900'
-                                    }`}
-                                  >
-                                    {mod === 'RATEALE' ? 'Rateale' : 'Contanti'}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-                            {srv.isInsideaPack && (
-                              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                                Vendita − Costo + 45% Costo
-                              </span>
-                            )}
+                            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+                              {(['RATEALE', 'CONTANTI'] as const).map((mod) => (
+                                <button
+                                  key={mod}
+                                  type="button"
+                                  onClick={() =>
+                                    updateServiceRow('estensioneGaranzia', { modalita: mod })
+                                  }
+                                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                                    row.modalita === mod
+                                      ? 'bg-[#0B1F42] text-white'
+                                      : 'text-slate-600 hover:text-slate-900'
+                                  }`}
+                                >
+                                  {mod === 'RATEALE' ? 'Rateale' : 'Contanti'}
+                                </button>
+                              ))}
+                            </div>
                             <span
                               className={`font-mono tabular-nums text-xs font-extrabold ${
                                 rowMargin >= 0 ? 'text-emerald-700' : 'text-[#B00014]'
@@ -1641,43 +1704,17 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
                       {row.attivo && (
                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                           <div className="sm:col-span-5">
-                            <label className={labelCls}>Tipo / Pacchetto</label>
-                            {srv.useCatalogSelect && insideaPackageOptions.length > 0 ? (
-                              <select
-                                value={
-                                  insideaPackageOptions.includes(row.tipo) || row.tipo === ''
-                                    ? row.tipo
-                                    : '__CUSTOM__'
-                                }
-                                onChange={(e) => {
-                                  if (e.target.value !== '__CUSTOM__') {
-                                    updateServiceRow(srv.key, { tipo: e.target.value });
-                                  }
-                                }}
-                                className={selectCls}
-                              >
-                                <option value="">-- Seleziona pacchetto --</option>
-                                {insideaPackageOptions.map((opt) => (
-                                  <option key={opt} value={opt}>
-                                    {opt}
-                                  </option>
-                                ))}
-                                {row.tipo && !insideaPackageOptions.includes(row.tipo) && (
-                                  <option value="__CUSTOM__">{row.tipo}</option>
-                                )}
-                              </select>
-                            ) : (
-                              <input
-                                type="text"
-                                maxLength={120}
-                                value={row.tipo}
-                                onChange={(e) =>
-                                  updateServiceRow(srv.key, { tipo: e.target.value })
-                                }
-                                placeholder={srv.placeholderTipo}
-                                className={inputCls}
-                              />
-                            )}
+                            <label className={labelCls}>Tipo / Garanzia</label>
+                            <input
+                              type="text"
+                              maxLength={120}
+                              value={row.tipo}
+                              onChange={(e) =>
+                                updateServiceRow('estensioneGaranzia', { tipo: e.target.value })
+                              }
+                              placeholder="Es. Garanzia 24 mesi Conformgest / Spoticar..."
+                              className={inputCls}
+                            />
                           </div>
 
                           <div className="sm:col-span-2">
@@ -1685,7 +1722,9 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
                             <select
                               value={row.durataMesi}
                               onChange={(e) =>
-                                updateServiceRow(srv.key, { durataMesi: e.target.value })
+                                updateServiceRow('estensioneGaranzia', {
+                                  durataMesi: e.target.value,
+                                })
                               }
                               className={selectCls}
                             >
@@ -1699,43 +1738,224 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
                           </div>
 
                           <div className="sm:col-span-2">
-                            <label className={labelCls}>
-                              Costo (€)
-                              {isFlexy && (
-                                <span className="block text-[10px] font-extrabold normal-case tracking-normal text-[#B00014] mt-0.5">
-                                  Mettere canone mensile
-                                </span>
-                              )}
-                            </label>
+                            <label className={labelCls}>Costo (€)</label>
                             <CurrencyInput
-                              ariaLabel={`Costo ${srv.label}`}
+                              ariaLabel="Costo Estensione Garanzia"
                               value={row.costo}
-                              placeholder={isFlexy ? 'Canone mensile €' : '€ 0,00'}
-                              onChange={(val) => updateServiceRow(srv.key, { costo: val })}
+                              onChange={(val) =>
+                                updateServiceRow('estensioneGaranzia', { costo: val })
+                              }
                             />
                           </div>
 
                           <div className="sm:col-span-3">
-                            <label className={labelCls}>
-                              Prezzo Vendita (€)
-                              {isFlexy && (
-                                <span className="block text-[10px] font-extrabold normal-case tracking-normal text-[#B00014] mt-0.5">
-                                  Mettere canone mensile
-                                </span>
-                              )}
-                            </label>
+                            <label className={labelCls}>Prezzo Vendita (€)</label>
                             <CurrencyInput
-                              ariaLabel={`Vendita ${srv.label}`}
+                              ariaLabel="Vendita Estensione Garanzia"
                               value={row.vendita}
-                              placeholder={isFlexy ? 'Canone mensile €' : '€ 0,00'}
-                              onChange={(val) => updateServiceRow(srv.key, { vendita: val })}
+                              onChange={(val) =>
+                                updateServiceRow('estensioneGaranzia', { vendita: val })
+                              }
                             />
                           </div>
                         </div>
                       )}
                     </div>
                   );
-                })}
+                })()}
+
+                {/* 2. Polizze Assicurative a Pacchetti (multi-pacchetto con tasto + Aggiungi Polizza) */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="font-display text-sm font-bold text-[#0B1F42]">
+                        Polizze Assicurative a Pacchetti
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        Formula margine per pacchetto: Vendita − Costo + 45% Costo. Premi “Aggiungi
+                        Polizza” per inserire uno o più pacchetti.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      {usatoPolicies.length > 0 && (
+                        <span
+                          className={`font-mono tabular-nums text-xs font-extrabold ${
+                            totals.marginePacchetti >= 0 ? 'text-emerald-700' : 'text-[#B00014]'
+                          }`}
+                        >
+                          Tot. Margine: {totals.marginePacchetti < 0 ? '-' : ''}
+                          {formatEuro(Math.abs(totals.marginePacchetti))}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleAddUsatoPolicy}
+                        disabled={usatoPolicies.length >= 15}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B1F42] hover:bg-[#16356B] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-40"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Aggiungi Polizza</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {usatoPolicies.length === 0 ? (
+                    <div className="rounded-lg border border-dashed border-slate-300 bg-white px-4 py-3 text-xs text-slate-500 flex items-center justify-between gap-2">
+                      <span>Nessuna polizza assicurativa a pacchetto inserita.</span>
+                      <button
+                        type="button"
+                        onClick={handleAddUsatoPolicy}
+                        className="text-[#0B1F42] font-bold hover:underline cursor-pointer"
+                      >
+                        + Aggiungi prima polizza
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {usatoPolicies.map((pol, idx) => {
+                        const rowMargin = computeUsatoPolicyMargin(pol);
+                        const isFlexy = pol.pacchetto.toUpperCase().includes('FLEXY');
+                        return (
+                          <div
+                            key={pol.id}
+                            className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                                Polizza Pacchetto #{idx + 1}
+                              </span>
+                              <div className="flex items-center gap-3">
+                                <span
+                                  className={`font-mono tabular-nums text-xs font-extrabold ${
+                                    rowMargin >= 0 ? 'text-emerald-700' : 'text-[#B00014]'
+                                  }`}
+                                >
+                                  Margine: {rowMargin < 0 ? '-' : ''}
+                                  {formatEuro(Math.abs(rowMargin))}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveUsatoPolicy(pol.id)}
+                                  title="Rimuovi polizza"
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold text-[#B00014] hover:bg-red-50 transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Rimuovi</span>
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                              <div className="sm:col-span-5">
+                                <label className={labelCls}>Pacchetto Assicurativo</label>
+                                {insideaPackageOptions.length > 0 ? (
+                                  <select
+                                    value={
+                                      insideaPackageOptions.includes(pol.pacchetto) ||
+                                      pol.pacchetto === ''
+                                        ? pol.pacchetto
+                                        : '__CUSTOM__'
+                                    }
+                                    onChange={(e) => {
+                                      if (e.target.value !== '__CUSTOM__') {
+                                        handleUpdateUsatoPolicy(pol.id, {
+                                          pacchetto: e.target.value,
+                                        });
+                                      }
+                                    }}
+                                    className={selectCls}
+                                  >
+                                    <option value="">-- Seleziona pacchetto --</option>
+                                    {insideaPackageOptions.map((opt) => (
+                                      <option key={opt} value={opt}>
+                                        {opt}
+                                      </option>
+                                    ))}
+                                    {pol.pacchetto &&
+                                      !insideaPackageOptions.includes(pol.pacchetto) && (
+                                        <option value="__CUSTOM__">{pol.pacchetto}</option>
+                                      )}
+                                  </select>
+                                ) : (
+                                  <input
+                                    type="text"
+                                    maxLength={120}
+                                    value={pol.pacchetto}
+                                    onChange={(e) =>
+                                      handleUpdateUsatoPolicy(pol.id, {
+                                        pacchetto: e.target.value,
+                                      })
+                                    }
+                                    placeholder="Es. Flexy / One Shot / Shield Pack..."
+                                    className={inputCls}
+                                  />
+                                )}
+                              </div>
+
+                              <div className="sm:col-span-2">
+                                <label className={labelCls}>Durata</label>
+                                <select
+                                  value={pol.durataMesi}
+                                  onChange={(e) =>
+                                    handleUpdateUsatoPolicy(pol.id, {
+                                      durataMesi: e.target.value,
+                                    })
+                                  }
+                                  className={selectCls}
+                                >
+                                  <option value="">--</option>
+                                  {DURATA_MESI_OPTIONS.map((m) => (
+                                    <option key={m} value={m}>
+                                      {m} mesi
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div className="sm:col-span-2">
+                                <label className={labelCls}>
+                                  Costo (€)
+                                  {isFlexy && (
+                                    <span className="block text-[10px] font-extrabold normal-case tracking-normal text-[#B00014] mt-0.5">
+                                      Canone mensile
+                                    </span>
+                                  )}
+                                </label>
+                                <CurrencyInput
+                                  ariaLabel={`Costo Polizza ${idx + 1}`}
+                                  value={pol.costo}
+                                  placeholder={isFlexy ? 'Canone mensile €' : '€ 0,00'}
+                                  onChange={(val) =>
+                                    handleUpdateUsatoPolicy(pol.id, { costo: val })
+                                  }
+                                />
+                              </div>
+
+                              <div className="sm:col-span-3">
+                                <label className={labelCls}>
+                                  Prezzo Vendita (€)
+                                  {isFlexy && (
+                                    <span className="block text-[10px] font-extrabold normal-case tracking-normal text-[#B00014] mt-0.5">
+                                      Canone mensile
+                                    </span>
+                                  )}
+                                </label>
+                                <CurrencyInput
+                                  ariaLabel={`Vendita Polizza ${idx + 1}`}
+                                  value={pol.vendita}
+                                  placeholder={isFlexy ? 'Canone mensile €' : '€ 0,00'}
+                                  onChange={(val) =>
+                                    handleUpdateUsatoPolicy(pol.id, { vendita: val })
+                                  }
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-blue-50 border border-blue-200">
                   <div>

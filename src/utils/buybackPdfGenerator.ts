@@ -542,7 +542,13 @@ export function appendBuybackPactPagesToDoc(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6.9);
   doc.text(
-    `IL CLIENTE (${data.clienteTipo === 'AZIENDA' ? 'AZIENDA / P.IVA' : 'CONSUMATORE PRIVATO'})`,
+    `IL CLIENTE (${
+      data.clienteTipo === 'AZIENDA'
+        ? 'AZIENDA'
+        : data.clienteTipo === 'DITTA_INDIVIDUALE'
+          ? 'DITTA INDIVIDUALE (P.IVA)'
+          : 'CONSUMATORE PRIVATO'
+    })`,
     rightX + 3.5,
     y + 4.8
   );
