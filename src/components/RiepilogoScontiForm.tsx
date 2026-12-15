@@ -1034,51 +1034,178 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
           })}
         </div>
 
-        {/* Tipo Vettura & Pagamento */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1 border-t border-white/10">
+      </section>
+
+      {/* Guided 2-Step Configuration Panel: Tipo di Vettura + Tipologia di Pagamento */}
+      <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+        <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-2">
-              1. Tipo di Vettura
+            <h2 className="font-display text-sm font-bold text-[#0B1F42]">
+              Configurazione Pratica
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {!isUnlocked
+                ? 'Seleziona 1 opzione nel Passaggio 1 e 1 opzione nel Passaggio 2 per aprire la scheda.'
+                : 'Configurazione attiva: puoi cambiare tipo vettura o pagamento in qualsiasi momento.'}
+            </p>
+          </div>
+          {isUnlocked ? (
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 whitespace-nowrap">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>
+                {isNuova ? 'Vettura Nuova' : 'Vettura Km Zero'} ·{' '}
+                {isFinanziato ? 'Rateale / Leasing / Noleggio' : 'Contanti'}
+              </span>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+          ) : (
+            <div className="text-xs font-semibold text-[#B00014] tabular-nums whitespace-nowrap">
+              {(data.tipoVettura ? 1 : 0) + (data.tipoPagamento ? 1 : 0)} di 2 passaggi completati
+            </div>
+          )}
+        </div>
+
+        <div className="p-5 grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* PASSAGGIO 1: Tipo di Vettura */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span
+                  className={`w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center shrink-0 tabular-nums ${
+                    data.tipoVettura
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-[#0B1F42] text-white'
+                  }`}
+                >
+                  {data.tipoVettura ? <Check className="w-3.5 h-3.5" /> : '1'}
+                </span>
+                <span className="font-display text-sm font-bold text-[#0B1F42]">
+                  Tipo di Vettura
+                </span>
+              </div>
+              {data.tipoVettura ? (
+                <span className="text-xs font-semibold text-emerald-700 whitespace-nowrap">
+                  Completato
+                </span>
+              ) : (
+                <span className="text-xs font-semibold text-[#B00014] whitespace-nowrap">
+                  Clicca 1 opzione
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {(
                 [
-                  { value: 'NUOVA', label: 'Vettura Nuova' },
-                  { value: 'KMZERO', label: 'Vettura Km Zero' },
-                ] as Array<{ value: Exclude<RiepilogoVetturaType, ''>; label: string }>
+                  {
+                    value: 'NUOVA',
+                    label: 'Vettura Nuova',
+                    description: 'Auto nuova da immatricolare',
+                  },
+                  {
+                    value: 'KMZERO',
+                    label: 'Vettura Km Zero',
+                    description: 'Auto già immatricolata / Km 0',
+                  },
+                ] as Array<{
+                  value: Exclude<RiepilogoVetturaType, ''>;
+                  label: string;
+                  description: string;
+                }>
               ).map((item) => {
                 const active = data.tipoVettura === item.value;
                 return (
                   <button
                     key={item.value}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => handleSelectVettura(item.value)}
-                    className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
+                    className={`group text-left flex items-center gap-3 p-3.5 min-h-[68px] rounded-xl border-2 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1F42] focus-visible:ring-offset-2 ${
                       active
-                        ? 'bg-[#B00014] text-white border-[#B00014] shadow-sm'
-                        : 'bg-white/10 text-slate-100 border-white/20 hover:bg-white/15'
+                        ? 'bg-[#FFF5F5] border-[#B00014] shadow-xs'
+                        : 'bg-white border-slate-300 hover:border-[#0B1F42] hover:bg-slate-50'
                     }`}
                   >
-                    <Car className="w-4 h-4 shrink-0" />
-                    <span>{item.label}</span>
+                    <span
+                      className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+                        active
+                          ? 'bg-[#B00014] border-[#B00014] text-white'
+                          : 'border-slate-300 bg-white group-hover:border-[#0B1F42]'
+                      }`}
+                    >
+                      {active && <Check className="w-3 h-3 stroke-[3]" />}
+                    </span>
+                    <span
+                      className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                        active
+                          ? 'bg-[#B00014] text-white'
+                          : 'bg-slate-100 text-[#0B1F42] group-hover:bg-[#0B1F42] group-hover:text-white'
+                      }`}
+                    >
+                      <Car className="w-4 h-4" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-display text-sm font-bold text-[#0B1F42] leading-tight">
+                        {item.label}
+                      </span>
+                      <span className="block text-xs text-slate-500 mt-0.5 leading-snug">
+                        {item.description}
+                      </span>
+                    </span>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          <div>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-2">
-              2. Tipologia di Pagamento
+          {/* PASSAGGIO 2: Tipologia di Pagamento */}
+          <div className="space-y-3 lg:border-l lg:border-slate-200 lg:pl-6">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span
+                  className={`w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center shrink-0 tabular-nums ${
+                    data.tipoPagamento
+                      ? 'bg-emerald-600 text-white'
+                      : data.tipoVettura
+                        ? 'bg-[#B00014] text-white'
+                        : 'bg-[#0B1F42] text-white'
+                  }`}
+                >
+                  {data.tipoPagamento ? <Check className="w-3.5 h-3.5" /> : '2'}
+                </span>
+                <span className="font-display text-sm font-bold text-[#0B1F42]">
+                  Tipologia di Pagamento
+                </span>
+              </div>
+              {data.tipoPagamento ? (
+                <span className="text-xs font-semibold text-emerald-700 whitespace-nowrap">
+                  Completato
+                </span>
+              ) : (
+                <span className="text-xs font-semibold text-[#B00014] whitespace-nowrap">
+                  {data.tipoVettura ? 'Ora scegli il pagamento' : 'Clicca 1 opzione'}
+                </span>
+              )}
             </div>
-            <div className="grid grid-cols-2 gap-2">
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {(
                 [
-                  { value: 'CONTANTI', label: 'Contanti', icon: Wallet },
-                  { value: 'FINANZIATO', label: 'Rateale / Leasing / Noleggio', icon: CreditCard },
+                  {
+                    value: 'CONTANTI',
+                    label: 'Contanti',
+                    description: 'Saldo diretto o bonifico',
+                    icon: Wallet,
+                  },
+                  {
+                    value: 'FINANZIATO',
+                    label: 'Rateale / Leasing / Noleggio',
+                    description: 'Finanziaria, leasing o noleggio',
+                    icon: CreditCard,
+                  },
                 ] as Array<{
                   value: Exclude<RiepilogoPagamentoType, ''>;
                   label: string;
+                  description: string;
                   icon: React.FC<{ className?: string }>;
                 }>
               ).map((item) => {
@@ -1088,39 +1215,76 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                   <button
                     key={item.value}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => handleSelectPagamento(item.value)}
-                    className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
+                    className={`group text-left flex items-center gap-3 p-3.5 min-h-[68px] rounded-xl border-2 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1F42] focus-visible:ring-offset-2 ${
                       active
-                        ? 'bg-[#B00014] text-white border-[#B00014] shadow-sm'
-                        : 'bg-white/10 text-slate-100 border-white/20 hover:bg-white/15'
+                        ? 'bg-[#FFF5F5] border-[#B00014] shadow-xs'
+                        : data.tipoVettura && !data.tipoPagamento
+                          ? 'bg-white border-[#B00014]/50 hover:border-[#B00014] hover:bg-[#FFF5F5]/40'
+                          : 'bg-white border-slate-300 hover:border-[#0B1F42] hover:bg-slate-50'
                     }`}
                   >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{item.label}</span>
+                    <span
+                      className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+                        active
+                          ? 'bg-[#B00014] border-[#B00014] text-white'
+                          : 'border-slate-300 bg-white group-hover:border-[#0B1F42]'
+                      }`}
+                    >
+                      {active && <Check className="w-3 h-3 stroke-[3]" />}
+                    </span>
+                    <span
+                      className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                        active
+                          ? 'bg-[#B00014] text-white'
+                          : 'bg-slate-100 text-[#0B1F42] group-hover:bg-[#0B1F42] group-hover:text-white'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-display text-sm font-bold text-[#0B1F42] leading-tight">
+                        {item.label}
+                      </span>
+                      <span className="block text-xs text-slate-500 mt-0.5 leading-snug">
+                        {item.description}
+                      </span>
+                    </span>
                   </button>
                 );
               })}
             </div>
           </div>
         </div>
+
+        {!isUnlocked && (
+          <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center gap-2.5 text-xs sm:text-sm text-slate-700">
+            <Calculator className="w-4 h-4 text-[#B00014] shrink-0" />
+            <span>
+              {!data.tipoVettura && !data.tipoPagamento ? (
+                <>
+                  Per iniziare, clicca su una scelta nel <strong>Passaggio 1 (Tipo di Vettura)</strong>{' '}
+                  e una nel <strong>Passaggio 2 (Tipologia di Pagamento)</strong>.
+                </>
+              ) : data.tipoVettura ? (
+                <>
+                  Passaggio 1 completato. Ora clicca su <strong>Contanti</strong> oppure{' '}
+                  <strong>Rateale / Leasing / Noleggio</strong> nel Passaggio 2 per aprire la scheda.
+                </>
+              ) : (
+                <>
+                  Passaggio 2 completato. Ora clicca su <strong>Vettura Nuova</strong> oppure{' '}
+                  <strong>Vettura Km Zero</strong> nel Passaggio 1 per aprire la scheda.
+                </>
+              )}
+            </span>
+          </div>
+        )}
       </section>
 
-      {/* Progressive Gate: Clean Prompt until both selections are made */}
-      {!isUnlocked ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-8 sm:p-10 text-center space-y-3">
-          <div className="w-12 h-12 rounded-xl bg-slate-100 text-[#0B1F42] flex items-center justify-center mx-auto">
-            <Calculator className="w-6 h-6" />
-          </div>
-          <h2 className="font-display text-base sm:text-lg font-extrabold text-[#0B1F42]">
-            Pronto per configurare il Riepilogo Sconti Nuovo Km Zero
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto leading-relaxed">
-            Seleziona nel pannello qui sopra sia il <strong>Tipo di Vettura</strong> (Nuova o Km
-            Zero) sia la <strong>Tipologia di Pagamento</strong> (Contanti o Rateale / Leasing /
-            Noleggio) per aprire solo le sezioni pertinenti a questa pratica.
-          </p>
-        </div>
-      ) : (
+      {/* Progressive Gate: Show 2-Column Executive Deal Desk Workspace once unlocked */}
+      {!isUnlocked ? null : (
         /* 2-Column Executive Deal Desk Workspace */
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           {/* LEFT WORKSPACE (8 cols) */}

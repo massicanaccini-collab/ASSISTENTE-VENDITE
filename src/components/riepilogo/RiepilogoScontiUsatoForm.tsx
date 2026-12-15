@@ -863,30 +863,115 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
           })}
         </div>
 
-        {/* Payment selector */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-white/10">
+      </section>
+
+      {/* Guided Configuration Panel: Categoria Vettura + Opzione Pagamento */}
+      <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+        <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-2">
-              1. Categoria Vettura
+            <h2 className="font-display text-sm font-bold text-[#0B1F42]">
+              Configurazione Pratica Usato
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {!isUnlocked
+                ? 'Seleziona la Tipologia di Pagamento qui sotto per aprire la scheda di calcolo.'
+                : 'Configurazione attiva: puoi cambiare modalità di pagamento in qualsiasi momento.'}
+            </p>
+          </div>
+          {isUnlocked ? (
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 whitespace-nowrap">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>
+                Vettura Usata · {isFinanziato ? 'Rateale / Finanziamento' : 'Contanti'}
+              </span>
             </div>
-            <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-white/15 border border-white/25 text-sm font-bold text-white">
-              <Car className="w-4 h-4 text-sky-300 shrink-0" />
-              <span>Vettura Usata (Scheda Marginalità & Servizi)</span>
+          ) : (
+            <div className="text-xs font-semibold text-[#B00014] tabular-nums whitespace-nowrap">
+              1 di 2 passaggi completati
+            </div>
+          )}
+        </div>
+
+        <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* PASSAGGIO 1: Categoria Vettura (pre-selezionata Usato) */}
+          <div className="lg:col-span-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                  <Check className="w-3.5 h-3.5" />
+                </span>
+                <span className="font-display text-sm font-bold text-[#0B1F42]">
+                  Categoria Vettura
+                </span>
+              </div>
+              <span className="text-xs font-semibold text-emerald-700 whitespace-nowrap">
+                Impostato
+              </span>
+            </div>
+
+            <div className="flex items-center gap-3 p-3.5 min-h-[68px] rounded-xl border-2 border-emerald-200 bg-emerald-50/50">
+              <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <Check className="w-3 h-3 stroke-[3]" />
+              </span>
+              <span className="w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <Car className="w-4 h-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="font-display text-sm font-bold text-[#0B1F42] leading-tight">
+                  Vettura Usata
+                </div>
+                <div className="text-xs text-slate-600 mt-0.5 leading-snug">
+                  Scheda marginalità, ricondizionamento e servizi
+                </div>
+              </div>
             </div>
           </div>
 
-          <div>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-2">
-              2. Opzione Pagamento (Attiva / Disattiva Reparto Finanziamento)
+          {/* PASSAGGIO 2: Tipologia di Pagamento */}
+          <div className="lg:col-span-7 space-y-3 lg:border-l lg:border-slate-200 lg:pl-6">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span
+                  className={`w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center shrink-0 tabular-nums ${
+                    data.tipoPagamento ? 'bg-emerald-600 text-white' : 'bg-[#B00014] text-white'
+                  }`}
+                >
+                  {data.tipoPagamento ? <Check className="w-3.5 h-3.5" /> : '2'}
+                </span>
+                <span className="font-display text-sm font-bold text-[#0B1F42]">
+                  Tipologia di Pagamento
+                </span>
+              </div>
+              {data.tipoPagamento ? (
+                <span className="text-xs font-semibold text-emerald-700 whitespace-nowrap">
+                  Completato
+                </span>
+              ) : (
+                <span className="text-xs font-semibold text-[#B00014] whitespace-nowrap">
+                  Clicca 1 opzione
+                </span>
+              )}
             </div>
-            <div className="grid grid-cols-2 gap-2">
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {(
                 [
-                  { value: 'CONTANTI', label: 'Contanti', icon: Wallet },
-                  { value: 'FINANZIATO', label: 'Rateale (Finanziamento)', icon: CreditCard },
+                  {
+                    value: 'CONTANTI',
+                    label: 'Contanti',
+                    description: 'Saldo diretto senza finanziamento',
+                    icon: Wallet,
+                  },
+                  {
+                    value: 'FINANZIATO',
+                    label: 'Rateale (Finanziamento)',
+                    description: 'Attiva sezione finanziaria e provvigioni',
+                    icon: CreditCard,
+                  },
                 ] as Array<{
                   value: Exclude<RiepilogoPagamentoType, ''>;
                   label: string;
+                  description: string;
                   icon: React.FC<{ className?: string }>;
                 }>
               ).map((item) => {
@@ -896,39 +981,63 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
                   <button
                     key={item.value}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => handleSelectPagamento(item.value)}
-                    className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
+                    className={`group text-left flex items-center gap-3 p-3.5 min-h-[68px] rounded-xl border-2 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1F42] focus-visible:ring-offset-2 ${
                       active
-                        ? 'bg-[#B00014] text-white border-[#B00014] shadow-sm'
-                        : 'bg-white/10 text-slate-100 border-white/20 hover:bg-white/15'
+                        ? 'bg-[#FFF5F5] border-[#B00014] shadow-xs'
+                        : !data.tipoPagamento
+                          ? 'bg-white border-[#B00014]/50 hover:border-[#B00014] hover:bg-[#FFF5F5]/40'
+                          : 'bg-white border-slate-300 hover:border-[#0B1F42] hover:bg-slate-50'
                     }`}
                   >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{item.label}</span>
+                    <span
+                      className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+                        active
+                          ? 'bg-[#B00014] border-[#B00014] text-white'
+                          : 'border-slate-300 bg-white group-hover:border-[#0B1F42]'
+                      }`}
+                    >
+                      {active && <Check className="w-3 h-3 stroke-[3]" />}
+                    </span>
+                    <span
+                      className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                        active
+                          ? 'bg-[#B00014] text-white'
+                          : 'bg-slate-100 text-[#0B1F42] group-hover:bg-[#0B1F42] group-hover:text-white'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-display text-sm font-bold text-[#0B1F42] leading-tight">
+                        {item.label}
+                      </span>
+                      <span className="block text-xs text-slate-500 mt-0.5 leading-snug">
+                        {item.description}
+                      </span>
+                    </span>
                   </button>
                 );
               })}
             </div>
           </div>
         </div>
+
+        {!isUnlocked && (
+          <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center gap-2.5 text-xs sm:text-sm text-slate-700">
+            <Calculator className="w-4 h-4 text-[#B00014] shrink-0" />
+            <span>
+              Clicca su <strong>Contanti</strong> oppure <strong>Rateale (Finanziamento)</strong>{' '}
+              nel Passaggio 2 qui sopra per aprire la scheda di calcolo costi, servizi aggiuntivi e
+              margine netto.
+            </span>
+          </div>
+        )}
       </section>
 
       {/* Progressive Gate */}
-      {!isUnlocked ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-8 sm:p-10 text-center space-y-3">
-          <div className="w-12 h-12 rounded-xl bg-slate-100 text-[#0B1F42] flex items-center justify-center mx-auto">
-            <Calculator className="w-6 h-6" />
-          </div>
-          <h2 className="font-display text-base sm:text-lg font-extrabold text-[#0B1F42]">
-            Pronto per compilare il Riepilogo Sconti Usato
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto leading-relaxed">
-            Seleziona nel pannello qui sopra la <strong>Tipologia di Pagamento</strong> (Contanti o
-            Rateale / Leasing / Noleggio) per aprire la scheda di calcolo costi, servizi aggiuntivi
-            e margine netto della vettura usata.
-          </p>
-        </div>
-      ) : (
+      {!isUnlocked ? null : (
         /* 2-Column Executive Deal Desk Workspace */
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           {/* LEFT WORKSPACE (8 cols) */}
