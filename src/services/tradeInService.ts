@@ -394,7 +394,7 @@ export async function createTradeInWithPhotos(input: CreateTradeInInput): Promis
         dataUrl.length >= 30 &&
         dataUrl.length <= MAX_PHOTO_DATA_URL_LEN
     )
-    .slice(0, 9);
+    .slice(0, TRADE_IN_PHOTO_SLOTS.length);
 
   const photoSlots = photoEntries.map(([slot]) => slot);
   const cleanSignature =
@@ -798,7 +798,7 @@ export function buildTradeInWhatsAppUrl(
       : []),
     ...(tradeIn.testedByWorkshopManager ? [`Vettura provata da resp. Officina: SI`] : []),
     `Pneumatici: ${tradeIn.tireConditionPercent}% | Doppia chiave: ${tradeIn.hasSpareKey ? 'Sì' : 'No'}`,
-    `Danni segnalati: ${tradeIn.damageMarkers.length} | Foto allegate: ${tradeIn.photoCount}/9`,
+    `Danni segnalati: ${tradeIn.damageMarkers.length} | Foto allegate: ${tradeIn.photoCount}`,
     `Valore proposto: ${formatEuro(tradeIn.proposedValue)}`,
     tradeIn.status === 'CERTIFICATO' && tradeIn.certificateCode
       ? `*CERTIFICATO UFFICIALE:* ${formatEuro(tradeIn.certifiedValue ?? 0)} (Cod. ${tradeIn.certificateCode})`

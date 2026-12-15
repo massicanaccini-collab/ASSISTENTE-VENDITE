@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Lock,
   MessageCircle,
+  Plus,
   Trash2,
   Upload,
   X,
@@ -90,10 +91,23 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
   const [conditionNotes, setConditionNotes] = useState('');
   const [photos, setPhotos] = useState<Partial<Record<TradeInPhotoSlotKey, string>>>({});
   const [compressingSlot, setCompressingSlot] = useState<TradeInPhotoSlotKey | null>(null);
+  const [extraLibrettoSlots, setExtraLibrettoSlots] = useState(0);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [createdDoc, setCreatedDoc] = useState<TradeInDoc | null>(null);
+
+  const vehiclePhotoSlots = TRADE_IN_PHOTO_SLOTS.filter((s) => !s.key.startsWith('libretto'));
+  const allLibrettoPhotoSlots = TRADE_IN_PHOTO_SLOTS.filter((s) => s.key.startsWith('libretto'));
+  const visibleLibrettoCount = Math.min(
+    allLibrettoPhotoSlots.length,
+    Math.max(
+      2 + extraLibrettoSlots,
+      photos.libretto_4 ? 4 : photos.libretto_3 ? 3 : 2
+    )
+  );
+  const visibleLibrettoSlots = allLibrettoPhotoSlots.slice(0, visibleLibrettoCount);
+  const uploadedLibrettoCount = allLibrettoPhotoSlots.filter((s) => Boolean(photos[s.key])).length;
 
   const resolvedCustomerName =
     customerType === 'AZIENDA'
@@ -141,6 +155,35 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
       delete next[slotKey];
       return next;
     });
+  };
+
+  const handleMultiLibrettoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    setError(null);
+    const availableKeys = allLibrettoPhotoSlots
+      .map((s) => s.key)
+      .filter((k) => !photos[k]);
+    const targetKeys =
+      availableKeys.length > 0 ? availableKeys : allLibrettoPhotoSlots.map((s) => s.key);
+    const pairs = files.slice(0, targetKeys.length).map((file, idx) => ({
+      slotKey: targetKeys[idx],
+      file,
+    }));
+
+    for (const { slotKey, file } of pairs) {
+      setCompressingSlot(slotKey);
+      try {
+        const dataUrl = await compressImageFileToDataUrl(file);
+        setPhotos((prev) => ({ ...prev, [slotKey]: dataUrl }));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Errore compressione fotografia libretto.');
+        break;
+      }
+    }
+    setCompressingSlot(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -933,20 +976,20 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
             </div>
           </section>
 
-          {/* 04. Dossier Fotografico (9 Slot) */}
+          {/* 04. Dossier Fotografico Guidato (Vettura + Libretto multi-foto) */}
           <section className="space-y-4">
             <div className="pb-2 border-b border-slate-200 flex items-center justify-between">
               <h3 className="font-display font-bold text-sm text-[#0B1F42] flex items-center gap-2">
                 <Camera className="w-4 h-4 text-[#B00014]" />
-                04. Dossier Fotografico Guidato (9 Slot)
+                04. Dossier Fotografico Guidato
               </h3>
               <span className="font-mono text-xs font-bold text-slate-600 tabular-nums">
-                {uploadedPhotoCount} / 9 foto caricate
+                {uploadedPhotoCount} / {TRADE_IN_PHOTO_SLOTS.length} foto caricate
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {TRADE_IN_PHOTO_SLOTS.map((slot) => {
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+              {vehiclePhotoSlots.map((slot) => {
                 const preview = photos[slot.key];
                 const isCompressing = compressingSlot === slot.key;
                 return (
@@ -1004,6 +1047,110 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                   </div>
                 );
               })}
+            </div>
+
+            {/* Carta di Circolazione / Libretto — Multi-foto (Fronte, Retro, Pag. 3-4) */}
+            <div className="rounded-xl border-2 border-[#0B1F42]/20 bg-slate-50/80 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="font-display font-bold text-xs uppercase tracking-wider text-[#0B1F42]">
+                    Foto Libretto / Carta di Circolazione ({uploadedLibrettoCount} / {allLibrettoPhotoSlots.length})
+                  </h4>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Carica il fronte, il retro ed eventuali pagine aggiuntive del libretto.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B1F42] hover:bg-[#16356B] text-white text-xs font-bold transition-colors cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Carica più foto Libretto</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={handleMultiLibrettoUpload}
+                      className="hidden"
+                    />
+                  </label>
+                  {visibleLibrettoCount < allLibrettoPhotoSlots.length && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExtraLibrettoSlots((prev) =>
+                          Math.min(allLibrettoPhotoSlots.length - 2, prev + 1)
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:border-[#0B1F42] text-[#0B1F42] text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Aggiungi Pagina</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {visibleLibrettoSlots.map((slot) => {
+                  const preview = photos[slot.key];
+                  const isCompressing = compressingSlot === slot.key;
+                  return (
+                    <div
+                      key={slot.key}
+                      className="border border-slate-200 rounded-xl bg-white overflow-hidden flex flex-col"
+                    >
+                      <div className="relative aspect-[4/3] bg-slate-100 flex items-center justify-center overflow-hidden">
+                        {preview ? (
+                          <>
+                            <img
+                              src={preview}
+                              alt={slot.label}
+                              className="w-full h-full object-cover"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleRemovePhoto(slot.key)}
+                              title="Rimuovi foto"
+                              className="absolute top-1.5 right-1.5 p-1.5 rounded-lg bg-slate-900/75 hover:bg-[#B00014] text-white cursor-pointer transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        ) : (
+                          <label className="w-full h-full flex flex-col items-center justify-center gap-1.5 p-3 text-center cursor-pointer hover:bg-slate-200/60 transition-colors">
+                            <Upload className="w-5 h-5 text-slate-400" />
+                            <span className="text-[11px] font-semibold text-slate-600">
+                              {isCompressing ? 'Compressione...' : 'Carica o Scatta'}
+                            </span>
+                            <span className="text-[10px] text-slate-400">{slot.hint}</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={(e) => handlePhotoUpload(slot.key, e)}
+                              className="hidden"
+                            />
+                          </label>
+                        )}
+                      </div>
+                      <div className="px-2.5 py-1.5 bg-white border-t border-slate-200 flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#0B1F42] truncate">
+                          {slot.label}
+                        </span>
+                        {preview && (
+                          <label className="text-[11px] font-semibold text-[#B00014] hover:underline cursor-pointer shrink-0">
+                            Sostituisci
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={(e) => handlePhotoUpload(slot.key, e)}
+                              className="hidden"
+                            />
+                          </label>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </section>
 

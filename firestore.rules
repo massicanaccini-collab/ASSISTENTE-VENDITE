@@ -1546,7 +1546,10 @@ service cloud.firestore {
         'targa',
         'cruscotto',
         'chilometri',
-        'libretto'
+        'libretto',
+        'libretto_retro',
+        'libretto_3',
+        'libretto_4'
       ];
     }
 
@@ -1692,7 +1695,7 @@ service cloud.firestore {
         && d.proposedValue is number && d.proposedValue >= 0 && d.proposedValue <= 10000000
         && (d.get('customerSignature', null) == null || d.customerSignature == '' || (d.customerSignature is string && d.customerSignature.size() >= 30 && d.customerSignature.size() <= 200000 && d.customerSignature[0:11] == 'data:image/'))
         && d.photoSlots is list
-        && d.photoSlots.size() <= 9
+        && d.photoSlots.size() <= 12
         && (d.photoSlots.size() == 0 || d.photoSlots.hasOnly(allowedTradeInPhotoSlots()))
         && d.photoCount == d.photoSlots.size()
         && d.certifiedValue == null
@@ -1908,7 +1911,10 @@ service cloud.firestore {
             'targa',
             'cruscotto',
             'chilometri',
-            'libretto'
+            'libretto',
+            'libretto_retro',
+            'libretto_3',
+            'libretto_4'
           ];
 
         allow create: if isSignedIn()

@@ -1079,7 +1079,10 @@ export const TRADE_IN_PHOTO_SLOTS: Array<{
   { key: 'targa', label: 'Targa', hint: 'Dettaglio targa leggibile' },
   { key: 'cruscotto', label: 'Cruscotto', hint: 'Plancia e comandi' },
   { key: 'chilometri', label: 'Chilometri', hint: 'Quadro strumenti acceso' },
-  { key: 'libretto', label: 'Libretto', hint: 'Carta di circolazione' },
+  { key: 'libretto', label: 'Libretto (Fronte)', hint: 'Carta di circolazione — fronte' },
+  { key: 'libretto_retro', label: 'Libretto (Retro)', hint: 'Carta di circolazione — retro' },
+  { key: 'libretto_3', label: 'Libretto (Pag. 3)', hint: 'Eventuale pagina aggiuntiva' },
+  { key: 'libretto_4', label: 'Libretto (Pag. 4)', hint: 'Eventuale pagina aggiuntiva' },
 ];
 
 export const TRADE_IN_FUEL_OPTIONS: string[] = [

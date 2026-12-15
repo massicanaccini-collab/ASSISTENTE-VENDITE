@@ -444,7 +444,7 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
                         onChange={(e) => setIncludePhotosInPdf(e.target.checked)}
                         className="w-3.5 h-3.5 rounded border-slate-300 text-[#0B1F42]"
                       />
-                      <span>Allega anche foglio foto separato ({tradeIn.photoCount} foto, pag. 2)</span>
+                      <span>Allega anche foglio foto separato ({tradeIn.photoCount} foto)</span>
                     </label>
                   )}
                   <button
@@ -841,7 +841,7 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
             <div className="flex items-center justify-between pb-1.5 border-b border-slate-200">
               <h3 className="font-display font-bold text-sm text-[#0B1F42] flex items-center gap-2">
                 <Camera className="w-4 h-4 text-[#B00014]" />
-                Dossier Fotografico ({tradeIn.photoCount} / 9)
+                Dossier Fotografico ({tradeIn.photoCount} foto)
               </h3>
             </div>
 

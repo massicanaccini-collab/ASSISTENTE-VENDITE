@@ -415,7 +415,7 @@ export async function downloadTradeInCertificatePdf(
       value: logisticAndWorkshopParts.join(' | '),
     },
     { label: 'CARATTERISTICHE SPECIALI', value: specFlags || 'Ritiro ordinario standard' },
-    { label: 'DOSSIER FOTOGRAFICO', value: `${tradeIn.photoCount} / 9 foto allegate` },
+    { label: 'DOSSIER FOTOGRAFICO', value: `${tradeIn.photoCount} foto allegate` },
   ];
 
   const colW = contentWidth / 2;
@@ -755,59 +755,64 @@ export async function downloadTradeInCertificatePdf(
     : [];
 
   if (photoItems.length > 0) {
-    doc.addPage();
-    let py = drawHeader(
-      doc,
-      tradeIn,
-      `Allegato Fotografico (${photoItems.length} foto) | ${tradeIn.certificateCode}`
-    );
-
-    doc.setFillColor(11, 31, 66);
-    doc.rect(margin, py, contentWidth, 7, 'F');
-    doc.setTextColor(255, 255, 255);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.text(
-      `ALLEGATO FOTOGRAFICO PERIZIA — ${safePdfText(tradeIn.tradeInBrandModel)} (${safePdfText(tradeIn.licensePlate.toUpperCase())})`,
-      margin + 4,
-      py + 4.8
-    );
-    py += 11;
-
     const cols = 3;
+    const rowsPerPage = 3;
+    const perPage = cols * rowsPerPage;
     const gapX = 5;
     const gapY = 6;
     const cellW = (contentWidth - gapX * (cols - 1)) / cols;
     const imgH = 44;
     const cellH = imgH + 9;
 
-    photoItems.forEach((item, idx) => {
-      const col = idx % cols;
-      const row = Math.floor(idx / cols);
-      const x = margin + col * (cellW + gapX);
-      const cy = py + row * (cellH + gapY);
+    for (let offset = 0; offset < photoItems.length; offset += perPage) {
+      const pageChunk = photoItems.slice(offset, offset + perPage);
+      doc.addPage();
+      let py = drawHeader(
+        doc,
+        tradeIn,
+        `Allegato Fotografico (${photoItems.length} foto) | ${tradeIn.certificateCode}`
+      );
 
-      doc.setFillColor(255, 255, 255);
-      doc.setDrawColor(203, 213, 225);
-      doc.setLineWidth(0.35);
-      doc.roundedRect(x, cy, cellW, cellH, 2, 2, 'FD');
-
-      try {
-        const format = item.dataUrl.includes('image/png') ? 'PNG' : 'JPEG';
-        doc.addImage(item.dataUrl, format, x + 1.5, cy + 1.5, cellW - 3, imgH - 2);
-      } catch {
-        doc.setTextColor(148, 163, 184);
-        doc.setFontSize(7);
-        doc.text('Anteprima non disponibile', x + cellW / 2, cy + imgH / 2, { align: 'center' });
-      }
-
-      doc.setTextColor(11, 31, 66);
+      doc.setFillColor(11, 31, 66);
+      doc.rect(margin, py, contentWidth, 7, 'F');
+      doc.setTextColor(255, 255, 255);
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.5);
-      doc.text(safePdfText(item.slot.label.toUpperCase()), x + cellW / 2, cy + imgH + 5.2, {
-        align: 'center',
+      doc.setFontSize(8);
+      doc.text(
+        `ALLEGATO FOTOGRAFICO PERIZIA — ${safePdfText(tradeIn.tradeInBrandModel)} (${safePdfText(tradeIn.licensePlate.toUpperCase())})`,
+        margin + 4,
+        py + 4.8
+      );
+      py += 11;
+
+      pageChunk.forEach((item, idx) => {
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        const x = margin + col * (cellW + gapX);
+        const cy = py + row * (cellH + gapY);
+
+        doc.setFillColor(255, 255, 255);
+        doc.setDrawColor(203, 213, 225);
+        doc.setLineWidth(0.35);
+        doc.roundedRect(x, cy, cellW, cellH, 2, 2, 'FD');
+
+        try {
+          const format = item.dataUrl.includes('image/png') ? 'PNG' : 'JPEG';
+          doc.addImage(item.dataUrl, format, x + 1.5, cy + 1.5, cellW - 3, imgH - 2);
+        } catch {
+          doc.setTextColor(148, 163, 184);
+          doc.setFontSize(7);
+          doc.text('Anteprima non disponibile', x + cellW / 2, cy + imgH / 2, { align: 'center' });
+        }
+
+        doc.setTextColor(11, 31, 66);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.5);
+        doc.text(safePdfText(item.slot.label.toUpperCase()), x + cellW / 2, cy + imgH + 5.2, {
+          align: 'center',
+        });
       });
-    });
+    }
   }
 
   // Stamp footers on all pages

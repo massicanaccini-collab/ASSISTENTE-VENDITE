@@ -934,7 +934,10 @@ export type TradeInPhotoSlotKey =
   | 'targa'
   | 'cruscotto'
   | 'chilometri'
-  | 'libretto';
+  | 'libretto'
+  | 'libretto_retro'
+  | 'libretto_3'
+  | 'libretto_4';
 
 export interface TradeInDamageMarker {
   id: string;
