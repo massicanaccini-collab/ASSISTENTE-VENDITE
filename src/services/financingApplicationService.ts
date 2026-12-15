@@ -32,6 +32,10 @@ import type {
   UserProfileDoc,
 } from '../types';
 import {
+  convertTiffFileToJpegBlob,
+  isTiffScanFile,
+} from '../utils/scanFileConverter';
+import {
   MAX_GCS_FILE_BYTES,
   deleteGcsFile,
   uploadBlobToGcs,
@@ -581,12 +585,14 @@ async function prepareUploadedDocument(
   mimeType: FinancingApplicationDocumentDoc['mimeType'];
   blob: Blob;
   sizeBytes: number;
+  convertedToJpeg?: boolean;
 }> {
   const lowerName = file.name.toLowerCase();
   const isPdf = file.type === 'application/pdf' || lowerName.endsWith('.pdf');
+  const isTiff = isTiffScanFile(file);
   const isImage =
     file.type.startsWith('image/') ||
-    /\.(jpe?g|png|webp|bmp|gif)$/i.test(lowerName);
+    /\.(jpe?g|png|webp|bmp|gif|avif|jfif|heic|heif)$/i.test(lowerName);
 
   if (isPdf) {
     if (file.size <= 0) {
@@ -604,6 +610,20 @@ async function prepareUploadedDocument(
     };
   }
 
+  if (isTiff) {
+    const converted = await convertTiffFileToJpegBlob(
+      file,
+      MAX_IMAGE_TARGET_BYTES,
+      MAX_GCS_FILE_BYTES
+    );
+    return {
+      mimeType: 'image/jpeg',
+      blob: converted.blob,
+      sizeBytes: converted.sizeBytes,
+      convertedToJpeg: true,
+    };
+  }
+
   if (isImage) {
     const optimized = await optimizeScannedImageToJpegBlob(file);
     return {
@@ -614,7 +634,7 @@ async function prepareUploadedDocument(
   }
 
   throw new Error(
-    `Formato non supportato per "${file.name}". Carica file PDF oppure scansioni/foto JPG, PNG o WEBP.`
+    `Formato non supportato per "${file.name}". Carica file PDF oppure scansioni/foto TIFF, JPG, PNG, WEBP o BMP.`
   );
 }
 
@@ -629,7 +649,10 @@ export async function uploadFinancingApplicationDocument(
 ): Promise<FinancingApplicationDocumentDoc> {
   const prepared = await prepareUploadedDocument(file);
   const docId = generateId('fdoc');
-  const safeFileName = (file.name || 'documento').trim().slice(0, 180) || 'documento';
+  const rawName = (file.name || 'documento').trim().slice(0, 180) || 'documento';
+  const safeFileName = prepared.convertedToJpeg
+    ? rawName.replace(/\.tiff?$/i, '.jpg')
+    : rawName;
 
   const uploaded = await uploadBlobToGcs({
     folder: 'financing',

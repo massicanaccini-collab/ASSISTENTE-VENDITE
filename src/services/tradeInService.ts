@@ -36,6 +36,7 @@ import type {
 } from '../types';
 import { formatEuro, formatItalianNumber } from '../utils/currency';
 import { buildCertificationDeepLink } from '../utils/deepLink';
+import { convertImageOrScanFileToJpegDataUrls } from '../utils/scanFileConverter';
 import {
   deleteGcsFile,
   fetchGcsFileDataUrl,
@@ -147,63 +148,30 @@ export function normalizeWhatsAppDigits(raw: string): string {
 }
 
 /**
- * Compresses an uploaded image File to a JPEG Data URL (max 700px) strictly under the 650KB Firestore rule ceiling.
+ * Converts and compresses an uploaded image or scanner file (JPG, PNG, WEBP, BMP, GIF, TIFF, PDF)
+ * into a JPEG Data URL compatible with GCS storage, gallery preview, and A4 PDF certificates.
  */
 export async function compressImageFileToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Impossibile leggere il file immagine.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Formato immagine non supportato.'));
-      img.onload = () => {
-        try {
-          const maxDim = 1100;
-          let targetW = img.naturalWidth || img.width;
-          let targetH = img.naturalHeight || img.height;
+  const pages = await convertImageOrScanFileToJpegDataUrls(file, {
+    maxPages: 1,
+    maxDim: 1400,
+    maxDataUrlLen: MAX_PHOTO_DATA_URL_LEN,
+  });
+  return pages[0];
+}
 
-          if (targetW > maxDim || targetH > maxDim) {
-            if (targetW >= targetH) {
-              targetH = Math.max(1, Math.round((targetH * maxDim) / targetW));
-              targetW = maxDim;
-            } else {
-              targetW = Math.max(1, Math.round((targetW * maxDim) / targetH));
-              targetH = maxDim;
-            }
-          }
-
-          const canvas = document.createElement('canvas');
-          canvas.width = targetW;
-          canvas.height = targetH;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            reject(new Error('Canvas grafico non disponibile.'));
-            return;
-          }
-          ctx.fillStyle = '#FFFFFF';
-          ctx.fillRect(0, 0, targetW, targetH);
-          ctx.drawImage(img, 0, 0, targetW, targetH);
-
-          let quality = 0.84;
-          let dataUrl = canvas.toDataURL('image/jpeg', quality);
-          while (dataUrl.length > MAX_PHOTO_DATA_URL_LEN && quality > 0.4) {
-            quality -= 0.1;
-            dataUrl = canvas.toDataURL('image/jpeg', quality);
-          }
-
-          if (dataUrl.length > MAX_PHOTO_DATA_URL_LEN) {
-            reject(new Error('Immagine troppo pesante anche dopo la compressione.'));
-            return;
-          }
-
-          resolve(dataUrl);
-        } catch (err) {
-          reject(err instanceof Error ? err : new Error('Errore durante la compressione foto.'));
-        }
-      };
-      img.src = String(reader.result || '');
-    };
-    reader.readAsDataURL(file);
+/**
+ * Converts an uploaded photo or multi-page scanner file (PDF / TIFF) into up to `maxPages`
+ * compressed JPEG Data URLs (used for multi-page Libretto / Carta di Circolazione scans).
+ */
+export async function compressImageOrScanToDataUrls(
+  file: File,
+  maxPages = 4
+): Promise<string[]> {
+  return convertImageOrScanFileToJpegDataUrls(file, {
+    maxPages,
+    maxDim: 1500,
+    maxDataUrlLen: MAX_PHOTO_DATA_URL_LEN,
   });
 }
 

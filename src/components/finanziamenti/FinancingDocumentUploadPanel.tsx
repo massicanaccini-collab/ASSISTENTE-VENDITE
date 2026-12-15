@@ -24,6 +24,7 @@ import type {
   FinancingApplicationDocumentDoc,
   FinancingDocumentCategory,
 } from '../../types';
+import { FINANCING_SCAN_ACCEPT } from '../../utils/scanFileConverter';
 
 interface FinancingDocumentUploadPanelProps {
   documents: FinancingApplicationDocumentDoc[];
@@ -370,7 +371,7 @@ export const FinancingDocumentUploadPanel: React.FC<FinancingDocumentUploadPanel
                         fileInputRefs.current[cat.key] = el;
                       }}
                       type="file"
-                      accept="application/pdf,image/*"
+                      accept={FINANCING_SCAN_ACCEPT}
                       multiple
                       disabled={disabledUpload}
                       onChange={(e) => handleFilesSelected(cat.key, e.target.files)}
@@ -390,7 +391,7 @@ export const FinancingDocumentUploadPanel: React.FC<FinancingDocumentUploadPanel
                       ) : (
                         <>
                           <Upload className="w-4 h-4 text-[#B00014]" />
-                          <span>Carica {cat.shortLabel} (PDF / Foto)</span>
+                          <span>Carica {cat.shortLabel} (PDF / Scansioni / Foto)</span>
                         </>
                       )}
                     </button>
@@ -407,8 +408,8 @@ export const FinancingDocumentUploadPanel: React.FC<FinancingDocumentUploadPanel
           <div className="inline-flex items-center gap-1.5">
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
             <span>
-              PDF e scansioni vengono archiviati in modo permanente su Google Cloud Storage (fino a
-              4 MB per file).
+              Scansioni (PDF, TIFF, BMP, PNG, WEBP, JPG) archiviate in modo permanente su Google Cloud
+              Storage (fino a 4 MB per file).
             </span>
           </div>
           <span className="font-mono font-bold text-[#0B1F42] tabular-nums">

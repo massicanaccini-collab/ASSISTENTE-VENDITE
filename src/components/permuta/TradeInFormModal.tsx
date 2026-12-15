@@ -27,6 +27,7 @@ import {
 import {
   buildTradeInWhatsAppUrl,
   compressImageFileToDataUrl,
+  compressImageOrScanToDataUrls,
   createTradeInWithPhotos,
   getTradeInWhatsAppRecipients,
 } from '../../services/tradeInService';
@@ -42,6 +43,7 @@ import type {
   TradeInWhatsAppConfigDoc,
   UserProfileDoc,
 } from '../../types';
+import { SCAN_IMAGE_ACCEPT } from '../../utils/scanFileConverter';
 import { ClientTypeSelector } from '../ClientTypeSelector';
 import { CarDamageMap } from './CarDamageMap';
 
@@ -140,10 +142,33 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
     setError(null);
     setCompressingSlot(slotKey);
     try {
-      const dataUrl = await compressImageFileToDataUrl(file);
-      setPhotos((prev) => ({ ...prev, [slotKey]: dataUrl }));
+      if (slotKey.startsWith('libretto')) {
+        const allLibrettoKeys = allLibrettoPhotoSlots.map((s) => s.key);
+        const pages = await compressImageOrScanToDataUrls(file, allLibrettoKeys.length);
+        setPhotos((prev) => {
+          const next = { ...prev, [slotKey]: pages[0] };
+          if (pages.length > 1) {
+            const currentIdx = allLibrettoKeys.indexOf(slotKey);
+            const followingKeys = allLibrettoKeys.slice(currentIdx + 1);
+            const otherKeys = allLibrettoKeys.filter(
+              (k, idx) => idx < currentIdx && !next[k]
+            );
+            const remainingTargets = [...followingKeys, ...otherKeys];
+            pages.slice(1).forEach((pageDataUrl, idx) => {
+              const targetKey = remainingTargets[idx];
+              if (targetKey) {
+                next[targetKey] = pageDataUrl;
+              }
+            });
+          }
+          return next;
+        });
+      } else {
+        const dataUrl = await compressImageFileToDataUrl(file);
+        setPhotos((prev) => ({ ...prev, [slotKey]: dataUrl }));
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Errore compressione fotografia.');
+      setError(err instanceof Error ? err.message : 'Errore elaborazione file o scansione.');
     } finally {
       setCompressingSlot(null);
     }
@@ -168,18 +193,23 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
       .filter((k) => !photos[k]);
     const targetKeys =
       availableKeys.length > 0 ? availableKeys : allLibrettoPhotoSlots.map((s) => s.key);
-    const pairs = files.slice(0, targetKeys.length).map((file, idx) => ({
-      slotKey: targetKeys[idx],
-      file,
-    }));
 
-    for (const { slotKey, file } of pairs) {
-      setCompressingSlot(slotKey);
+    let cursor = 0;
+    for (const file of files) {
+      if (cursor >= targetKeys.length) break;
+      setCompressingSlot(targetKeys[cursor]);
       try {
-        const dataUrl = await compressImageFileToDataUrl(file);
-        setPhotos((prev) => ({ ...prev, [slotKey]: dataUrl }));
+        const remainingCapacity = targetKeys.length - cursor;
+        const pages = await compressImageOrScanToDataUrls(file, remainingCapacity);
+        const batchUpdates: Partial<Record<TradeInPhotoSlotKey, string>> = {};
+        for (const pageDataUrl of pages) {
+          if (cursor >= targetKeys.length) break;
+          batchUpdates[targetKeys[cursor]] = pageDataUrl;
+          cursor += 1;
+        }
+        setPhotos((prev) => ({ ...prev, ...batchUpdates }));
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Errore compressione fotografia libretto.');
+        setError(err instanceof Error ? err.message : 'Errore elaborazione scansione libretto.');
         break;
       }
     }
@@ -978,11 +1008,16 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
 
           {/* 04. Dossier Fotografico Guidato (Vettura + Libretto multi-foto) */}
           <section className="space-y-4">
-            <div className="pb-2 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="font-display font-bold text-sm text-[#0B1F42] flex items-center gap-2">
-                <Camera className="w-4 h-4 text-[#B00014]" />
-                04. Dossier Fotografico Guidato
-              </h3>
+            <div className="pb-2 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display font-bold text-sm text-[#0B1F42] flex items-center gap-2">
+                  <Camera className="w-4 h-4 text-[#B00014]" />
+                  04. Dossier Fotografico Guidato
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Formati accettati: foto (JPG, PNG, WEBP, BMP) e file di scannerizzazione (PDF e TIFF).
+                </p>
+              </div>
               <span className="font-mono text-xs font-bold text-slate-600 tabular-nums">
                 {uploadedPhotoCount} / {TRADE_IN_PHOTO_SLOTS.length} foto caricate
               </span>
@@ -1018,12 +1053,12 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                         <label className="w-full h-full flex flex-col items-center justify-center gap-1.5 p-3 text-center cursor-pointer hover:bg-slate-200/60 transition-colors">
                           <Upload className="w-5 h-5 text-slate-400" />
                           <span className="text-[11px] font-semibold text-slate-600">
-                            {isCompressing ? 'Compressione...' : 'Carica o Scatta'}
+                            {isCompressing ? 'Elaborazione...' : 'Carica o Scatta'}
                           </span>
                           <span className="text-[10px] text-slate-400">{slot.hint}</span>
                           <input
                             type="file"
-                            accept="image/*"
+                            accept={SCAN_IMAGE_ACCEPT}
                             onChange={(e) => handlePhotoUpload(slot.key, e)}
                             className="hidden"
                           />
@@ -1037,7 +1072,7 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                           Sostituisci
                           <input
                             type="file"
-                            accept="image/*"
+                            accept={SCAN_IMAGE_ACCEPT}
                             onChange={(e) => handlePhotoUpload(slot.key, e)}
                             className="hidden"
                           />
@@ -1057,16 +1092,16 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                     Foto Libretto / Carta di Circolazione ({uploadedLibrettoCount} / {allLibrettoPhotoSlots.length})
                   </h4>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    Carica il fronte, il retro ed eventuali pagine aggiuntive del libretto.
+                    Carica fronte, retro ed eventuali altre pagine (foto o scansioni PDF/TIFF: i PDF multipagina vengono divisi in automatico).
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B1F42] hover:bg-[#16356B] text-white text-xs font-bold transition-colors cursor-pointer">
                     <Upload className="w-3.5 h-3.5" />
-                    <span>Carica più foto Libretto</span>
+                    <span>Carica più foto / scansioni</span>
                     <input
                       type="file"
-                      accept="image/*"
+                      accept={SCAN_IMAGE_ACCEPT}
                       multiple
                       onChange={handleMultiLibrettoUpload}
                       className="hidden"
@@ -1119,12 +1154,12 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                           <label className="w-full h-full flex flex-col items-center justify-center gap-1.5 p-3 text-center cursor-pointer hover:bg-slate-200/60 transition-colors">
                             <Upload className="w-5 h-5 text-slate-400" />
                             <span className="text-[11px] font-semibold text-slate-600">
-                              {isCompressing ? 'Compressione...' : 'Carica o Scatta'}
+                              {isCompressing ? 'Elaborazione...' : 'Carica o Scatta'}
                             </span>
                             <span className="text-[10px] text-slate-400">{slot.hint}</span>
                             <input
                               type="file"
-                              accept="image/*"
+                              accept={SCAN_IMAGE_ACCEPT}
                               onChange={(e) => handlePhotoUpload(slot.key, e)}
                               className="hidden"
                             />
@@ -1140,7 +1175,7 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                             Sostituisci
                             <input
                               type="file"
-                              accept="image/*"
+                              accept={SCAN_IMAGE_ACCEPT}
                               onChange={(e) => handlePhotoUpload(slot.key, e)}
                               className="hidden"
                             />
