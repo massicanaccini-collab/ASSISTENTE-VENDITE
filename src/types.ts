@@ -1282,11 +1282,18 @@ export interface BackOfficeCampaignPaymentItem {
   note: string;
 }
 
+export type BackOfficeCampaignManagementMode = 'AUTOMATICA' | 'A_RICHIESTA';
+
+export type BackOfficeCampaignCalcMode = 'IMPORTO_FISSO' | 'PERCENTUALE';
+
 export interface BackOfficeSaleCampaignItem {
   id: string;
   codiceCampagna: string;
   descrizione: string;
   tipologia: BackOfficeCampaignType;
+  modalitaGestione?: BackOfficeCampaignManagementMode;
+  modalitaCalcolo?: BackOfficeCampaignCalcMode;
+  percentualeSuFattura?: number;
   importoAtteso: number;
   importoIncassato: number;
   stato: BackOfficeCampaignStatus;

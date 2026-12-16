@@ -19,6 +19,7 @@ import {
   printBackOfficeSingleContract,
 } from '../../services/backOfficePrintService';
 import {
+  BO_CAMPAIGN_MANAGEMENT_LABELS,
   BO_CAMPAIGN_TYPE_LABELS,
   BO_SALE_CHANNEL_LABELS,
   BO_SALE_COMPANY_META,
@@ -51,6 +52,7 @@ import {
 } from '../../services/backOfficeMonthClosureService';
 import { subscribeActiveStaffDirectory } from '../../services/vgfService';
 import type {
+  BackOfficeCampaignManagementMode,
   BackOfficeCampaignType,
   BackOfficeMonthClosureDoc,
   BackOfficeSaleCampaignItem,
@@ -1066,9 +1068,6 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                       .filter(Boolean)
                       .join(' · ') || '—'}
                   </strong>
-                  {draft.importoFatturaAcquisto > 0
-                    ? ` (${formatEuro(draft.importoFatturaAcquisto)})`
-                    : ''}
                 </div>
               </div>
 
@@ -1255,102 +1254,148 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                     </div>
                   ) : (
                     <div className="space-y-2.5">
-                      {draft.campagne.map((c, idx) => (
-                        <div
-                          key={c.id}
-                          className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 items-end"
-                        >
-                          <div>
-                            <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
-                              #{idx + 1} Tipologia
-                            </label>
-                            <select
-                              disabled={!canEditRecalled}
-                              value={c.tipologia}
-                              onChange={(e) =>
-                                handleUpdateRecalledCampaign(c.id, {
-                                  tipologia: e.target.value as BackOfficeCampaignType,
-                                })
-                              }
-                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-[#0B1F42]"
-                            >
-                              {(
-                                Object.keys(BO_CAMPAIGN_TYPE_LABELS) as BackOfficeCampaignType[]
-                              ).map((tp) => (
-                                <option key={tp} value={tp}>
-                                  {BO_CAMPAIGN_TYPE_LABELS[tp]}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
+                      {draft.campagne.map((c, idx) => {
+                        const gestione: BackOfficeCampaignManagementMode =
+                          c.modalitaGestione === 'AUTOMATICA' ? 'AUTOMATICA' : 'A_RICHIESTA';
+                        return (
+                          <div
+                            key={c.id}
+                            className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono text-[11px] font-extrabold text-[#0B1F42]">
+                                  Campagna #{idx + 1}
+                                </span>
+                                <div
+                                  className="inline-flex items-center p-0.5 bg-white rounded-lg border border-slate-300"
+                                  role="group"
+                                  aria-label="Modalità gestione campagna"
+                                >
+                                  {(
+                                    ['AUTOMATICA', 'A_RICHIESTA'] as BackOfficeCampaignManagementMode[]
+                                  ).map((mode) => {
+                                    const active = gestione === mode;
+                                    return (
+                                      <button
+                                        key={mode}
+                                        type="button"
+                                        disabled={!canEditRecalled}
+                                        onClick={() =>
+                                          handleUpdateRecalledCampaign(c.id, {
+                                            modalitaGestione: mode,
+                                          })
+                                        }
+                                        className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                                          active
+                                            ? mode === 'AUTOMATICA'
+                                              ? 'bg-emerald-700 text-white'
+                                              : 'bg-[#0B1F42] text-white'
+                                            : 'text-slate-600 hover:text-[#0B1F42]'
+                                        }`}
+                                      >
+                                        {BO_CAMPAIGN_MANAGEMENT_LABELS[mode]}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
 
-                          <div>
-                            <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
-                              Codice Campagna
-                            </label>
-                            <input
-                              type="text"
-                              disabled={!canEditRecalled}
-                              value={c.codiceCampagna}
-                              onChange={(e) =>
-                                handleUpdateRecalledCampaign(c.id, {
-                                  codiceCampagna: e.target.value.toUpperCase(),
-                                })
-                              }
-                              placeholder="es. KM0-2026-12"
-                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs uppercase text-[#0B1F42]"
-                            />
-                          </div>
+                              {canEditRecalled && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveRecalledCampaign(c.id)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-[#B00014] hover:bg-red-50 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Rimuovi</span>
+                                </button>
+                              )}
+                            </div>
 
-                          <div>
-                            <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
-                              Descrizione
-                            </label>
-                            <input
-                              type="text"
-                              disabled={!canEditRecalled}
-                              value={c.descrizione}
-                              onChange={(e) =>
-                                handleUpdateRecalledCampaign(c.id, { descrizione: e.target.value })
-                              }
-                              placeholder="Descrizione campagna"
-                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-[#0B1F42]"
-                            />
-                          </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                              <div>
+                                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                                  Tipologia
+                                </label>
+                                <select
+                                  disabled={!canEditRecalled}
+                                  value={c.tipologia}
+                                  onChange={(e) =>
+                                    handleUpdateRecalledCampaign(c.id, {
+                                      tipologia: e.target.value as BackOfficeCampaignType,
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-[#0B1F42]"
+                                >
+                                  {(
+                                    Object.keys(BO_CAMPAIGN_TYPE_LABELS) as BackOfficeCampaignType[]
+                                  ).map((tp) => (
+                                    <option key={tp} value={tp}>
+                                      {BO_CAMPAIGN_TYPE_LABELS[tp]}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
 
-                          <div>
-                            <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
-                              Importo Previsto (€)
-                            </label>
-                            <input
-                              type="number"
-                              min="0"
-                              step="0.01"
-                              disabled={!canEditRecalled}
-                              value={c.importoAtteso || ''}
-                              onChange={(e) =>
-                                handleUpdateRecalledCampaign(c.id, {
-                                  importoAtteso: parseFloat(e.target.value) || 0,
-                                })
-                              }
-                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs text-right font-bold text-[#0B1F42]"
-                            />
-                          </div>
+                              <div>
+                                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                                  Codice Campagna
+                                </label>
+                                <input
+                                  type="text"
+                                  disabled={!canEditRecalled}
+                                  value={c.codiceCampagna}
+                                  onChange={(e) =>
+                                    handleUpdateRecalledCampaign(c.id, {
+                                      codiceCampagna: e.target.value.toUpperCase(),
+                                    })
+                                  }
+                                  placeholder="es. KM0-2026-12"
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs uppercase text-[#0B1F42]"
+                                />
+                              </div>
 
-                          <div className="flex items-center justify-end">
-                            {canEditRecalled && (
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveRecalledCampaign(c.id)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-[#B00014] hover:bg-red-50 cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>Rimuovi</span>
-                              </button>
-                            )}
+                              <div>
+                                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                                  Descrizione
+                                </label>
+                                <input
+                                  type="text"
+                                  disabled={!canEditRecalled}
+                                  value={c.descrizione}
+                                  onChange={(e) =>
+                                    handleUpdateRecalledCampaign(c.id, {
+                                      descrizione: e.target.value,
+                                    })
+                                  }
+                                  placeholder="Descrizione campagna"
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-[#0B1F42]"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                                  Importo Previsto (€)
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="0.01"
+                                  disabled={!canEditRecalled}
+                                  value={c.importoAtteso || ''}
+                                  onChange={(e) =>
+                                    handleUpdateRecalledCampaign(c.id, {
+                                      importoAtteso: parseFloat(e.target.value) || 0,
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs text-right font-bold text-[#0B1F42]"
+                                />
+                              </div>
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>

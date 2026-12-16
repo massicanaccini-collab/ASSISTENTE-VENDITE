@@ -220,7 +220,7 @@ function saleDocToDraft(sale: BackOfficeSaleDoc): BackOfficeSaleDraft {
     dataImmatricolazione: sale.dataImmatricolazione,
     numeroCcf: sale.numeroCcf || '',
     dataCcf: sale.dataCcf || '',
-    dataConsegna: '',
+    dataConsegna: sale.dataConsegna || '',
     serviziAccessori: Array.isArray(sale.serviziAccessori)
       ? sale.serviziAccessori.map((s) => ({ ...s }))
       : [],
@@ -631,7 +631,9 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
           `Variazione mese diverso completata: creato storno negativo ${res.stornoNumeroContratto} e generato nuovo contratto ${res.newNumeroContratto}.`
         );
       } else if (editingSaleId) {
-        await updateBackOfficeSale(editingSaleId, draft, userProfile);
+        await updateBackOfficeSale(editingSaleId, draft, userProfile, {
+          preserveExistingFiFields: true,
+        });
         setFeedbackMsg(
           variationMode === 'same_month'
             ? `Variazione nel mese salvata sul contratto ${draft.numeroContratto}.`
@@ -1357,12 +1359,17 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
                               </span>
                             )}
                           </div>
-                          {(sale.dataOcf || sale.numeroOcf) && (
+                          {(sale.dataOcf ||
+                            sale.numeroOcf ||
+                            (sale.importoFatturaAcquisto ?? 0) > 0) && (
                             <div className="text-[11px] text-slate-600 mt-0.5 tabular-nums">
                               OCF:{' '}
                               {[
                                 sale.numeroOcf ? `N° ${sale.numeroOcf}` : '',
                                 sale.dataOcf ? formatDateIT(sale.dataOcf) : '',
+                                (sale.importoFatturaAcquisto ?? 0) > 0
+                                  ? `Fatt. Acq. ${formatEuro(sale.importoFatturaAcquisto ?? 0)}`
+                                  : '',
                               ]
                                 .filter(Boolean)
                                 .join(' · ')}

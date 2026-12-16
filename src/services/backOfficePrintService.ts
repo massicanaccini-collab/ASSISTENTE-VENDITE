@@ -11,6 +11,7 @@ import type {
 } from '../types';
 import type { BackOfficeAnalyticsSummary } from './backOfficeAnalyticsService';
 import {
+  BO_CAMPAIGN_MANAGEMENT_LABELS,
   BO_CAMPAIGN_TYPE_LABELS,
   BO_FI_STRUTTURA_LABELS,
   BO_NUOVA_4M_SALE_TYPE_LABELS,
@@ -875,11 +876,24 @@ export function printBackOfficeSingleContract(
           ? `${fmtDateIT(c.dataIncasso)} Doc:${c.riferimentoNotaCredito}`
           : 'Nessun incasso';
 
+    const gestioneLabel =
+      BO_CAMPAIGN_MANAGEMENT_LABELS[
+        c.modalitaGestione === 'AUTOMATICA' ? 'AUTOMATICA' : 'A_RICHIESTA'
+      ];
+    const pctSub =
+      c.modalitaCalcolo === 'PERCENTUALE' && (c.percentualeSuFattura || 0) > 0
+        ? `${c.percentualeSuFattura}% su fatt.`
+        : '';
+
     return {
       cells: [
-        { text: BO_CAMPAIGN_TYPE_LABELS[c.tipologia] || c.tipologia, sub: c.codiceCampagna || '', bold: true },
+        {
+          text: BO_CAMPAIGN_TYPE_LABELS[c.tipologia] || c.tipologia,
+          sub: [c.codiceCampagna || '', gestioneLabel].filter(Boolean).join(' · '),
+          bold: true,
+        },
         { text: c.descrizione || '-', sub: detail },
-        { text: fmtEuro(prev) },
+        { text: fmtEuro(prev), sub: pctSub },
         { text: fmtEuro(inc), color: EMERALD },
         { text: fmtEuro(res), color: res > 0 ? CRIMSON : EMERALD, bold: true },
       ],
@@ -1124,7 +1138,12 @@ export function printBackOfficeCampaignsRegistry(
               .map((c) => {
                 const tr = getCampaignIncassiList(c);
                 const label = c.codiceCampagna || c.descrizione || BO_CAMPAIGN_TYPE_LABELS[c.tipologia];
-                return `${label}${tr.length > 0 ? ` (${tr.length} inc.)` : ''}`;
+                const modeShort = c.modalitaGestione === 'AUTOMATICA' ? 'Auto' : 'Rich.';
+                const pctTag =
+                  c.modalitaCalcolo === 'PERCENTUALE' && (c.percentualeSuFattura || 0) > 0
+                    ? ` ${c.percentualeSuFattura}%`
+                    : '';
+                return `${label} [${modeShort}${pctTag}]${tr.length > 0 ? ` (${tr.length} inc.)` : ''}`;
               })
               .join(' | ');
       const docs = s.campagne

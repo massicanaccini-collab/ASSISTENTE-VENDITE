@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Car, Plus, Save, Trash2 } from 'lucide-react';
 import {
+  BO_CAMPAIGN_MANAGEMENT_LABELS,
   BO_CAMPAIGN_TYPE_LABELS,
   BO_SALE_COMPANY_META,
   MAX_CAMPAIGNS_PER_SALE,
@@ -11,6 +12,7 @@ import {
   type BackOfficeAutoRegistrationKind,
 } from '../../services/backOfficeSalesService';
 import type {
+  BackOfficeCampaignManagementMode,
   BackOfficeCampaignType,
   BackOfficeCatalogModelItem,
   BackOfficeSaleCampaignItem,
@@ -67,7 +69,6 @@ export const BackOfficeManualAutoRegModal: React.FC<BackOfficeManualAutoRegModal
   const [dataCcf, setDataCcf] = useState('');
   const [dataOcf, setDataOcf] = useState('');
   const [numeroOcf, setNumeroOcf] = useState('');
-  const [importoFatturaAcquisto, setImportoFatturaAcquisto] = useState<string>('');
 
   const [campagne, setCampagne] = useState<BackOfficeSaleCampaignItem[]>(() => [
     createEmptyCampaignItem(),
@@ -95,7 +96,6 @@ export const BackOfficeManualAutoRegModal: React.FC<BackOfficeManualAutoRegModal
     setDataCcf('');
     setDataOcf('');
     setNumeroOcf('');
-    setImportoFatturaAcquisto('');
     setCampagne([createEmptyCampaignItem()]);
     setNoteBackOffice('');
     setErrorMsg(null);
@@ -166,7 +166,6 @@ export const BackOfficeManualAutoRegModal: React.FC<BackOfficeManualAutoRegModal
 
     setSaving(true);
     try {
-      const parsedFattura = parseFloat(importoFatturaAcquisto.replace(',', '.'));
       const result = await createManualAutoImmatricolazione(
         {
           company,
@@ -186,7 +185,7 @@ export const BackOfficeManualAutoRegModal: React.FC<BackOfficeManualAutoRegModal
           dataCcf,
           dataOcf,
           numeroOcf: numeroOcf.trim().toUpperCase(),
-          importoFatturaAcquisto: Number.isFinite(parsedFattura) ? parsedFattura : 0,
+          importoFatturaAcquisto: 0,
           campagne,
           noteBackOffice: noteBackOffice.trim(),
         },
@@ -522,21 +521,6 @@ export const BackOfficeManualAutoRegModal: React.FC<BackOfficeManualAutoRegModal
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs font-bold uppercase text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none"
                   />
                 </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Fattura Acquisto € (opz.)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={importoFatturaAcquisto}
-                    onChange={(e) => setImportoFatturaAcquisto(e.target.value)}
-                    placeholder="0.00"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs text-right text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none"
-                  />
-                </div>
               </div>
             </div>
 
@@ -586,10 +570,43 @@ export const BackOfficeManualAutoRegModal: React.FC<BackOfficeManualAutoRegModal
                       key={c.id}
                       className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[11px] font-extrabold text-[#0B1F42]">
-                          Campagna #{idx + 1}
-                        </span>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-[11px] font-extrabold text-[#0B1F42]">
+                            Campagna #{idx + 1}
+                          </span>
+                          <div
+                            className="inline-flex items-center p-0.5 bg-white rounded-lg border border-slate-300"
+                            role="group"
+                            aria-label="Modalità gestione campagna"
+                          >
+                            {(
+                              ['AUTOMATICA', 'A_RICHIESTA'] as BackOfficeCampaignManagementMode[]
+                            ).map((mode) => {
+                              const currentMode: BackOfficeCampaignManagementMode =
+                                c.modalitaGestione === 'AUTOMATICA' ? 'AUTOMATICA' : 'A_RICHIESTA';
+                              const active = currentMode === mode;
+                              return (
+                                <button
+                                  key={mode}
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateCampaign(c.id, { modalitaGestione: mode })
+                                  }
+                                  className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                                    active
+                                      ? mode === 'AUTOMATICA'
+                                        ? 'bg-emerald-700 text-white'
+                                        : 'bg-[#0B1F42] text-white'
+                                      : 'text-slate-600 hover:text-[#0B1F42]'
+                                  }`}
+                                >
+                                  {BO_CAMPAIGN_MANAGEMENT_LABELS[mode]}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
                         <button
                           type="button"
                           onClick={() => handleRemoveCampaign(c.id)}

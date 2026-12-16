@@ -24,6 +24,8 @@ import { assertBackOfficeMonthOpen } from './backOfficeMonthClosureService';
 import type {
   BackOfficeAccessoryServiceItem,
   BackOfficeAccessoryServiceMode,
+  BackOfficeCampaignCalcMode,
+  BackOfficeCampaignManagementMode,
   BackOfficeCampaignPaymentItem,
   BackOfficeCampaignStatus,
   BackOfficeCampaignType,
@@ -1251,6 +1253,27 @@ export const BO_CAMPAIGN_TYPE_LABELS: Record<BackOfficeCampaignType, string> = {
   EXTRA_CONCESSIONARIA: 'Premio Obiettivo / Extra',
 };
 
+export const BO_CAMPAIGN_MANAGEMENT_LABELS: Record<BackOfficeCampaignManagementMode, string> = {
+  AUTOMATICA: 'Automatica',
+  A_RICHIESTA: 'A richiesta',
+};
+
+export const BO_CAMPAIGN_CALC_MODE_LABELS: Record<BackOfficeCampaignCalcMode, string> = {
+  IMPORTO_FISSO: 'Importo fisso (€)',
+  PERCENTUALE: 'Percentuale (% su Fattura Acquisto)',
+};
+
+export function computeCampaignAmountFromInvoice(
+  importoFatturaAcquisto: number,
+  percentuale: number
+): number {
+  const base = Number(importoFatturaAcquisto);
+  const pct = Number(percentuale);
+  if (!Number.isFinite(base) || base <= 0 || !Number.isFinite(pct) || pct <= 0) return 0;
+  const clampedPct = Math.max(0, Math.min(100, pct));
+  return Math.round(((base * clampedPct) / 100) * 100) / 100;
+}
+
 export const BO_CAMPAIGN_STATUS_LABELS: Record<BackOfficeCampaignStatus, string> = {
   DA_RICHIEDERE: 'Da richiedere',
   INVIATA_CASA_MADRE: 'Inviata a Casa Madre',
@@ -1453,6 +1476,9 @@ export function createEmptyCampaignItem(): BackOfficeSaleCampaignItem {
     codiceCampagna: '',
     descrizione: '',
     tipologia: 'CAMPAGNA_CASA_MADRE',
+    modalitaGestione: 'A_RICHIESTA',
+    modalitaCalcolo: 'IMPORTO_FISSO',
+    percentualeSuFattura: 0,
     importoAtteso: 0,
     importoIncassato: 0,
     stato: 'DA_RICHIEDERE',
@@ -2042,10 +2068,26 @@ function sanitizeCampaignTranches(
     .filter((tr) => tr.importo > 0 || tr.documentoFiscale.length > 0);
 }
 
-function sanitizeCampaignItems(items: BackOfficeSaleCampaignItem[]): BackOfficeSaleCampaignItem[] {
+function sanitizeCampaignItems(
+  items: BackOfficeSaleCampaignItem[],
+  importoFatturaAcquisto = 0
+): BackOfficeSaleCampaignItem[] {
   const safe = Array.isArray(items) ? items.slice(0, MAX_CAMPAIGNS_PER_SALE) : [];
+  const invoiceBase = roundCurrency(Number(importoFatturaAcquisto) || 0);
   return safe.map((c, idx) => {
-    const atteso = roundCurrency(Number(c.importoAtteso) || 0);
+    const modalitaGestione: BackOfficeCampaignManagementMode =
+      c.modalitaGestione === 'AUTOMATICA' ? 'AUTOMATICA' : 'A_RICHIESTA';
+    const modalitaCalcolo: BackOfficeCampaignCalcMode =
+      c.modalitaCalcolo === 'PERCENTUALE' ? 'PERCENTUALE' : 'IMPORTO_FISSO';
+    const rawPct = Number(c.percentualeSuFattura);
+    const percentualeSuFattura =
+      modalitaCalcolo === 'PERCENTUALE' && Number.isFinite(rawPct)
+        ? Math.round(Math.max(0, Math.min(100, rawPct)) * 1000) / 1000
+        : 0;
+    const atteso =
+      modalitaCalcolo === 'PERCENTUALE'
+        ? computeCampaignAmountFromInvoice(invoiceBase, percentualeSuFattura)
+        : roundCurrency(Number(c.importoAtteso) || 0);
     const hasExplicitTranches = Array.isArray(c.incassi);
     const cleanedTranches = hasExplicitTranches ? sanitizeCampaignTranches(c.incassi) : [];
 
@@ -2088,6 +2130,9 @@ function sanitizeCampaignItems(items: BackOfficeSaleCampaignItem[]): BackOfficeS
       codiceCampagna: (c.codiceCampagna || '').trim().toUpperCase().slice(0, 40),
       descrizione: (c.descrizione || '').trim().slice(0, 140),
       tipologia: c.tipologia in BO_CAMPAIGN_TYPE_LABELS ? c.tipologia : 'CAMPAGNA_CASA_MADRE',
+      modalitaGestione,
+      modalitaCalcolo,
+      percentualeSuFattura,
       importoAtteso: atteso,
       importoIncassato: incassato,
       stato,
@@ -3524,12 +3569,19 @@ function buildValidatedPayload(
   const targa = draft.targa.trim().toUpperCase().slice(0, 30);
   const numeroCcf = (draft.numeroCcf || '').trim().toUpperCase().slice(0, 60);
 
+  const importoFatturaAcquisto = roundCurrency(Number(draft.importoFatturaAcquisto) || 0);
+
   const cleanedCampaigns =
     draft.canaleVendita === 'USATO' ||
     (draft.canaleVendita === 'KM0' && !options?.allowKm0Campaigns)
       ? []
-      : sanitizeCampaignItems(draft.campagne).filter(
-          (c) => c.codiceCampagna || c.descrizione || c.importoAtteso > 0 || c.importoIncassato > 0
+      : sanitizeCampaignItems(draft.campagne, importoFatturaAcquisto).filter(
+          (c) =>
+            c.codiceCampagna ||
+            c.descrizione ||
+            c.importoAtteso > 0 ||
+            c.importoIncassato > 0 ||
+            (c.percentualeSuFattura || 0) > 0
         );
   const summary = computeCampaignSummary(cleanedCampaigns);
   const cleanedAccessoryServices = sanitizeAccessoryServices(draft.serviziAccessori);
@@ -4654,12 +4706,16 @@ export async function updateBackOfficeSaleCampaigns(
       .trim()
       .slice(0, 120) || 'Operatore';
 
-  const cleanedCampaigns = sanitizeCampaignItems(nextCampaigns).filter(
+  const cleanedCampaigns = sanitizeCampaignItems(
+    nextCampaigns,
+    sale.importoFatturaAcquisto ?? 0
+  ).filter(
     (c) =>
       c.codiceCampagna ||
       c.descrizione ||
       c.importoAtteso > 0 ||
       c.importoIncassato > 0 ||
+      (c.percentualeSuFattura || 0) > 0 ||
       (c.incassi && c.incassi.length > 0)
   );
   const summary = computeCampaignSummary(cleanedCampaigns);
@@ -5733,6 +5789,15 @@ export function exportBackOfficeSalesToExcel(
         Telaio: s.telaio || '',
         Targa: s.targa || '',
         'Tipo Campagna': BO_CAMPAIGN_TYPE_LABELS[c.tipologia],
+        Gestione:
+          BO_CAMPAIGN_MANAGEMENT_LABELS[
+            c.modalitaGestione === 'AUTOMATICA' ? 'AUTOMATICA' : 'A_RICHIESTA'
+          ],
+        'Modalità Calcolo':
+          c.modalitaCalcolo === 'PERCENTUALE'
+            ? `${c.percentualeSuFattura || 0}% su Fattura Acquisto`
+            : 'Importo fisso',
+        'Fattura Acquisto (€)': s.importoFatturaAcquisto ?? 0,
         'Codice Campagna': c.codiceCampagna || '-',
         Descrizione: c.descrizione,
         'Stato Campagna': BO_CAMPAIGN_STATUS_LABELS[c.stato],

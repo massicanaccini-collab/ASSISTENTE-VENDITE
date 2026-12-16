@@ -18,6 +18,7 @@ import {
   printBackOfficeSingleContract,
 } from '../../services/backOfficePrintService';
 import {
+  BO_CAMPAIGN_MANAGEMENT_LABELS,
   BO_CAMPAIGN_STATUS_LABELS,
   BO_CAMPAIGN_TYPE_LABELS,
   BO_RIPIANAMENTO_SUMMARY_LABELS,
@@ -26,6 +27,7 @@ import {
   MAX_CAMPAIGNS_PER_SALE,
   MAX_TRANCHES_PER_CAMPAIGN,
   canEditBackOfficeSaleForCompany,
+  computeCampaignAmountFromInvoice,
   computeCampaignSummary,
   createEmptyCampaignItem,
   deleteBackOfficeSale,
@@ -44,6 +46,8 @@ import {
   updateBackOfficeSaleCampaigns,
 } from '../../services/backOfficeSalesService';
 import type {
+  BackOfficeCampaignCalcMode,
+  BackOfficeCampaignManagementMode,
   BackOfficeCampaignPaymentItem,
   BackOfficeCampaignType,
   BackOfficeSaleCampaignItem,
@@ -58,6 +62,7 @@ interface BackOfficeCampaignsCollectionWorkspaceProps {
 }
 
 type CollectionViewFilter = 'DA_INCASSARE' | 'SALDATI' | 'TUTTI';
+type CampaignManagementFilter = 'TUTTE' | 'AUTOMATICA' | 'A_RICHIESTA';
 
 interface NewTrancheDraft {
   dataIncasso: string;
@@ -134,6 +139,7 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
 
   // Table filters
   const [viewFilter, setViewFilter] = useState<CollectionViewFilter>('DA_INCASSARE');
+  const [managementFilter, setManagementFilter] = useState<CampaignManagementFilter>('TUTTE');
   const [monthFilter, setMonthFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
@@ -347,8 +353,19 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
     campaignId: string,
     patch: Partial<BackOfficeSaleCampaignItem>
   ) => {
+    const invoiceBase = selectedSale?.importoFatturaAcquisto ?? 0;
     setWorkingCampaigns((prev) =>
-      prev.map((c) => (c.id === campaignId ? { ...c, ...patch } : c))
+      prev.map((c) => {
+        if (c.id !== campaignId) return c;
+        const next: BackOfficeSaleCampaignItem = { ...c, ...patch };
+        if (next.modalitaCalcolo === 'PERCENTUALE') {
+          next.importoAtteso = computeCampaignAmountFromInvoice(
+            invoiceBase,
+            next.percentualeSuFattura ?? 0
+          );
+        }
+        return next;
+      })
     );
     setHasUnsavedMetaChanges(true);
   };
@@ -566,6 +583,15 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
       if (viewFilter === 'DA_INCASSARE' && !hasOpen) return false;
       if (viewFilter === 'SALDATI' && !isSettled) return false;
 
+      if (managementFilter !== 'TUTTE') {
+        const hasMatchingMode = s.campagne.some((c) => {
+          const mode: BackOfficeCampaignManagementMode =
+            c.modalitaGestione === 'AUTOMATICA' ? 'AUTOMATICA' : 'A_RICHIESTA';
+          return mode === managementFilter;
+        });
+        if (!hasMatchingMode) return false;
+      }
+
       if (monthFilter !== 'ALL' && s.meseCompetenza !== monthFilter) return false;
 
       if (!q) return true;
@@ -574,7 +600,11 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
           const trancheDocs = getCampaignIncassiList(c)
             .map((t) => `${t.documentoFiscale} ${t.note}`)
             .join(' ');
-          return `${c.codiceCampagna} ${c.descrizione} ${c.riferimentoNotaCredito} ${trancheDocs}`;
+          const modeLabel =
+            BO_CAMPAIGN_MANAGEMENT_LABELS[
+              c.modalitaGestione === 'AUTOMATICA' ? 'AUTOMATICA' : 'A_RICHIESTA'
+            ];
+          return `${c.codiceCampagna} ${c.descrizione} ${modeLabel} ${c.riferimentoNotaCredito} ${trancheDocs}`;
         })
         .join(' ');
 
@@ -595,7 +625,7 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
         .toLowerCase()
         .includes(q);
     });
-  }, [activeSales, viewFilter, monthFilter, searchQuery]);
+  }, [activeSales, viewFilter, managementFilter, monthFilter, searchQuery]);
 
   return (
     <div className="max-w-[1640px] mx-auto space-y-5">
@@ -884,6 +914,15 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
                       Telaio: <strong className="font-mono text-white">{selectedSale.telaio}</strong>
                     </>
                   ) : null}
+                  {(selectedSale.importoFatturaAcquisto ?? 0) > 0 ? (
+                    <>
+                      <span aria-hidden="true"> · </span>
+                      Fattura Acquisto:{' '}
+                      <strong className="font-mono text-emerald-300">
+                        {formatEuro(selectedSale.importoFatturaAcquisto ?? 0)}
+                      </strong>
+                    </>
+                  ) : null}
                 </div>
               </div>
 
@@ -1026,136 +1065,275 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
                       >
                         {/* Campaign Header & Metadata */}
                         <div className="p-4 space-y-3 bg-white border-b border-slate-200">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono text-xs font-extrabold text-[#0B1F42]">
-                                #{idx + 1} · {c.codiceCampagna || 'SENZA CODICE'}
-                              </span>
-                              <span className="text-xs font-semibold text-slate-500">
-                                {BO_CAMPAIGN_TYPE_LABELS[c.tipologia]}
-                              </span>
-                              <span
-                                className={`text-[11px] font-bold ${
-                                  residuo === 0 && totalIncassato > 0
-                                    ? 'text-emerald-700'
-                                    : totalIncassato > 0
-                                      ? 'text-amber-700'
-                                      : 'text-slate-500'
-                                }`}
-                              >
-                                [{BO_CAMPAIGN_STATUS_LABELS[c.stato]}]
-                              </span>
-                            </div>
+                          {(() => {
+                            const gestione: BackOfficeCampaignManagementMode =
+                              c.modalitaGestione === 'AUTOMATICA' ? 'AUTOMATICA' : 'A_RICHIESTA';
+                            const calcMode: BackOfficeCampaignCalcMode =
+                              c.modalitaCalcolo === 'PERCENTUALE' ? 'PERCENTUALE' : 'IMPORTO_FISSO';
+                            const invoiceBase = selectedSale.importoFatturaAcquisto ?? 0;
+                            const computedFromPct =
+                              calcMode === 'PERCENTUALE'
+                                ? computeCampaignAmountFromInvoice(
+                                    invoiceBase,
+                                    c.percentualeSuFattura ?? 0
+                                  )
+                                : Number(c.importoAtteso) || 0;
 
-                            {canEditActiveCompany && (
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveCampaign(c.id)}
-                                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#B00014] hover:underline cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>Rimuovi</span>
-                              </button>
-                            )}
-                          </div>
+                            return (
+                              <>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="font-mono text-xs font-extrabold text-[#0B1F42]">
+                                      #{idx + 1} · {c.codiceCampagna || 'SENZA CODICE'}
+                                    </span>
+                                    <span className="text-xs font-semibold text-slate-500">
+                                      {BO_CAMPAIGN_TYPE_LABELS[c.tipologia]}
+                                    </span>
+                                    <div
+                                      className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg border border-slate-200"
+                                      role="group"
+                                      aria-label="Modalità gestione campagna"
+                                    >
+                                      {(
+                                        [
+                                          'AUTOMATICA',
+                                          'A_RICHIESTA',
+                                        ] as BackOfficeCampaignManagementMode[]
+                                      ).map((mode) => {
+                                        const active = gestione === mode;
+                                        return (
+                                          <button
+                                            key={mode}
+                                            type="button"
+                                            disabled={!canEditActiveCompany}
+                                            onClick={() =>
+                                              handleUpdateCampaignField(c.id, {
+                                                modalitaGestione: mode,
+                                              })
+                                            }
+                                            className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                                              active
+                                                ? mode === 'AUTOMATICA'
+                                                  ? 'bg-emerald-700 text-white'
+                                                  : 'bg-[#0B1F42] text-white'
+                                                : 'text-slate-600 hover:text-[#0B1F42]'
+                                            }`}
+                                          >
+                                            {BO_CAMPAIGN_MANAGEMENT_LABELS[mode]}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-                            <div>
-                              <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
-                                Tipo Campagna / Premio
-                              </label>
-                              <select
-                                disabled={!canEditActiveCompany}
-                                value={c.tipologia}
-                                onChange={(e) =>
-                                  handleUpdateCampaignField(c.id, {
-                                    tipologia: e.target.value as BackOfficeCampaignType,
-                                  })
-                                }
-                                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-[#0B1F42]"
-                              >
-                                {(
-                                  Object.keys(BO_CAMPAIGN_TYPE_LABELS) as BackOfficeCampaignType[]
-                                ).map((tp) => (
-                                  <option key={tp} value={tp}>
-                                    {BO_CAMPAIGN_TYPE_LABELS[tp]}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
+                                    <div
+                                      className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg border border-slate-200"
+                                      role="group"
+                                      aria-label="Modalità calcolo campagna"
+                                    >
+                                      <button
+                                        type="button"
+                                        disabled={!canEditActiveCompany}
+                                        onClick={() =>
+                                          handleUpdateCampaignField(c.id, {
+                                            modalitaCalcolo: 'IMPORTO_FISSO',
+                                            percentualeSuFattura: 0,
+                                          })
+                                        }
+                                        className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                                          calcMode === 'IMPORTO_FISSO'
+                                            ? 'bg-[#0B1F42] text-white'
+                                            : 'text-slate-600 hover:text-[#0B1F42]'
+                                        }`}
+                                      >
+                                        € Fisso
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={!canEditActiveCompany}
+                                        onClick={() =>
+                                          handleUpdateCampaignField(c.id, {
+                                            modalitaCalcolo: 'PERCENTUALE',
+                                            percentualeSuFattura: c.percentualeSuFattura || 0,
+                                          })
+                                        }
+                                        className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                                          calcMode === 'PERCENTUALE'
+                                            ? 'bg-[#B00014] text-white'
+                                            : 'text-slate-600 hover:text-[#0B1F42]'
+                                        }`}
+                                      >
+                                        % Fatt. Acq.
+                                      </button>
+                                    </div>
 
-                            <div>
-                              <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
-                                Codice Campagna / Premio
-                              </label>
-                              <input
-                                type="text"
-                                disabled={!canEditActiveCompany}
-                                value={c.codiceCampagna}
-                                onChange={(e) =>
-                                  handleUpdateCampaignField(c.id, {
-                                    codiceCampagna: e.target.value.toUpperCase(),
-                                  })
-                                }
-                                placeholder="es. CM-2026-04 / PREMIO-Q4"
-                                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs uppercase text-[#0B1F42]"
-                              />
-                            </div>
+                                    <span
+                                      className={`text-[11px] font-bold ${
+                                        residuo === 0 && totalIncassato > 0
+                                          ? 'text-emerald-700'
+                                          : totalIncassato > 0
+                                            ? 'text-amber-700'
+                                            : 'text-slate-500'
+                                      }`}
+                                    >
+                                      [{BO_CAMPAIGN_STATUS_LABELS[c.stato]}]
+                                    </span>
+                                  </div>
 
-                            <div>
-                              <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
-                                Descrizione
-                              </label>
-                              <input
-                                type="text"
-                                disabled={!canEditActiveCompany}
-                                value={c.descrizione}
-                                onChange={(e) =>
-                                  handleUpdateCampaignField(c.id, { descrizione: e.target.value })
-                                }
-                                placeholder="es. Campagna Stellantis / Premio Trimestrale"
-                                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-[#0B1F42]"
-                              />
-                            </div>
+                                  {canEditActiveCompany && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveCampaign(c.id)}
+                                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#B00014] hover:underline cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <span>Rimuovi</span>
+                                    </button>
+                                  )}
+                                </div>
 
-                            <div>
-                              <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
-                                Importo Previsto (€)
-                              </label>
-                              <input
-                                type="number"
-                                min={0}
-                                step="0.01"
-                                disabled={!canEditActiveCompany}
-                                value={c.importoAtteso || ''}
-                                onChange={(e) =>
-                                  handleUpdateCampaignField(c.id, {
-                                    importoAtteso: parseFloat(e.target.value) || 0,
-                                  })
-                                }
-                                placeholder="0.00"
-                                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs text-right font-bold text-[#0B1F42]"
-                              />
-                            </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                                  <div>
+                                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                                      Tipo Campagna / Premio
+                                    </label>
+                                    <select
+                                      disabled={!canEditActiveCompany}
+                                      value={c.tipologia}
+                                      onChange={(e) =>
+                                        handleUpdateCampaignField(c.id, {
+                                          tipologia: e.target.value as BackOfficeCampaignType,
+                                        })
+                                      }
+                                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-[#0B1F42]"
+                                    >
+                                      {(
+                                        Object.keys(
+                                          BO_CAMPAIGN_TYPE_LABELS
+                                        ) as BackOfficeCampaignType[]
+                                      ).map((tp) => (
+                                        <option key={tp} value={tp}>
+                                          {BO_CAMPAIGN_TYPE_LABELS[tp]}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
 
-                            <div>
-                              <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
-                                Incassato / Residuo
-                              </label>
-                              <div className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-mono text-xs flex items-center justify-between gap-2 tabular-nums">
-                                <span className="font-bold text-emerald-700">
-                                  {formatEuro(totalIncassato)}
-                                </span>
-                                <span
-                                  className={`font-extrabold ${
-                                    residuo > 0 ? 'text-[#B00014]' : 'text-emerald-700'
-                                  }`}
-                                >
-                                  Res {formatEuro(residuo)}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
+                                  <div>
+                                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                                      Codice Campagna / Premio
+                                    </label>
+                                    <input
+                                      type="text"
+                                      disabled={!canEditActiveCompany}
+                                      value={c.codiceCampagna}
+                                      onChange={(e) =>
+                                        handleUpdateCampaignField(c.id, {
+                                          codiceCampagna: e.target.value.toUpperCase(),
+                                        })
+                                      }
+                                      placeholder="es. CM-2026-04 / PREMIO-Q4"
+                                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs uppercase text-[#0B1F42]"
+                                    />
+                                  </div>
+
+                                  <div>
+                                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                                      Descrizione
+                                    </label>
+                                    <input
+                                      type="text"
+                                      disabled={!canEditActiveCompany}
+                                      value={c.descrizione}
+                                      onChange={(e) =>
+                                        handleUpdateCampaignField(c.id, {
+                                          descrizione: e.target.value,
+                                        })
+                                      }
+                                      placeholder="es. Campagna Stellantis / Premio Trimestrale"
+                                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-[#0B1F42]"
+                                    />
+                                  </div>
+
+                                  {calcMode === 'PERCENTUALE' ? (
+                                    <div>
+                                      <label className="block text-[10px] font-bold uppercase text-[#B00014] mb-1">
+                                        % su Fattura Acquisto
+                                      </label>
+                                      <div className="flex items-center gap-1.5">
+                                        <div className="relative flex-1">
+                                          <input
+                                            type="number"
+                                            min={0}
+                                            max={100}
+                                            step="0.01"
+                                            disabled={!canEditActiveCompany}
+                                            value={c.percentualeSuFattura || ''}
+                                            onChange={(e) =>
+                                              handleUpdateCampaignField(c.id, {
+                                                percentualeSuFattura:
+                                                  parseFloat(e.target.value) || 0,
+                                              })
+                                            }
+                                            placeholder="0.00"
+                                            className="w-full pl-2 pr-5 py-1.5 rounded-lg border border-[#B00014]/50 bg-white font-mono text-xs text-right font-bold text-[#0B1F42]"
+                                          />
+                                          <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-500">
+                                            %
+                                          </span>
+                                        </div>
+                                        <span className="font-mono text-xs font-extrabold text-[#0B1F42] whitespace-nowrap tabular-nums">
+                                          = {formatEuro(computedFromPct)}
+                                        </span>
+                                      </div>
+                                      {invoiceBase <= 0 && (
+                                        <p className="text-[10px] font-semibold text-amber-700 mt-1">
+                                          Fattura Acquisto non inserita in Sez. 05 (Venduto).
+                                        </p>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <div>
+                                      <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                                        Importo Previsto (€)
+                                      </label>
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        step="0.01"
+                                        disabled={!canEditActiveCompany}
+                                        value={c.importoAtteso || ''}
+                                        onChange={(e) =>
+                                          handleUpdateCampaignField(c.id, {
+                                            importoAtteso: parseFloat(e.target.value) || 0,
+                                          })
+                                        }
+                                        placeholder="0.00"
+                                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs text-right font-bold text-[#0B1F42]"
+                                      />
+                                    </div>
+                                  )}
+
+                                  <div>
+                                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                                      Incassato / Residuo
+                                    </label>
+                                    <div className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-mono text-xs flex items-center justify-between gap-2 tabular-nums">
+                                      <span className="font-bold text-emerald-700">
+                                        {formatEuro(totalIncassato)}
+                                      </span>
+                                      <span
+                                        className={`font-extrabold ${
+                                          residuo > 0 ? 'text-[#B00014]' : 'text-emerald-700'
+                                        }`}
+                                      >
+                                        Res {formatEuro(residuo)}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+                              </>
+                            );
+                          })()}
                         </div>
 
                         {/* Multi-Tranche Collection History */}
@@ -1493,6 +1671,16 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
 
           <div className="flex flex-wrap items-center gap-2.5">
             <select
+              value={managementFilter}
+              onChange={(e) => setManagementFilter(e.target.value as CampaignManagementFilter)}
+              className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-[#0B1F42]"
+            >
+              <option value="TUTTE">Tutte le campagne (Auto + Rich.)</option>
+              <option value="AUTOMATICA">Solo Campagne Automatiche</option>
+              <option value="A_RICHIESTA">Solo Campagne A richiesta</option>
+            </select>
+
+            <select
               value={monthFilter}
               onChange={(e) => setMonthFilter(e.target.value)}
               className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:border-[#0B1F42]"
@@ -1595,20 +1783,34 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
                         {sale.campagne.length === 0 ? (
                           <span className="text-slate-400">Nessuna voce</span>
                         ) : (
-                          <div className="space-y-0.5">
-                            <div className="font-semibold text-slate-800">
-                              {sale.campagne.length}{' '}
-                              {sale.campagne.length === 1 ? 'voce' : 'voci'} · {totalTranches}{' '}
-                              {totalTranches === 1 ? 'incasso' : 'incassi'} ·{' '}
-                              {BO_RIPIANAMENTO_SUMMARY_LABELS[sale.statoRipianamento]}
-                            </div>
-                            <div
-                              className="text-[11px] text-slate-500 truncate"
-                              title={docsSummary || 'Nessun documento fiscale registrato'}
-                            >
-                              {docsSummary || 'Doc. fiscale non inserito'}
-                            </div>
-                          </div>
+                          (() => {
+                            const autoCount = sale.campagne.filter(
+                              (c) => c.modalitaGestione === 'AUTOMATICA'
+                            ).length;
+                            const reqCount = sale.campagne.length - autoCount;
+                            const modeSummary = [
+                              autoCount > 0 ? `${autoCount} Auto` : '',
+                              reqCount > 0 ? `${reqCount} A rich.` : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ');
+                            return (
+                              <div className="space-y-0.5">
+                                <div className="font-semibold text-slate-800">
+                                  {sale.campagne.length}{' '}
+                                  {sale.campagne.length === 1 ? 'voce' : 'voci'} ({modeSummary}) ·{' '}
+                                  {totalTranches} {totalTranches === 1 ? 'incasso' : 'incassi'} ·{' '}
+                                  {BO_RIPIANAMENTO_SUMMARY_LABELS[sale.statoRipianamento]}
+                                </div>
+                                <div
+                                  className="text-[11px] text-slate-500 truncate"
+                                  title={docsSummary || 'Nessun documento fiscale registrato'}
+                                >
+                                  {docsSummary || 'Doc. fiscale non inserito'}
+                                </div>
+                              </div>
+                            );
+                          })()
                         )}
                       </td>
                       <td className="py-3 px-4 align-top text-right font-mono font-bold text-[#0B1F42] tabular-nums">

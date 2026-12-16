@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { printBackOfficeSingleContract } from '../../services/backOfficePrintService';
 import {
+  BO_CAMPAIGN_MANAGEMENT_LABELS,
   BO_CAMPAIGN_TYPE_LABELS,
   BO_DEFAULT_ACCESSORY_SERVICES,
   BO_FINANZIARIA_OPTIONS,
@@ -35,6 +36,7 @@ import {
   MAX_CAMPAIGNS_PER_SALE,
   computeAccessoryServiceMargin,
   computeAccessoryServicesSummary,
+  computeCampaignAmountFromInvoice,
   createAccessoryServiceFromPreset,
   createCustomAccessoryServiceItem,
   createEmptyCampaignItem,
@@ -49,6 +51,8 @@ import {
 import type {
   BackOfficeAccessoryServiceItem,
   BackOfficeAccessoryServiceMode,
+  BackOfficeCampaignCalcMode,
+  BackOfficeCampaignManagementMode,
   BackOfficeCampaignType,
   BackOfficeCatalogAccessoryServiceItem,
   BackOfficeCatalogModelItem,
@@ -331,6 +335,26 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
     }));
   };
 
+  const handlePurchaseInvoiceChange = (rawValue: string) => {
+    const parsed = parseFloat(rawValue);
+    const nextInvoice = Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 100) / 100 : 0;
+    setDraft((prev) => ({
+      ...prev,
+      importoFatturaAcquisto: nextInvoice,
+      campagne: (prev.campagne || []).map((c) =>
+        c.modalitaCalcolo === 'PERCENTUALE'
+          ? {
+              ...c,
+              importoAtteso: computeCampaignAmountFromInvoice(
+                nextInvoice,
+                c.percentualeSuFattura ?? 0
+              ),
+            }
+          : c
+      ),
+    }));
+  };
+
   const handleAddCampaignRow = () => {
     if (!canEdit || (draft.campagne || []).length >= MAX_CAMPAIGNS_PER_SALE) return;
     setDraft((prev) => ({
@@ -345,7 +369,18 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
   ) => {
     setDraft((prev) => ({
       ...prev,
-      campagne: (prev.campagne || []).map((c) => (c.id === campaignId ? { ...c, ...patch } : c)),
+      campagne: (prev.campagne || []).map((c) => {
+        if (c.id !== campaignId) return c;
+        const next: BackOfficeSaleCampaignItem = { ...c, ...patch };
+        if (next.modalitaCalcolo === 'PERCENTUALE') {
+          const pct = Number(next.percentualeSuFattura) || 0;
+          next.importoAtteso = computeCampaignAmountFromInvoice(
+            prev.importoFatturaAcquisto || 0,
+            pct
+          );
+        }
+        return next;
+      }),
     }));
   };
 
@@ -2314,15 +2349,16 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
             <>
               <fieldset className="border-2 border-[#0B1F42]/20 bg-slate-50/60 rounded-2xl p-4 sm:p-5 space-y-3.5">
                 <legend className="px-2 text-xs font-display font-extrabold uppercase tracking-wider text-[#0B1F42]">
-                  05. OCF — Data e Numero OCF
+                  05. OCF — Data, Numero OCF &amp; Importo Fattura Acquisto
                 </legend>
 
                 <p className="text-[11px] text-slate-600">
-                  Inserisci i riferimenti dell’Ordine Cliente Finale / Ordine Casa Madre associati
-                  al contratto.
+                  Inserisci i riferimenti OCF e l’Importo Fattura Acquisto del veicolo (utilizzato
+                  anche come base di calcolo per eventuali campagne in percentuale nella Sezione
+                  06).
                 </p>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                   <div>
                     <label className="block text-[11px] font-bold text-[#0B1F42] mb-1">
                       Data OCF
@@ -2350,6 +2386,22 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                       }
                       placeholder="es. OCF-2026/00145"
                       className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs font-bold uppercase text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#0B1F42] mb-1">
+                      Importo Fattura Acquisto (€)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      disabled={!canEdit}
+                      value={draft.importoFatturaAcquisto || ''}
+                      onChange={(e) => handlePurchaseInvoiceChange(e.target.value)}
+                      placeholder="0.00"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs font-bold text-right text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
                     />
                   </div>
                 </div>
@@ -2380,9 +2432,9 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                   <>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-[11px] text-slate-600">
-                        Accantona qui le campagne Casa Madre, premi permuta/rottamazione e
-                        ripianamenti previsti sul contratto (gli incassi effettivi si registrano in{' '}
-                        <strong>c) Incasso Campagne e Premi</strong>).
+                        Accantona le campagne distinguendo tra <strong>Automatica</strong> e{' '}
+                        <strong>A richiesta</strong>, inserendo un importo fisso (€) oppure una{' '}
+                        <strong>percentuale (%)</strong> calcolata sull’Importo Fattura Acquisto.
                       </p>
                       <div className="flex items-center gap-3">
                         <div className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
@@ -2410,109 +2462,244 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                         inserire gli importi previsti da incassare.
                       </div>
                     ) : (
-                      <div className="space-y-2.5">
-                        {(draft.campagne || []).map((c, idx) => (
-                          <div
-                            key={c.id}
-                            className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-mono text-[11px] font-extrabold text-[#0B1F42]">
-                                Campagna #{idx + 1}
-                              </span>
-                              {canEdit && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveCampaignRow(c.id)}
-                                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#B00014] hover:underline cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  <span>Rimuovi</span>
-                                </button>
-                              )}
+                      <div className="space-y-3">
+                        {(draft.campagne || []).map((c, idx) => {
+                          const gestione: BackOfficeCampaignManagementMode =
+                            c.modalitaGestione === 'AUTOMATICA' ? 'AUTOMATICA' : 'A_RICHIESTA';
+                          const calcMode: BackOfficeCampaignCalcMode =
+                            c.modalitaCalcolo === 'PERCENTUALE' ? 'PERCENTUALE' : 'IMPORTO_FISSO';
+                          const invoiceAmount = Number(draft.importoFatturaAcquisto) || 0;
+                          const calculatedAmount =
+                            calcMode === 'PERCENTUALE'
+                              ? computeCampaignAmountFromInvoice(
+                                  invoiceAmount,
+                                  c.percentualeSuFattura ?? 0
+                                )
+                              : Number(c.importoAtteso) || 0;
+
+                          return (
+                            <div
+                              key={c.id}
+                              className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/80">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-mono text-[11px] font-extrabold text-[#0B1F42]">
+                                    Campagna #{idx + 1}
+                                  </span>
+
+                                  <div
+                                    className="inline-flex items-center p-0.5 bg-white rounded-lg border border-slate-300"
+                                    role="group"
+                                    aria-label="Modalità gestione campagna"
+                                  >
+                                    {(
+                                      ['AUTOMATICA', 'A_RICHIESTA'] as BackOfficeCampaignManagementMode[]
+                                    ).map((mode) => {
+                                      const active = gestione === mode;
+                                      return (
+                                        <button
+                                          key={mode}
+                                          type="button"
+                                          disabled={!canEdit}
+                                          onClick={() =>
+                                            handleUpdateCampaignRow(c.id, {
+                                              modalitaGestione: mode,
+                                            })
+                                          }
+                                          className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                                            active
+                                              ? mode === 'AUTOMATICA'
+                                                ? 'bg-emerald-700 text-white'
+                                                : 'bg-[#0B1F42] text-white'
+                                              : 'text-slate-600 hover:text-[#0B1F42]'
+                                          }`}
+                                        >
+                                          {BO_CAMPAIGN_MANAGEMENT_LABELS[mode]}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+
+                                  <div
+                                    className="inline-flex items-center p-0.5 bg-white rounded-lg border border-slate-300"
+                                    role="group"
+                                    aria-label="Modalità calcolo campagna"
+                                  >
+                                    <button
+                                      type="button"
+                                      disabled={!canEdit}
+                                      onClick={() =>
+                                        handleUpdateCampaignRow(c.id, {
+                                          modalitaCalcolo: 'IMPORTO_FISSO',
+                                          percentualeSuFattura: 0,
+                                        })
+                                      }
+                                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                                        calcMode === 'IMPORTO_FISSO'
+                                          ? 'bg-[#0B1F42] text-white'
+                                          : 'text-slate-600 hover:text-[#0B1F42]'
+                                      }`}
+                                    >
+                                      € Importo fisso
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={!canEdit}
+                                      onClick={() =>
+                                        handleUpdateCampaignRow(c.id, {
+                                          modalitaCalcolo: 'PERCENTUALE',
+                                          percentualeSuFattura: c.percentualeSuFattura || 0,
+                                        })
+                                      }
+                                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                                        calcMode === 'PERCENTUALE'
+                                          ? 'bg-[#B00014] text-white'
+                                          : 'text-slate-600 hover:text-[#0B1F42]'
+                                      }`}
+                                    >
+                                      % su Fattura Acquisto
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {canEdit && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveCampaignRow(c.id)}
+                                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#B00014] hover:underline cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Rimuovi</span>
+                                  </button>
+                                )}
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                                <div>
+                                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                                    Tipologia
+                                  </label>
+                                  <select
+                                    disabled={!canEdit}
+                                    value={c.tipologia}
+                                    onChange={(e) =>
+                                      handleUpdateCampaignRow(c.id, {
+                                        tipologia: e.target.value as BackOfficeCampaignType,
+                                      })
+                                    }
+                                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-[#0B1F42] disabled:bg-slate-50"
+                                  >
+                                    {(
+                                      Object.keys(BO_CAMPAIGN_TYPE_LABELS) as BackOfficeCampaignType[]
+                                    ).map((tp) => (
+                                      <option key={tp} value={tp}>
+                                        {BO_CAMPAIGN_TYPE_LABELS[tp]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                <div>
+                                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                                    Codice Campagna
+                                  </label>
+                                  <input
+                                    type="text"
+                                    disabled={!canEdit}
+                                    value={c.codiceCampagna}
+                                    onChange={(e) =>
+                                      handleUpdateCampaignRow(c.id, {
+                                        codiceCampagna: e.target.value.toUpperCase(),
+                                      })
+                                    }
+                                    placeholder="es. CMP-2026-04"
+                                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs uppercase text-[#0B1F42] disabled:bg-slate-50"
+                                  />
+                                </div>
+
+                                <div>
+                                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                                    Descrizione
+                                  </label>
+                                  <input
+                                    type="text"
+                                    disabled={!canEdit}
+                                    value={c.descrizione}
+                                    onChange={(e) =>
+                                      handleUpdateCampaignRow(c.id, { descrizione: e.target.value })
+                                    }
+                                    placeholder="es. Campagna Casa Madre / Permuta"
+                                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-[#0B1F42] disabled:bg-slate-50"
+                                  />
+                                </div>
+
+                                {calcMode === 'PERCENTUALE' ? (
+                                  <div>
+                                    <label className="block text-[10px] font-bold uppercase text-[#B00014] mb-1">
+                                      % su Fattura Acquisto
+                                    </label>
+                                    <div className="flex items-center gap-1.5">
+                                      <div className="relative flex-1">
+                                        <input
+                                          type="number"
+                                          min={0}
+                                          max={100}
+                                          step="0.01"
+                                          disabled={!canEdit}
+                                          value={c.percentualeSuFattura || ''}
+                                          onChange={(e) =>
+                                            handleUpdateCampaignRow(c.id, {
+                                              percentualeSuFattura:
+                                                parseFloat(e.target.value) || 0,
+                                            })
+                                          }
+                                          placeholder="0.00"
+                                          className="w-full pl-2.5 pr-6 py-1.5 rounded-lg border border-[#B00014]/50 bg-white font-mono text-xs text-right font-bold text-[#0B1F42] disabled:bg-slate-50"
+                                        />
+                                        <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-500">
+                                          %
+                                        </span>
+                                      </div>
+                                      <div
+                                        className="px-2 py-1.5 rounded-lg bg-white border border-slate-200 font-mono text-xs font-extrabold text-[#0B1F42] whitespace-nowrap tabular-nums"
+                                        title="Importo calcolato su Importo Fattura Acquisto"
+                                      >
+                                        = {formatEuro(calculatedAmount)}
+                                      </div>
+                                    </div>
+                                    {invoiceAmount <= 0 && (
+                                      <p className="text-[10px] font-semibold text-amber-700 mt-1">
+                                        Inserisci l’Importo Fattura Acquisto in Sezione 05 per il
+                                        calcolo automatico.
+                                      </p>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <div>
+                                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                                      Importo Accantonato (€)
+                                    </label>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step="0.01"
+                                      disabled={!canEdit}
+                                      value={c.importoAtteso || ''}
+                                      onChange={(e) =>
+                                        handleUpdateCampaignRow(c.id, {
+                                          importoAtteso: parseFloat(e.target.value) || 0,
+                                        })
+                                      }
+                                      placeholder="0.00"
+                                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs text-right font-bold text-[#0B1F42] disabled:bg-slate-50"
+                                    />
+                                  </div>
+                                )}
+                              </div>
                             </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                              <div>
-                                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
-                                  Tipologia
-                                </label>
-                                <select
-                                  disabled={!canEdit}
-                                  value={c.tipologia}
-                                  onChange={(e) =>
-                                    handleUpdateCampaignRow(c.id, {
-                                      tipologia: e.target.value as BackOfficeCampaignType,
-                                    })
-                                  }
-                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-[#0B1F42] disabled:bg-slate-50"
-                                >
-                                  {(
-                                    Object.keys(BO_CAMPAIGN_TYPE_LABELS) as BackOfficeCampaignType[]
-                                  ).map((tp) => (
-                                    <option key={tp} value={tp}>
-                                      {BO_CAMPAIGN_TYPE_LABELS[tp]}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-
-                              <div>
-                                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
-                                  Codice Campagna
-                                </label>
-                                <input
-                                  type="text"
-                                  disabled={!canEdit}
-                                  value={c.codiceCampagna}
-                                  onChange={(e) =>
-                                    handleUpdateCampaignRow(c.id, {
-                                      codiceCampagna: e.target.value.toUpperCase(),
-                                    })
-                                  }
-                                  placeholder="es. CMP-2026-04"
-                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs uppercase text-[#0B1F42] disabled:bg-slate-50"
-                                />
-                              </div>
-
-                              <div>
-                                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
-                                  Descrizione
-                                </label>
-                                <input
-                                  type="text"
-                                  disabled={!canEdit}
-                                  value={c.descrizione}
-                                  onChange={(e) =>
-                                    handleUpdateCampaignRow(c.id, { descrizione: e.target.value })
-                                  }
-                                  placeholder="es. Campagna Casa Madre / Permuta"
-                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-[#0B1F42] disabled:bg-slate-50"
-                                />
-                              </div>
-
-                              <div>
-                                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
-                                  Importo Accantonato (€)
-                                </label>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  step="0.01"
-                                  disabled={!canEdit}
-                                  value={c.importoAtteso || ''}
-                                  onChange={(e) =>
-                                    handleUpdateCampaignRow(c.id, {
-                                      importoAtteso: parseFloat(e.target.value) || 0,
-                                    })
-                                  }
-                                  placeholder="0.00"
-                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs text-right font-bold text-[#0B1F42] disabled:bg-slate-50"
-                                />
-                              </div>
-                            </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </>
@@ -2620,27 +2807,6 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                       className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs font-bold uppercase text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
                     />
                   </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      Fattura Acquisto € (opz.)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      disabled={!canEdit}
-                      value={draft.importoFatturaAcquisto || ''}
-                      onChange={(e) =>
-                        setDraft((p) => ({
-                          ...p,
-                          importoFatturaAcquisto: parseFloat(e.target.value) || 0,
-                        }))
-                      }
-                      placeholder="0.00"
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs text-right text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
-                    />
-                  </div>
                 </div>
               </fieldset>
 
@@ -2686,10 +2852,44 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                         key={c.id}
                         className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-[11px] font-extrabold text-[#0B1F42]">
-                            Campagna #{idx + 1}
-                          </span>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-[11px] font-extrabold text-[#0B1F42]">
+                              Campagna #{idx + 1}
+                            </span>
+                            <div
+                              className="inline-flex items-center p-0.5 bg-white rounded-lg border border-slate-300"
+                              role="group"
+                              aria-label="Modalità gestione campagna"
+                            >
+                              {(
+                                ['AUTOMATICA', 'A_RICHIESTA'] as BackOfficeCampaignManagementMode[]
+                              ).map((mode) => {
+                                const currentMode: BackOfficeCampaignManagementMode =
+                                  c.modalitaGestione === 'AUTOMATICA' ? 'AUTOMATICA' : 'A_RICHIESTA';
+                                const active = currentMode === mode;
+                                return (
+                                  <button
+                                    key={mode}
+                                    type="button"
+                                    disabled={!canEdit}
+                                    onClick={() =>
+                                      handleUpdateCampaignRow(c.id, { modalitaGestione: mode })
+                                    }
+                                    className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                                      active
+                                        ? mode === 'AUTOMATICA'
+                                          ? 'bg-emerald-700 text-white'
+                                          : 'bg-[#0B1F42] text-white'
+                                        : 'text-slate-600 hover:text-[#0B1F42]'
+                                    }`}
+                                  >
+                                    {BO_CAMPAIGN_MANAGEMENT_LABELS[mode]}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
                           {canEdit && (
                             <button
                               type="button"
