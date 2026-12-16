@@ -201,7 +201,7 @@ export const OPERATIONAL_MANUAL_SECTIONS: ManualSection[] = [
         title: 'Salva in Bozza o completa i documenti',
         actor: 'Venditore',
         description:
-          'Puoi salvare la pratica in stato "Bozza" se mancano alcuni dati o allegati e riprenderla in seguito. Carica le scansioni nelle 4 cartelle dedicate: Anagrafici, Reddito, SECCI e Altri Documenti.',
+          'Puoi salvare la pratica in stato "Bozza" se mancano alcuni dati o allegati e riprenderla in seguito. Carica le scansioni nelle 5 cartelle dedicate: Anagrafici, Reddito, SECCI, Privacy (obbligatoria tranne per Stellantis) e Altri Documenti.',
       },
       {
         title: 'Invia per Valutazione',

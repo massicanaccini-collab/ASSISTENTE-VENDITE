@@ -1844,9 +1844,10 @@
             "DOCUMENTI_ANAGRAFICI": { "type": "integer" },
             "DOCUMENTI_DI_REDDITO": { "type": "integer" },
             "SECCI": { "type": "integer" },
+            "PRIVACY": { "type": "integer" },
             "ALTRI_DOCUMENTI": { "type": "integer" }
           },
-          "required": ["DOCUMENTI_ANAGRAFICI", "DOCUMENTI_DI_REDDITO", "SECCI", "ALTRI_DOCUMENTI"]
+          "required": ["DOCUMENTI_ANAGRAFICI", "DOCUMENTI_DI_REDDITO", "SECCI", "PRIVACY", "ALTRI_DOCUMENTI"]
         },
         "totalDocsCount": {
           "type": "integer"
@@ -1910,7 +1911,7 @@
     },
     "FinancingApplicationDocument": {
       "title": "FinancingApplicationDocument",
-      "description": "Documento scannerizzato o allegato PDF/immagine caricato in una delle 3 categorie della pratica di finanziamento.",
+      "description": "Documento scannerizzato o allegato PDF/immagine caricato in una delle 5 categorie della pratica di finanziamento (Anagrafici, Reddito, SECCI, Privacy, Altri Documenti).",
       "type": "object",
       "properties": {
         "id": {
@@ -1925,7 +1926,7 @@
         },
         "category": {
           "type": "string",
-          "enum": ["DOCUMENTI_ANAGRAFICI", "DOCUMENTI_DI_REDDITO", "SECCI", "ALTRI_DOCUMENTI"]
+          "enum": ["DOCUMENTI_ANAGRAFICI", "DOCUMENTI_DI_REDDITO", "SECCI", "PRIVACY", "ALTRI_DOCUMENTI"]
         },
         "fileName": {
           "type": "string",

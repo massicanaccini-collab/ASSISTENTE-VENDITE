@@ -23,6 +23,8 @@ import { getFinancingEvaluatorLabelsForCompany } from '../constants/packages';
 import {
   FINANCING_STATUS_META,
   deleteFinancingApplicationDocument,
+  isPrivacyDocumentMandatory,
+  isStellantisFinanziaria,
   mapConcessionariaToCompany,
   saveFinancingApplicationDraft,
   submitFinancingApplicationForEvaluation,
@@ -1073,6 +1075,7 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
       DOCUMENTI_ANAGRAFICI: 0,
       DOCUMENTI_DI_REDDITO: 0,
       SECCI: 0,
+      PRIVACY: 0,
       ALTRI_DOCUMENTI: 0,
     };
     documents.forEach((d) => {
@@ -1240,11 +1243,30 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
 
   const isFormComplete = missingFields.length === 0;
   const hasSecciDoc = liveDocCounts.SECCI > 0;
+  const hasPrivacyDoc = liveDocCounts.PRIVACY > 0;
+  const isStellantis = isStellantisFinanziaria(
+    form.societaFinanziaria,
+    form.societaFinanziariaAltro
+  );
+  const privacyMandatoryForFinanziaria = isPrivacyDocumentMandatory(
+    form.societaFinanziaria,
+    form.societaFinanziariaAltro
+  );
   const isAlreadySubmittedEdit = Boolean(savedApp && savedApp.status !== 'BOZZA');
   const requireSecciForSubmit =
     !savedApp || savedApp.status === 'BOZZA' || (savedApp.docCounts?.SECCI ?? 0) > 0;
+  const requirePrivacyForSubmit =
+    privacyMandatoryForFinanziaria &&
+    (!savedApp ||
+      savedApp.status === 'BOZZA' ||
+      (savedApp.docCounts?.PRIVACY ?? 0) > 0 ||
+      isStellantisFinanziaria(savedApp.societaFinanziaria));
+  const missingMandatoryDocLabels: string[] = [
+    ...(requireSecciForSubmit && !hasSecciDoc ? ['SECCI'] : []),
+    ...(requirePrivacyForSubmit && !hasPrivacyDoc ? ['Privacy'] : []),
+  ];
   const hasRequiredDocsForSubmit =
-    totalUploadedDocs > 0 && (!requireSecciForSubmit || hasSecciDoc);
+    totalUploadedDocs > 0 && missingMandatoryDocLabels.length === 0;
   const canSubmitForEvaluation =
     Boolean(savedApp) && hasRequiredDocsForSubmit && isFormComplete;
   const autoSendOnModify =
@@ -1353,9 +1375,21 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
       setActionError('Carica almeno un documento pratica prima di inviare per valutazione.');
       return;
     }
+    if (requireSecciForSubmit && !hasSecciDoc && requirePrivacyForSubmit && !hasPrivacyDoc) {
+      setActionError(
+        'È obbligatorio caricare sia il documento SECCI sia il documento Privacy prima di inviare la pratica per valutazione.'
+      );
+      return;
+    }
     if (requireSecciForSubmit && !hasSecciDoc) {
       setActionError(
         'È obbligatorio caricare il documento SECCI prima di inviare la pratica per valutazione.'
+      );
+      return;
+    }
+    if (requirePrivacyForSubmit && !hasPrivacyDoc) {
+      setActionError(
+        'È obbligatorio caricare il documento Privacy prima di inviare la pratica per valutazione (richiesto per tutte le finanziarie tranne Stellantis).'
       );
       return;
     }
@@ -1429,7 +1463,7 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
               ) : (
                 <>
                   1. Compila e <strong>Salva</strong> la pratica · 2.{' '}
-                  <strong>Carica Documenti Pratica</strong> (Anagrafici, Reddito, SECCI, Altri) · 3.{' '}
+                  <strong>Carica Documenti Pratica</strong> (Anagrafici, Reddito, SECCI, Privacy, Altri) · 3.{' '}
                   <strong>Invia per Valutazione Pratica</strong> a{' '}
                   <strong className="text-[#0B1F42]">{targetEvaluatorsLabel}</strong>.
                 </>
@@ -1576,13 +1610,21 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
           <div className="mt-4 pt-4 border-t border-slate-100 flex items-center gap-2 text-xs font-semibold text-emerald-700">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>
-              {savedApp && totalUploadedDocs > 0 && hasSecciDoc
-                ? `Istruttoria completa e ${totalUploadedDocs} documenti caricati (SECCI presente) — pronta per l’invio a ${targetEvaluatorsLabel}.`
-                : savedApp && totalUploadedDocs > 0 && !hasSecciDoc
-                  ? 'Istruttoria completa — carica obbligatoriamente il documento SECCI per attivare l’invio in valutazione.'
+              {savedApp && hasRequiredDocsForSubmit
+                ? `Istruttoria completa e ${totalUploadedDocs} documenti caricati (${
+                    requirePrivacyForSubmit ? 'SECCI e Privacy presenti' : 'SECCI presente'
+                  }) — pronta per l’invio a ${targetEvaluatorsLabel}.`
+                : savedApp && totalUploadedDocs > 0 && missingMandatoryDocLabels.length > 0
+                  ? `Istruttoria completa — carica obbligatoriamente ${missingMandatoryDocLabels.join(
+                      ' e '
+                    )} per attivare l’invio in valutazione.`
                   : savedApp
-                    ? 'Istruttoria salvata e completa — carica ora i documenti pratica (SECCI obbligatorio) per abilitare l’invio in valutazione.'
-                    : 'Tutti i campi obbligatori compilati — clicca "Salva" e poi "Carica Documenti Pratica" (SECCI obbligatorio).'}
+                    ? `Istruttoria salvata e completa — carica ora i documenti pratica (${
+                        isStellantis ? 'SECCI obbligatorio' : 'SECCI e Privacy obbligatori'
+                      }) per abilitare l’invio in valutazione.`
+                    : `Tutti i campi obbligatori compilati — clicca "Salva" e poi "Carica Documenti Pratica" (${
+                        isStellantis ? 'SECCI obbligatorio' : 'SECCI e Privacy obbligatori'
+                      }).`}
             </span>
           </div>
         )}
@@ -2884,7 +2926,7 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
         </div>
       </section>
 
-      {/* Section 07: Caricamento Documenti Pratica (4 Categorie) + INVIA PER VALUTAZIONE PRATICA */}
+      {/* Section 07: Caricamento Documenti Pratica (5 Categorie) + INVIA PER VALUTAZIONE PRATICA */}
       {(showDocsSection || savedApp) && (
         <section
           ref={docsSectionRef}
@@ -2897,8 +2939,9 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
                 <span>07. Carica Documenti Pratica</span>
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Carica le scansioni o foto dei documenti suddivisi nelle 4 sezioni: Documenti
-                Anagrafici, Documenti di Reddito, SECCI e Altri Documenti.
+                Carica le scansioni o foto dei documenti suddivisi nelle 5 sezioni: Documenti
+                Anagrafici, Documenti di Reddito, SECCI, Privacy (obbligatoria tranne Stellantis) e
+                Altri Documenti.
               </p>
             </div>
             {savedApp && (
@@ -2912,6 +2955,9 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
             documents={documents}
             loadingDocs={loadingDocs}
             readOnly={false}
+            societaFinanziaria={form.societaFinanziaria}
+            societaFinanziariaAltro={form.societaFinanziariaAltro}
+            requirePrivacy={requirePrivacyForSubmit}
             lockedReason={
               !savedApp
                 ? 'Salva prima la pratica cliccando su "Salva Pratica" per abilitare il caricamento dei documenti.'
@@ -2928,7 +2974,11 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
                 <div className="font-display text-sm font-extrabold text-[#0B1F42]">
                   Pratica {savedApp.protocollo} con {totalUploadedDocs}{' '}
                   {totalUploadedDocs === 1 ? 'documento allegato' : 'documenti allegati'}
-                  {hasSecciDoc ? ' (SECCI caricato)' : ''}
+                  {hasSecciDoc && hasPrivacyDoc
+                    ? ' (SECCI e Privacy caricati)'
+                    : hasSecciDoc
+                      ? ' (SECCI caricato)'
+                      : ''}
                 </div>
                 <p className="text-xs text-slate-700 leading-relaxed">
                   Destinatario valutazione ({form.concessionaria}):{' '}
@@ -2961,12 +3011,20 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
                 </span>
               </button>
             </div>
-          ) : savedApp && totalUploadedDocs > 0 && requireSecciForSubmit && !hasSecciDoc ? (
+          ) : savedApp && totalUploadedDocs > 0 && missingMandatoryDocLabels.length > 0 ? (
             <div className="pt-4 border-t border-amber-200 bg-amber-50/90 -mx-5 sm:-mx-6 -mb-5 sm:-mb-6 px-5 sm:px-6 py-4 rounded-b-2xl flex items-start gap-2.5 text-xs text-amber-950">
               <Lock className="w-4 h-4 text-[#B00014] shrink-0 mt-0.5" />
               <span>
-                <strong className="text-[#B00014]">SECCI obbligatorio mancante:</strong> carica il
-                documento nella sezione <strong>SECCI</strong> per attivare il pulsante{' '}
+                <strong className="text-[#B00014]">
+                  {missingMandatoryDocLabels.length > 1
+                    ? 'Documenti obbligatori mancanti (SECCI e Privacy):'
+                    : `${missingMandatoryDocLabels[0]} obbligatorio mancante:`}
+                </strong>{' '}
+                carica{' '}
+                {missingMandatoryDocLabels.length > 1
+                  ? 'i documenti nelle sezioni '
+                  : 'il documento nella sezione '}
+                <strong>{missingMandatoryDocLabels.join(' e ')}</strong> per attivare il pulsante{' '}
                 <strong>INVIA PER VALUTAZIONE PRATICA</strong>.
               </span>
             </div>
@@ -2975,8 +3033,13 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
               <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               <span>
                 Il pulsante <strong>INVIA PER VALUTAZIONE PRATICA</strong> apparirà automaticamente
-                non appena avrai salvato la pratica e caricato i documenti necessari (incluso il{' '}
-                <strong className="text-[#B00014]">SECCI obbligatorio</strong>).
+                non appena avrai salvato la pratica e caricato i documenti necessari (inclusi{' '}
+                <strong className="text-[#B00014]">
+                  {isStellantis
+                    ? 'SECCI obbligatorio'
+                    : 'SECCI e Privacy obbligatori (Privacy non richiesta per Stellantis)'}
+                </strong>
+                ).
               </span>
             </div>
           )}

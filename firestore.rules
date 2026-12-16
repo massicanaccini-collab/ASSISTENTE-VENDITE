@@ -2664,18 +2664,24 @@ service cloud.firestore {
       ];
     }
 
+    function isStellantisFinancingLabel(label) {
+      return label is string && label.lower().matches('.*stellantis.*');
+    }
+
     function isValidFinancingDocCounts(dc, total) {
       let secci = ('SECCI' in dc) ? dc.SECCI : 0;
+      let privacy = ('PRIVACY' in dc) ? dc.PRIVACY : 0;
       return dc is map
         && dc.keys().hasAll(['DOCUMENTI_ANAGRAFICI', 'DOCUMENTI_DI_REDDITO', 'ALTRI_DOCUMENTI'])
-        && dc.keys().hasOnly(['DOCUMENTI_ANAGRAFICI', 'DOCUMENTI_DI_REDDITO', 'SECCI', 'ALTRI_DOCUMENTI'])
+        && dc.keys().hasOnly(['DOCUMENTI_ANAGRAFICI', 'DOCUMENTI_DI_REDDITO', 'SECCI', 'PRIVACY', 'ALTRI_DOCUMENTI'])
         && dc.DOCUMENTI_ANAGRAFICI is int && dc.DOCUMENTI_ANAGRAFICI >= 0 && dc.DOCUMENTI_ANAGRAFICI <= 50
         && dc.DOCUMENTI_DI_REDDITO is int && dc.DOCUMENTI_DI_REDDITO >= 0 && dc.DOCUMENTI_DI_REDDITO <= 50
         && secci is int && secci >= 0 && secci <= 50
+        && privacy is int && privacy >= 0 && privacy <= 50
         && dc.ALTRI_DOCUMENTI is int && dc.ALTRI_DOCUMENTI >= 0 && dc.ALTRI_DOCUMENTI <= 50
         && total is int
-        && total == dc.DOCUMENTI_ANAGRAFICI + dc.DOCUMENTI_DI_REDDITO + secci + dc.ALTRI_DOCUMENTI
-        && total <= 200;
+        && total == dc.DOCUMENTI_ANAGRAFICI + dc.DOCUMENTI_DI_REDDITO + secci + privacy + dc.ALTRI_DOCUMENTI
+        && total <= 250;
     }
 
     function isValidFinancingEvaluatorsForCompany(company, emails) {
@@ -2780,6 +2786,24 @@ service cloud.firestore {
                 )
               )
             )
+            && (
+              isStellantisFinancingLabel(d.societaFinanziaria)
+              || (
+                (e.status == 'BOZZA' || isStellantisFinancingLabel(e.societaFinanziaria))
+                && ('PRIVACY' in d.docCounts)
+                && d.docCounts.PRIVACY is int
+                && d.docCounts.PRIVACY >= 1
+              )
+              || (
+                e.status == 'IN_VALUTAZIONE'
+                && !isStellantisFinancingLabel(e.societaFinanziaria)
+                && (
+                  !('PRIVACY' in e.docCounts)
+                  || e.docCounts.PRIVACY == 0
+                  || (('PRIVACY' in d.docCounts) && d.docCounts.PRIVACY is int && d.docCounts.PRIVACY >= 1)
+                )
+              )
+            )
             && d.submittedAt == request.time
             && diff.hasOnly([
               'status', 'company', 'societa', 'clienteLabel', 'tipologiaCliente', 'veicoloLabel',
@@ -2837,7 +2861,7 @@ service cloud.firestore {
         ])
         && d.id == docId
         && d.applicationId == applicationId
-        && d.category in ['DOCUMENTI_ANAGRAFICI', 'DOCUMENTI_DI_REDDITO', 'SECCI', 'ALTRI_DOCUMENTI']
+        && d.category in ['DOCUMENTI_ANAGRAFICI', 'DOCUMENTI_DI_REDDITO', 'SECCI', 'PRIVACY', 'ALTRI_DOCUMENTI']
         && d.fileName is string && d.fileName.size() >= 1 && d.fileName.size() <= 180
         && d.mimeType in ['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
         && d.sizeBytes is int && d.sizeBytes >= 1 && d.sizeBytes <= 4194304

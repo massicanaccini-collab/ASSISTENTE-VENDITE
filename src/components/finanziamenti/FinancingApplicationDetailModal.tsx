@@ -390,7 +390,7 @@ export const FinancingApplicationDetailModal: React.FC<FinancingApplicationDetai
             </div>
           </section>
 
-          {/* Uploaded Documents Section (3 Categories) */}
+          {/* Uploaded Documents Section (5 Categories) */}
           <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
             <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
@@ -407,6 +407,7 @@ export const FinancingApplicationDetailModal: React.FC<FinancingApplicationDetai
             <FinancingDocumentUploadPanel
               documents={documents}
               loadingDocs={loadingDocs}
+              societaFinanziaria={application.societaFinanziaria}
               readOnly
             />
           </section>

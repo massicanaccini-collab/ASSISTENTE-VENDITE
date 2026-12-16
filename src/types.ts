@@ -1110,12 +1110,14 @@ export type FinancingDocumentCategory =
   | 'DOCUMENTI_ANAGRAFICI'
   | 'DOCUMENTI_DI_REDDITO'
   | 'SECCI'
+  | 'PRIVACY'
   | 'ALTRI_DOCUMENTI';
 
 export interface FinancingDocumentCounts {
   DOCUMENTI_ANAGRAFICI: number;
   DOCUMENTI_DI_REDDITO: number;
   SECCI: number;
+  PRIVACY: number;
   ALTRI_DOCUMENTI: number;
 }
 

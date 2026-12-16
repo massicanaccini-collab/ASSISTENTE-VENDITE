@@ -11,11 +11,15 @@ import {
   IdCard,
   Loader2,
   ReceiptText,
+  ShieldCheck,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import { FINANCING_DOCUMENT_CATEGORIES } from '../../services/financingApplicationService';
+import {
+  FINANCING_DOCUMENT_CATEGORIES,
+  isStellantisFinanziaria,
+} from '../../services/financingApplicationService';
 import {
   downloadGcsOrLegacyFile,
   resolveDocumentBlobUrl,
@@ -31,6 +35,9 @@ interface FinancingDocumentUploadPanelProps {
   loadingDocs?: boolean;
   readOnly?: boolean;
   lockedReason?: string;
+  societaFinanziaria?: string;
+  societaFinanziariaAltro?: string;
+  requirePrivacy?: boolean;
   onUploadFile?: (category: FinancingDocumentCategory, file: File) => Promise<void>;
   onDeleteDocument?: (docItem: FinancingApplicationDocumentDoc) => Promise<void>;
 }
@@ -52,6 +59,7 @@ function CategoryIcon({
   if (category === 'DOCUMENTI_ANAGRAFICI') return <IdCard className={className} />;
   if (category === 'DOCUMENTI_DI_REDDITO') return <ReceiptText className={className} />;
   if (category === 'SECCI') return <FileCheck2 className={className} />;
+  if (category === 'PRIVACY') return <ShieldCheck className={className} />;
   return <FolderOpen className={className} />;
 }
 
@@ -60,6 +68,9 @@ export const FinancingDocumentUploadPanel: React.FC<FinancingDocumentUploadPanel
   loadingDocs = false,
   readOnly = false,
   lockedReason,
+  societaFinanziaria,
+  societaFinanziariaAltro,
+  requirePrivacy,
   onUploadFile,
   onDeleteDocument,
 }) => {
@@ -74,10 +85,14 @@ export const FinancingDocumentUploadPanel: React.FC<FinancingDocumentUploadPanel
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
 
+  const isStellantis = isStellantisFinanziaria(societaFinanziaria, societaFinanziariaAltro);
+  const isPrivacyMandatory = !isStellantis && (requirePrivacy ?? true);
+
   const fileInputRefs = useRef<Record<FinancingDocumentCategory, HTMLInputElement | null>>({
     DOCUMENTI_ANAGRAFICI: null,
     DOCUMENTI_DI_REDDITO: null,
     SECCI: null,
+    PRIVACY: null,
     ALTRI_DOCUMENTI: null,
   });
 
@@ -214,18 +229,21 @@ export const FinancingDocumentUploadPanel: React.FC<FinancingDocumentUploadPanel
           <span>Caricamento documenti pratica in corso...</span>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {FINANCING_DOCUMENT_CATEGORIES.map((cat) => {
             const catDocs = documents.filter((d) => d.category === cat.key);
             const isUploadingThis = uploadingCategory === cat.key;
             const disabledUpload = readOnly || Boolean(lockedReason) || Boolean(uploadingCategory);
-            const isMissingMandatorySecci = !readOnly && cat.key === 'SECCI' && catDocs.length === 0;
+            const isMandatorySecci = cat.key === 'SECCI';
+            const isMandatoryPrivacy = cat.key === 'PRIVACY' && isPrivacyMandatory;
+            const isMissingMandatory =
+              !readOnly && (isMandatorySecci || isMandatoryPrivacy) && catDocs.length === 0;
 
             return (
               <div
                 key={cat.key}
                 className={`rounded-2xl p-4 flex flex-col justify-between gap-4 border ${
-                  isMissingMandatorySecci
+                  isMissingMandatory
                     ? 'bg-red-50/45 border-[#B00014]/45'
                     : 'bg-slate-50/75 border-slate-200/90'
                 }`}
@@ -236,7 +254,7 @@ export const FinancingDocumentUploadPanel: React.FC<FinancingDocumentUploadPanel
                     <div className="flex items-start gap-2.5 min-w-0">
                       <div
                         className={`w-9 h-9 rounded-xl text-white flex items-center justify-center shrink-0 ${
-                          isMissingMandatorySecci ? 'bg-[#B00014]' : 'bg-[#0B1F42]'
+                          isMissingMandatory ? 'bg-[#B00014]' : 'bg-[#0B1F42]'
                         }`}
                       >
                         <CategoryIcon category={cat.key} className="w-4 h-4" />
@@ -257,6 +275,22 @@ export const FinancingDocumentUploadPanel: React.FC<FinancingDocumentUploadPanel
                               Obbligatorio
                             </span>
                           )}
+                          {cat.key === 'PRIVACY' &&
+                            (isStellantis ? (
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-slate-200 text-slate-600">
+                                Facoltativo · Stellantis
+                              </span>
+                            ) : (
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase tracking-wider ${
+                                  catDocs.length > 0
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : 'bg-[#B00014] text-white'
+                                }`}
+                              >
+                                {societaFinanziaria ? 'Obbligatorio' : 'Obblig. (no Stellantis)'}
+                              </span>
+                            ))}
                         </div>
                         <p className="text-[11px] text-slate-500 leading-snug mt-0.5">{cat.hint}</p>
                       </div>

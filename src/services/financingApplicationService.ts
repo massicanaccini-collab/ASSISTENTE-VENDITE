@@ -80,13 +80,40 @@ export const FINANCING_DOCUMENT_CATEGORIES: Array<{
     examples: 'Modulo SECCI firmato dal cliente e prospetto precontrattuale della finanziaria',
   },
   {
+    key: 'PRIVACY',
+    label: 'Privacy',
+    shortLabel: 'Privacy',
+    hint: 'Informativa e consenso trattamento dati (obbligatoria tranne Stellantis)',
+    examples:
+      'Modulo consenso Privacy firmato dal cliente (richiedente e/o garante) per la società finanziaria',
+  },
+  {
     key: 'ALTRI_DOCUMENTI',
     label: 'Altri Documenti',
     shortLabel: 'Altri',
-    hint: 'Coordinate bancarie, privacy e allegati integrativi',
-    examples: 'Coordinate IBAN / Estratto conto, Consenso Privacy firmato, Contratto/Preventivo veicolo, Documenti Garante',
+    hint: 'Coordinate bancarie e allegati integrativi',
+    examples:
+      'Coordinate IBAN / Estratto conto, Contratto/Preventivo veicolo, Documenti Garante, altri allegati',
   },
 ];
+
+export function isStellantisFinanziaria(
+  societaFinanziaria?: string | null,
+  societaFinanziariaAltro?: string | null
+): boolean {
+  const effective =
+    societaFinanziaria === 'Altro'
+      ? (societaFinanziariaAltro || '').trim()
+      : (societaFinanziaria || '').trim();
+  return effective.toLowerCase().includes('stellantis');
+}
+
+export function isPrivacyDocumentMandatory(
+  societaFinanziaria?: string | null,
+  societaFinanziariaAltro?: string | null
+): boolean {
+  return !isStellantisFinanziaria(societaFinanziaria, societaFinanziariaAltro);
+}
 
 export const FINANCING_STATUS_META: Record<
   FinancingApplicationStatus,
@@ -441,6 +468,7 @@ export async function saveFinancingApplicationDraft(
       DOCUMENTI_ANAGRAFICI: 0,
       DOCUMENTI_DI_REDDITO: 0,
       SECCI: 0,
+      PRIVACY: 0,
       ALTRI_DOCUMENTI: 0,
     };
     const actor = resolveActor(userProfile);
@@ -476,12 +504,14 @@ export async function saveFinancingApplicationDraft(
     DOCUMENTI_ANAGRAFICI: existingApp.docCounts?.DOCUMENTI_ANAGRAFICI ?? 0,
     DOCUMENTI_DI_REDDITO: existingApp.docCounts?.DOCUMENTI_DI_REDDITO ?? 0,
     SECCI: existingApp.docCounts?.SECCI ?? 0,
+    PRIVACY: existingApp.docCounts?.PRIVACY ?? 0,
     ALTRI_DOCUMENTI: existingApp.docCounts?.ALTRI_DOCUMENTI ?? 0,
   };
   const totalDocsCount =
     currentCounts.DOCUMENTI_ANAGRAFICI +
     currentCounts.DOCUMENTI_DI_REDDITO +
     currentCounts.SECCI +
+    currentCounts.PRIVACY +
     currentCounts.ALTRI_DOCUMENTI;
 
   await updateDoc(appRef, {
@@ -682,6 +712,7 @@ export async function uploadFinancingApplicationDocument(
     DOCUMENTI_ANAGRAFICI: application.docCounts?.DOCUMENTI_ANAGRAFICI ?? 0,
     DOCUMENTI_DI_REDDITO: application.docCounts?.DOCUMENTI_DI_REDDITO ?? 0,
     SECCI: application.docCounts?.SECCI ?? 0,
+    PRIVACY: application.docCounts?.PRIVACY ?? 0,
     ALTRI_DOCUMENTI: application.docCounts?.ALTRI_DOCUMENTI ?? 0,
   };
   nextCounts[category] += 1;
@@ -689,6 +720,7 @@ export async function uploadFinancingApplicationDocument(
     nextCounts.DOCUMENTI_ANAGRAFICI +
     nextCounts.DOCUMENTI_DI_REDDITO +
     nextCounts.SECCI +
+    nextCounts.PRIVACY +
     nextCounts.ALTRI_DOCUMENTI;
 
   try {
@@ -725,6 +757,7 @@ export async function deleteFinancingApplicationDocument(
     DOCUMENTI_ANAGRAFICI: application.docCounts?.DOCUMENTI_ANAGRAFICI ?? 0,
     DOCUMENTI_DI_REDDITO: application.docCounts?.DOCUMENTI_DI_REDDITO ?? 0,
     SECCI: application.docCounts?.SECCI ?? 0,
+    PRIVACY: application.docCounts?.PRIVACY ?? 0,
     ALTRI_DOCUMENTI: application.docCounts?.ALTRI_DOCUMENTI ?? 0,
   };
   nextCounts[docItem.category] = Math.max(0, nextCounts[docItem.category] - 1);
@@ -732,6 +765,7 @@ export async function deleteFinancingApplicationDocument(
     nextCounts.DOCUMENTI_ANAGRAFICI +
     nextCounts.DOCUMENTI_DI_REDDITO +
     nextCounts.SECCI +
+    nextCounts.PRIVACY +
     nextCounts.ALTRI_DOCUMENTI;
 
   const batch = writeBatch(db);
@@ -761,6 +795,7 @@ export async function submitFinancingApplicationForEvaluation(
     safeCounts.DOCUMENTI_ANAGRAFICI +
     safeCounts.DOCUMENTI_DI_REDDITO +
     safeCounts.SECCI +
+    safeCounts.PRIVACY +
     safeCounts.ALTRI_DOCUMENTI;
 
   if (totalDocsCount < 1) {
@@ -772,6 +807,21 @@ export async function submitFinancingApplicationForEvaluation(
   if (requireSecci && safeCounts.SECCI < 1) {
     throw new Error(
       'È obbligatorio caricare il documento SECCI prima di inviare la pratica per valutazione.'
+    );
+  }
+
+  const privacyMandatoryForSelected = isPrivacyDocumentMandatory(
+    data.societaFinanziaria,
+    data.societaFinanziariaAltro
+  );
+  const requirePrivacy =
+    privacyMandatoryForSelected &&
+    (application.status === 'BOZZA' ||
+      (application.docCounts?.PRIVACY ?? 0) > 0 ||
+      isStellantisFinanziaria(application.societaFinanziaria));
+  if (requirePrivacy && safeCounts.PRIVACY < 1) {
+    throw new Error(
+      'È obbligatorio caricare il documento Privacy prima di inviare la pratica per valutazione (richiesto per tutte le finanziarie tranne Stellantis).'
     );
   }
 
@@ -803,6 +853,7 @@ function currentCountsSafe(c: FinancingDocumentCounts): FinancingDocumentCounts 
     DOCUMENTI_ANAGRAFICI: Math.max(0, Math.floor(c.DOCUMENTI_ANAGRAFICI || 0)),
     DOCUMENTI_DI_REDDITO: Math.max(0, Math.floor(c.DOCUMENTI_DI_REDDITO || 0)),
     SECCI: Math.max(0, Math.floor(c.SECCI || 0)),
+    PRIVACY: Math.max(0, Math.floor(c.PRIVACY || 0)),
     ALTRI_DOCUMENTI: Math.max(0, Math.floor(c.ALTRI_DOCUMENTI || 0)),
   };
 }

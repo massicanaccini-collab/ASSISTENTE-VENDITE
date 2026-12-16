@@ -215,7 +215,7 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
             <p className="text-xs sm:text-sm text-slate-600 max-w-3xl leading-relaxed">
               Compila l’istruttoria, salva la pratica, carica le scansioni suddivise in{' '}
               <strong className="text-[#0B1F42]">
-                Documenti Anagrafici, Documenti di Reddito, SECCI e Altri Documenti
+                Documenti Anagrafici, Documenti di Reddito, SECCI, Privacy e Altri Documenti
               </strong>{' '}
               e invia per valutazione al referente aziendale.
             </p>
@@ -470,7 +470,8 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
                         <div className="text-[10px] text-slate-500 font-mono tabular-nums">
                           Anag: {app.docCounts?.DOCUMENTI_ANAGRAFICI ?? 0} · Redd:{' '}
                           {app.docCounts?.DOCUMENTI_DI_REDDITO ?? 0} · SECCI:{' '}
-                          {app.docCounts?.SECCI ?? 0} · Altri:{' '}
+                          {app.docCounts?.SECCI ?? 0} · Priv:{' '}
+                          {app.docCounts?.PRIVACY ?? 0} · Altri:{' '}
                           {app.docCounts?.ALTRI_DOCUMENTI ?? 0}
                         </div>
                       </td>
