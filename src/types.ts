@@ -1548,6 +1548,7 @@ export interface BackOfficeSaleDoc {
   permutaIntestatarioNome?: string;
   // Sezione OCF & Fattura Acquisto
   dataOcf?: string; // YYYY-MM-DD o ''
+  numeroOcf?: string;
   importoFatturaAcquisto?: number;
   // Sezione Riservata F&I Manager (Rateale / Leasing / Noleggio)
   fiFinanziaria?: string;
@@ -1676,6 +1677,7 @@ export interface BackOfficeSaleDraft {
   permutaIntestatarioNome: string;
   // Sezione OCF & Fattura Acquisto
   dataOcf: string;
+  numeroOcf: string;
   importoFatturaAcquisto: number;
   // Sezione Riservata F&I Manager
   fiFinanziaria: string;

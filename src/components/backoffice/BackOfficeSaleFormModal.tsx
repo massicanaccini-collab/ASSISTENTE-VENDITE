@@ -2308,6 +2308,220 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
           )}
 
           {/* ================================================================
+              SEZIONE 05 & 06 — REPARTO VENDITE: OCF (DATA & NUMERO) + ACCANTONAMENTO CAMPAGNE
+          ================================================================ */}
+          {!isManualImmatricolato && (
+            <>
+              <fieldset className="border-2 border-[#0B1F42]/20 bg-slate-50/60 rounded-2xl p-4 sm:p-5 space-y-3.5">
+                <legend className="px-2 text-xs font-display font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                  05. OCF — Data e Numero OCF
+                </legend>
+
+                <p className="text-[11px] text-slate-600">
+                  Inserisci i riferimenti dell’Ordine Cliente Finale / Ordine Casa Madre associati
+                  al contratto.
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#0B1F42] mb-1">
+                      Data OCF
+                    </label>
+                    <input
+                      type="date"
+                      disabled={!canEdit}
+                      value={draft.dataOcf}
+                      onChange={(e) => setDraft((p) => ({ ...p, dataOcf: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#0B1F42] mb-1">
+                      Numero OCF
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={60}
+                      disabled={!canEdit}
+                      value={draft.numeroOcf}
+                      onChange={(e) =>
+                        setDraft((p) => ({ ...p, numeroOcf: e.target.value.toUpperCase() }))
+                      }
+                      placeholder="es. OCF-2026/00145"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs font-bold uppercase text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
+                    />
+                  </div>
+                </div>
+              </fieldset>
+
+              <fieldset className="border-2 border-[#0B1F42]/20 bg-white rounded-2xl p-4 sm:p-5 space-y-4">
+                <legend className="px-2 text-xs font-display font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                  06. Accantonamento Campagne &amp; Premi ({(draft.campagne || []).length})
+                </legend>
+
+                {draft.canaleVendita === 'USATO' || draft.canaleVendita === 'KM0' ? (
+                  <div className="border border-slate-200 bg-slate-50 rounded-xl px-4 py-3 text-xs text-slate-600">
+                    {draft.canaleVendita === 'USATO' ? (
+                      <span>
+                        Per il canale <strong>Usato</strong> non sono previsti accantonamenti
+                        campagne Casa Madre.
+                      </span>
+                    ) : (
+                      <span>
+                        Per i veicoli <strong>KM Zero</strong> venduti a cliente, le campagne Casa
+                        Madre sono accantonate sull’auto-immatricolazione aziendale in{' '}
+                        <strong>b) Immatricolato</strong> e gestite in{' '}
+                        <strong>c) Incasso Campagne e Premi</strong>.
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[11px] text-slate-600">
+                        Accantona qui le campagne Casa Madre, premi permuta/rottamazione e
+                        ripianamenti previsti sul contratto (gli incassi effettivi si registrano in{' '}
+                        <strong>c) Incasso Campagne e Premi</strong>).
+                      </p>
+                      <div className="flex items-center gap-3">
+                        <div className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+                          <span className="text-slate-500">Totale accantonato: </span>
+                          <strong className="font-mono tabular-nums text-[#0B1F42]">
+                            {formatEuro(totaleCampagneAtteso)}
+                          </strong>
+                        </div>
+                        {canEdit && (draft.campagne || []).length < MAX_CAMPAIGNS_PER_SALE && (
+                          <button
+                            type="button"
+                            onClick={handleAddCampaignRow}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#0B1F42] text-[#0B1F42] hover:bg-[#0B1F42] hover:text-white text-xs font-bold transition-colors cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Accantona Campagna</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {(draft.campagne || []).length === 0 ? (
+                      <div className="border border-dashed border-slate-300 rounded-xl px-4 py-4 text-center text-xs text-slate-500">
+                        Nessuna campagna accantonata. Clicca <strong>Accantona Campagna</strong> per
+                        inserire gli importi previsti da incassare.
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {(draft.campagne || []).map((c, idx) => (
+                          <div
+                            key={c.id}
+                            className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-[11px] font-extrabold text-[#0B1F42]">
+                                Campagna #{idx + 1}
+                              </span>
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveCampaignRow(c.id)}
+                                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#B00014] hover:underline cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Rimuovi</span>
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                              <div>
+                                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                                  Tipologia
+                                </label>
+                                <select
+                                  disabled={!canEdit}
+                                  value={c.tipologia}
+                                  onChange={(e) =>
+                                    handleUpdateCampaignRow(c.id, {
+                                      tipologia: e.target.value as BackOfficeCampaignType,
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-[#0B1F42] disabled:bg-slate-50"
+                                >
+                                  {(
+                                    Object.keys(BO_CAMPAIGN_TYPE_LABELS) as BackOfficeCampaignType[]
+                                  ).map((tp) => (
+                                    <option key={tp} value={tp}>
+                                      {BO_CAMPAIGN_TYPE_LABELS[tp]}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                                  Codice Campagna
+                                </label>
+                                <input
+                                  type="text"
+                                  disabled={!canEdit}
+                                  value={c.codiceCampagna}
+                                  onChange={(e) =>
+                                    handleUpdateCampaignRow(c.id, {
+                                      codiceCampagna: e.target.value.toUpperCase(),
+                                    })
+                                  }
+                                  placeholder="es. CMP-2026-04"
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs uppercase text-[#0B1F42] disabled:bg-slate-50"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                                  Descrizione
+                                </label>
+                                <input
+                                  type="text"
+                                  disabled={!canEdit}
+                                  value={c.descrizione}
+                                  onChange={(e) =>
+                                    handleUpdateCampaignRow(c.id, { descrizione: e.target.value })
+                                  }
+                                  placeholder="es. Campagna Casa Madre / Permuta"
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-[#0B1F42] disabled:bg-slate-50"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                                  Importo Accantonato (€)
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step="0.01"
+                                  disabled={!canEdit}
+                                  value={c.importoAtteso || ''}
+                                  onChange={(e) =>
+                                    handleUpdateCampaignRow(c.id, {
+                                      importoAtteso: parseFloat(e.target.value) || 0,
+                                    })
+                                  }
+                                  placeholder="0.00"
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs text-right font-bold text-[#0B1F42] disabled:bg-slate-50"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </fieldset>
+            </>
+          )}
+
+          {/* ================================================================
               SEZIONE 05 & 06 — DATI IMMATRICOLAZIONE & CAMPAGNE (solo Immatricolato Manuale)
           ================================================================ */}
           {isManualImmatricolato && (
@@ -2317,7 +2531,7 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                   05. Dati Immatricolazione, CCF, Targa &amp; OCF
                 </legend>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                   <div>
                     <label className="block text-[11px] font-bold text-[#0B1F42] mb-1">
                       Data Immatricolazione *
@@ -2392,6 +2606,23 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
 
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Numero OCF (opz.)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={60}
+                      disabled={!canEdit}
+                      value={draft.numeroOcf}
+                      onChange={(e) =>
+                        setDraft((p) => ({ ...p, numeroOcf: e.target.value.toUpperCase() }))
+                      }
+                      placeholder="es. OCF-2026/00145"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs font-bold uppercase text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
                       Fattura Acquisto € (opz.)
                     </label>
                     <input
@@ -2415,7 +2646,7 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
 
               <fieldset className="border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
                 <legend className="px-2 text-xs font-display font-extrabold uppercase tracking-wider text-[#0B1F42]">
-                  06. Campagne &amp; Premi da Incassare ({(draft.campagne || []).length})
+                  06. Accantonamento Campagne &amp; Premi da Incassare ({(draft.campagne || []).length})
                 </legend>
 
                 <div className="flex flex-wrap items-center justify-between gap-2">

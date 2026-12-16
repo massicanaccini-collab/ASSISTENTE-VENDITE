@@ -3607,6 +3607,7 @@ function buildValidatedPayload(
     permutaIntestatarioNome,
     // Sezione OCF & Fattura Acquisto
     dataOcf: cleanDateString(draft.dataOcf),
+    numeroOcf: (draft.numeroOcf || '').trim().toUpperCase().slice(0, 60),
     importoFatturaAcquisto: roundCurrency(Number(draft.importoFatturaAcquisto) || 0),
     // Campagne & Ripianamenti
     campagne: cleanedCampaigns,
@@ -3763,6 +3764,7 @@ export interface ManualAutoImmatricolazioneInput {
   numeroCcf: string;
   dataCcf: string;
   dataOcf?: string;
+  numeroOcf?: string;
   importoFatturaAcquisto?: number;
   campagne: BackOfficeSaleCampaignItem[];
   noteBackOffice?: string;
@@ -3856,6 +3858,7 @@ export async function createManualAutoImmatricolazione(
     permutaGradoParentela: '',
     permutaIntestatarioNome: '',
     dataOcf: input.dataOcf || '',
+    numeroOcf: input.numeroOcf || '',
     importoFatturaAcquisto: Number(input.importoFatturaAcquisto) || 0,
     fiFinanziaria: '',
     fiImportoFinanziato: 0,
@@ -4384,6 +4387,7 @@ function buildNegativeStornoPayload(
     permutaIntestatarioNome: original.permutaIntestatarioNome || '',
     // OCF & Fattura Acquisto in negativo
     dataOcf: original.dataOcf || '',
+    numeroOcf: original.numeroOcf || '',
     importoFatturaAcquisto: negateAmount(original.importoFatturaAcquisto),
     // Campagne in negativo
     campagne: cleanCampaignsForFirestore,
@@ -5284,6 +5288,7 @@ export async function createManualBackOfficeFiLiquidazione(
     permutaGradoParentela: '',
     permutaIntestatarioNome: '',
     dataOcf: '',
+    numeroOcf: '',
     importoFatturaAcquisto: 0,
     tipoMovimento: 'LIQUIDAZIONE_MANUALE_FI' as BackOfficeContractMovementType,
     ...fiFields,
@@ -5686,6 +5691,7 @@ export function exportBackOfficeSalesToExcel(
     'Grado Parentela': s.permutaGradoParentela || '',
     'Intestatario Reso': s.permutaIntestatarioNome || '',
     'Data OCF': s.dataOcf || '',
+    'Numero OCF': s.numeroOcf || '',
     'Fattura Acquisto (€)': s.importoFatturaAcquisto ?? 0,
     'Data Immatricolazione': s.dataImmatricolazione || '',
     CCF: s.numeroCcf || '',

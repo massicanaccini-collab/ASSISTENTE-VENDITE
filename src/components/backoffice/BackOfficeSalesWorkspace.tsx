@@ -167,6 +167,7 @@ function createInitialDraft(company: BackOfficeSaleCompany): BackOfficeSaleDraft
     permutaGradoParentela: '',
     permutaIntestatarioNome: '',
     dataOcf: '',
+    numeroOcf: '',
     importoFatturaAcquisto: 0,
     fiFinanziaria: '',
     fiImportoFinanziato: 0,
@@ -242,6 +243,7 @@ function saleDocToDraft(sale: BackOfficeSaleDoc): BackOfficeSaleDraft {
     permutaGradoParentela: sale.permutaGradoParentela || '',
     permutaIntestatarioNome: sale.permutaIntestatarioNome || '',
     dataOcf: sale.dataOcf || '',
+    numeroOcf: sale.numeroOcf || '',
     importoFatturaAcquisto: sale.importoFatturaAcquisto ?? 0,
     fiFinanziaria: sale.fiFinanziaria || sale.finanziaria || '',
     fiImportoFinanziato: sale.fiImportoFinanziato ?? 0,
@@ -465,6 +467,7 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
           ? BO_NUOVA_4M_SALE_TYPE_LABELS[s.tipoVendita]
           : '',
         s.permutaTarga,
+        s.numeroOcf,
         s.sede,
         s.finanziaria,
         s.noteBackOffice,
@@ -1354,9 +1357,15 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
                               </span>
                             )}
                           </div>
-                          {sale.dataOcf && (
-                            <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                              OCF: {formatDateIT(sale.dataOcf)}
+                          {(sale.dataOcf || sale.numeroOcf) && (
+                            <div className="text-[11px] text-slate-600 mt-0.5 tabular-nums">
+                              OCF:{' '}
+                              {[
+                                sale.numeroOcf ? `N° ${sale.numeroOcf}` : '',
+                                sale.dataOcf ? formatDateIT(sale.dataOcf) : '',
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
                             </div>
                           )}
                           {serviziCount > 0 && (

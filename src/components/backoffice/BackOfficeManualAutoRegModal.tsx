@@ -66,6 +66,7 @@ export const BackOfficeManualAutoRegModal: React.FC<BackOfficeManualAutoRegModal
   const [numeroCcf, setNumeroCcf] = useState('');
   const [dataCcf, setDataCcf] = useState('');
   const [dataOcf, setDataOcf] = useState('');
+  const [numeroOcf, setNumeroOcf] = useState('');
   const [importoFatturaAcquisto, setImportoFatturaAcquisto] = useState<string>('');
 
   const [campagne, setCampagne] = useState<BackOfficeSaleCampaignItem[]>(() => [
@@ -93,6 +94,7 @@ export const BackOfficeManualAutoRegModal: React.FC<BackOfficeManualAutoRegModal
     setNumeroCcf('');
     setDataCcf('');
     setDataOcf('');
+    setNumeroOcf('');
     setImportoFatturaAcquisto('');
     setCampagne([createEmptyCampaignItem()]);
     setNoteBackOffice('');
@@ -183,6 +185,7 @@ export const BackOfficeManualAutoRegModal: React.FC<BackOfficeManualAutoRegModal
           numeroCcf: numeroCcf.trim(),
           dataCcf,
           dataOcf,
+          numeroOcf: numeroOcf.trim().toUpperCase(),
           importoFatturaAcquisto: Number.isFinite(parsedFattura) ? parsedFattura : 0,
           campagne,
           noteBackOffice: noteBackOffice.trim(),
@@ -503,6 +506,20 @@ export const BackOfficeManualAutoRegModal: React.FC<BackOfficeManualAutoRegModal
                     value={dataOcf}
                     onChange={(e) => setDataOcf(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Numero OCF (opz.)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={numeroOcf}
+                    onChange={(e) => setNumeroOcf(e.target.value.toUpperCase())}
+                    placeholder="es. OCF-2026/00145"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs font-bold uppercase text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none"
                   />
                 </div>
 

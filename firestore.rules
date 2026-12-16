@@ -3177,6 +3177,8 @@ service cloud.firestore {
           && d.get('tipoMovimento', 'NORMALE') in ['NORMALE', 'STORNO_VARIAZIONE', 'STORNO_ANNULLAMENTO', 'VARIAZIONE', 'AUTO_IMMATRICOLAZIONE_KM0', 'AUTO_IMMATRICOLAZIONE_DEMO', 'IMMATRICOLAZIONE_MANUALE', 'LIQUIDAZIONE_MANUALE_FI']
           && optListMax(d, 'campagne', 12)
           && optListMax(d, 'serviziAccessori', 20)
+          && optStrMax(d, 'dataOcf', 10)
+          && optStrMax(d, 'numeroOcf', 60)
           && d.get('statoRipianamento', 'NESSUNA') in ['NESSUNA', 'DA_GESTIRE', 'IN_ATTESA_CASA_MADRE', 'PARZIALE', 'SALDATO', 'CONTESTATO']
           && optStrMax(d, 'noteBackOffice', 1500)
           && d.updatedByUid == request.auth.uid

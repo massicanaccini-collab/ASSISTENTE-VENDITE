@@ -153,6 +153,7 @@ function saleDocToDraft(sale: BackOfficeSaleDoc): BackOfficeSaleDraft {
     permutaGradoParentela: sale.permutaGradoParentela || '',
     permutaIntestatarioNome: sale.permutaIntestatarioNome || '',
     dataOcf: sale.dataOcf || '',
+    numeroOcf: sale.numeroOcf || '',
     importoFatturaAcquisto: sale.importoFatturaAcquisto ?? 0,
     fiFinanziaria: sale.fiFinanziaria || sale.finanziaria || '',
     fiImportoFinanziato: sale.fiImportoFinanziato ?? 0,
@@ -225,6 +226,7 @@ function createInitialManualImmatricolatoDraft(
     permutaGradoParentela: '',
     permutaIntestatarioNome: '',
     dataOcf: '',
+    numeroOcf: '',
     importoFatturaAcquisto: 0,
     fiFinanziaria: '',
     fiImportoFinanziato: 0,
@@ -1055,7 +1057,15 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                   Fatturato:{' '}
                   <strong className="font-mono text-white">{formatEuro(draft.fatturato)}</strong>
                   <span aria-hidden="true"> · </span>
-                  OCF: <strong className="font-mono text-white">{formatDateIT(draft.dataOcf)}</strong>
+                  OCF:{' '}
+                  <strong className="font-mono text-white">
+                    {[
+                      draft.numeroOcf ? `N° ${draft.numeroOcf}` : '',
+                      draft.dataOcf ? formatDateIT(draft.dataOcf) : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || '—'}
+                  </strong>
                   {draft.importoFatturaAcquisto > 0
                     ? ` (${formatEuro(draft.importoFatturaAcquisto)})`
                     : ''}

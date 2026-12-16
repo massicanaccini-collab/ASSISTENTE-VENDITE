@@ -500,7 +500,10 @@ export function printBackOfficeVendutoRegistry(
         },
         {
           text: BO_SALE_PAYMENT_LABELS[s.modalitaPagamento],
-          sub: s.dataOcf ? `OCF: ${fmtDateIT(s.dataOcf)}` : '',
+          sub:
+            s.numeroOcf || s.dataOcf
+              ? `OCF: ${[s.numeroOcf ? `N. ${s.numeroOcf}` : '', s.dataOcf ? fmtDateIT(s.dataOcf) : ''].filter(Boolean).join(' - ')}`
+              : '',
         },
         {
           text: fmtEuro(srvTot),
@@ -733,12 +736,26 @@ export function printBackOfficeSingleContract(
     { label: 'Targa', value: sale.targa || '-', accent: NAVY },
     { label: 'CCF / Data CCF', value: `${sale.numeroCcf || '-'} | ${fmtDateIT(sale.dataCcf)}` },
     { label: 'Data Immatricolazione', value: fmtDateIT(sale.dataImmatricolazione) },
-    ...(sale.dataOcf || sale.importoFatturaAcquisto
+    ...(sale.dataOcf || sale.numeroOcf || sale.importoFatturaAcquisto
       ? [
           {
-            label: 'Data OCF / Fattura Acquisto',
-            value: `${fmtDateIT(sale.dataOcf)} | ${fmtEuro(sale.importoFatturaAcquisto)}`,
+            label: 'Data / N. OCF',
+            value:
+              [
+                sale.dataOcf ? fmtDateIT(sale.dataOcf) : '',
+                sale.numeroOcf ? `N. ${sale.numeroOcf}` : '',
+              ]
+                .filter(Boolean)
+                .join(' | ') || '-',
           },
+          ...(sale.importoFatturaAcquisto
+            ? [
+                {
+                  label: 'Fattura Acquisto',
+                  value: fmtEuro(sale.importoFatturaAcquisto),
+                },
+              ]
+            : []),
         ]
       : []),
   ]);

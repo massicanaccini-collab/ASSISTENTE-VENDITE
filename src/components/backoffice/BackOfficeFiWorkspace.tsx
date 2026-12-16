@@ -165,6 +165,7 @@ function saleDocToDraft(sale: BackOfficeSaleDoc): BackOfficeSaleDraft {
     permutaGradoParentela: sale.permutaGradoParentela || '',
     permutaIntestatarioNome: sale.permutaIntestatarioNome || '',
     dataOcf: sale.dataOcf || '',
+    numeroOcf: sale.numeroOcf || '',
     importoFatturaAcquisto: sale.importoFatturaAcquisto ?? 0,
     fiFinanziaria: sale.fiFinanziaria || sale.finanziaria || '',
     fiImportoFinanziato: sale.fiImportoFinanziato ?? 0,
