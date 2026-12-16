@@ -29,6 +29,8 @@ import type {
   PalmucciSpaModelsCatalogDoc,
   RiepilogoFinanziamentoType,
   RiepilogoFonteQuotazione,
+  RiepilogoKmZeroExtraCostItem,
+  RiepilogoKmZeroExtraCostType,
   RiepilogoPagamentoType,
   RiepilogoScontiCatalogDoc,
   RiepilogoScontiCompany,
@@ -38,11 +40,13 @@ import type {
 } from '../types';
 import { formatEuro } from '../utils/currency';
 import {
+  KM_ZERO_EXTRA_COST_OPTIONS,
   RIEPILOGO_PRESENTAZIONE_FIXED_COST,
   computeRiepilogoScontiTotals,
   FINANZIAMENTO_TYPE_LABELS,
   hasRiepilogoUsatoOrRottamazione,
   hasRiepilogoValuedTradeIn,
+  kmZeroExtraCostNeedsDescription,
 } from '../utils/riepilogoScontiPdfGenerator';
 import {
   RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL,
@@ -212,6 +216,7 @@ function createInitialData(
     prezzoLinkFiat: 0,
     listinoKmZero: 0,
     scontoKmZero: 0,
+    kmZeroAltriCosti: [],
     rottamazione: false,
     fonteQuotazione: '',
     usatoVgf: false,
@@ -281,12 +286,26 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
     isEditingExisting && initialSummary
       ? {
           ...initialSummary.payload,
-          codiceScontoConcessionaria: initialSummary.payload.codiceScontoConcessionaria ?? '',
+          codiceScontoConcessionaria:
+            initialSummary.payload.tipoVettura === 'KMZERO'
+              ? ''
+              : (initialSummary.payload.codiceScontoConcessionaria ?? ''),
+          percScontoStandard:
+            initialSummary.payload.tipoVettura === 'KMZERO'
+              ? 0
+              : (initialSummary.payload.percScontoStandard ?? 0),
+          incentivi:
+            initialSummary.payload.tipoVettura === 'KMZERO'
+              ? []
+              : (initialSummary.payload.incentivi ?? []),
           tipoCliente:
             initialSummary.payload.tipoCliente ?? initialSummary.tipoCliente ?? 'PRIVATO',
           clienteCognome:
             initialSummary.payload.clienteCognome ?? initialSummary.clienteCognome ?? '',
           clienteNome: initialSummary.payload.clienteNome ?? initialSummary.clienteNome ?? '',
+          kmZeroAltriCosti: Array.isArray(initialSummary.payload.kmZeroAltriCosti)
+            ? initialSummary.payload.kmZeroAltriCosti
+            : [],
           venditore: initialSummary.sellerName,
           moparDescrizione: initialSummary.payload.moparDescrizione ?? '',
           moparDurataMesi: initialSummary.payload.moparDurataMesi ?? '',
@@ -427,7 +446,9 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
       societa: nextCompany,
       marca: prev.marca && !allowedBrands.has(prev.marca) ? '' : prev.marca,
       codiceScontoConcessionaria:
-        nextCompany === 'Dott. M. Palmucci S.p.A.' ? prev.codiceScontoConcessionaria ?? '' : '',
+        prev.tipoVettura !== 'KMZERO' && nextCompany === 'Dott. M. Palmucci S.p.A.'
+          ? prev.codiceScontoConcessionaria ?? ''
+          : '',
       societaFinanziaria:
         prev.societaFinanziaria && !allowedFin.has(prev.societaFinanziaria)
           ? ''
@@ -470,8 +491,8 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
       ...prev,
       marca: found.marca || prev.marca,
       modello: found.modello,
-      codiceScontoConcessionaria: found.codiceSconto,
-      percScontoStandard: found.scontoPerc,
+      codiceScontoConcessionaria: prev.tipoVettura === 'KMZERO' ? '' : found.codiceSconto,
+      percScontoStandard: prev.tipoVettura === 'KMZERO' ? 0 : found.scontoPerc,
     }));
   };
 
@@ -495,8 +516,52 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
     setData((prev) => ({
       ...prev,
       tipoVettura: next,
-      ...(next === 'NUOVA' ? { listinoKmZero: 0, scontoKmZero: 0 } : {}),
-      ...(next === 'KMZERO' ? { prezzoLinkFiat: 0 } : {}),
+      ...(next === 'NUOVA' ? { listinoKmZero: 0, scontoKmZero: 0, kmZeroAltriCosti: [] } : {}),
+      ...(next === 'KMZERO'
+        ? {
+            prezzoLinkFiat: 0,
+            percScontoStandard: 0,
+            codiceScontoConcessionaria: '',
+            incentivi: [],
+          }
+        : {}),
+    }));
+  };
+
+  const handleAddKmZeroExtraCost = (tipo: RiepilogoKmZeroExtraCostType) => {
+    setData((prev) => ({
+      ...prev,
+      kmZeroAltriCosti: [
+        ...(prev.kmZeroAltriCosti ?? []),
+        { id: makeId(), tipo, descrizione: '', importo: 0 },
+      ],
+    }));
+  };
+
+  const handleUpdateKmZeroExtraCost = (
+    id: string,
+    patch: Partial<RiepilogoKmZeroExtraCostItem>
+  ) => {
+    setData((prev) => ({
+      ...prev,
+      kmZeroAltriCosti: (prev.kmZeroAltriCosti ?? []).map((row) => {
+        if (row.id !== id) return row;
+        const nextTipo = patch.tipo ?? row.tipo;
+        const keepDesc = kmZeroExtraCostNeedsDescription(nextTipo);
+        return {
+          ...row,
+          ...patch,
+          tipo: nextTipo,
+          descrizione: keepDesc ? (patch.descrizione ?? row.descrizione) : '',
+        };
+      }),
+    }));
+  };
+
+  const handleRemoveKmZeroExtraCost = (id: string) => {
+    setData((prev) => ({
+      ...prev,
+      kmZeroAltriCosti: (prev.kmZeroAltriCosti ?? []).filter((row) => row.id !== id),
     }));
   };
 
@@ -1426,11 +1491,11 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                               {!data.marca && item.marca
                                 ? `${item.marca} · ${item.modello}`
                                 : item.modello}
-                              {item.codiceSconto ? ` [${item.codiceSconto}]` : ''}
+                              {!isKmZero && item.codiceSconto ? ` [${item.codiceSconto}]` : ''}
                             </option>
                           ))}
                         </select>
-                        {data.codiceScontoConcessionaria && (
+                        {!isKmZero && data.codiceScontoConcessionaria && (
                           <div className="text-[10px] font-mono font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-2 py-0.5 truncate">
                             Cod. Sconto Auto: {data.codiceScontoConcessionaria}
                             {data.percScontoStandard > 0
@@ -1545,30 +1610,172 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                   </span>
                 </div>
 
-                <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
-                  <div>
-                    <label className={labelCls}>Prezzo Listino KM Zero</label>
-                    <CurrencyInput
-                      ariaLabel="Prezzo Listino KM Zero"
-                      value={data.listinoKmZero}
-                      onChange={(val) => updateField('listinoKmZero', val)}
-                    />
+                <div className="p-5 space-y-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+                    <div>
+                      <label className={labelCls}>Prezzo Listino KM Zero</label>
+                      <CurrencyInput
+                        ariaLabel="Prezzo Listino KM Zero"
+                        value={data.listinoKmZero}
+                        onChange={(val) => updateField('listinoKmZero', val)}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Sconto KM Zero</label>
+                      <CurrencyInput
+                        ariaLabel="Sconto KM Zero"
+                        value={data.scontoKmZero}
+                        onChange={(val) => updateField('scontoKmZero', val)}
+                      />
+                    </div>
+                    <div className="rounded-xl px-4 py-2.5 bg-slate-50 border border-slate-200 flex flex-col justify-center">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                          Totale KM Zero
+                        </span>
+                        <span className="font-mono tabular-nums text-base font-extrabold text-[#0B1F42]">
+                          {formatEuro(totals.prezzoKmZero)}
+                        </span>
+                      </div>
+                      {totals.totaleAltriCostiKmZero > 0 && (
+                        <div className="text-[10px] text-slate-500 text-right mt-0.5 font-mono tabular-nums">
+                          incl. +{formatEuro(totals.totaleAltriCostiKmZero)} altri costi
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  <div>
-                    <label className={labelCls}>Sconto KM Zero</label>
-                    <CurrencyInput
-                      ariaLabel="Sconto KM Zero"
-                      value={data.scontoKmZero}
-                      onChange={(val) => updateField('scontoKmZero', val)}
-                    />
-                  </div>
-                  <div className="rounded-xl px-4 py-2.5 bg-slate-50 border border-slate-200 flex items-center justify-between">
-                    <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                      Totale KM Zero
-                    </span>
-                    <span className="font-mono tabular-nums text-base font-extrabold text-[#0B1F42]">
-                      {formatEuro(totals.prezzoKmZero)}
-                    </span>
+
+                  {/* Altri Costi da Aggiungere al Totale KM Zero */}
+                  <div className="pt-4 border-t border-slate-200 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                          Altri Costi da Aggiungere al Totale KM Zero
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Seleziona dal menu a tendina le spese aggiuntive da sommare al Totale KM Zero.
+                        </p>
+                      </div>
+                      {totals.totaleAltriCostiKmZero > 0 && (
+                        <span className="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 font-mono tabular-nums text-xs font-extrabold text-[#0B1F42]">
+                          + {formatEuro(totals.totaleAltriCostiKmZero)}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Quick-Add Dropdown Selector */}
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                      <div className="sm:col-span-8">
+                        <select
+                          aria-label="Seleziona costo aggiuntivo KM Zero"
+                          value=""
+                          onChange={(e) => {
+                            const val = e.target.value as RiepilogoKmZeroExtraCostType | '';
+                            if (val) {
+                              handleAddKmZeroExtraCost(val);
+                            }
+                          }}
+                          className={`${inputCls} font-semibold text-[#0B1F42] border-[#0B1F42]/30 bg-slate-50/70 cursor-pointer`}
+                        >
+                          <option value="">
+                            + Seleziona voce da aggiungere (Volture, Kit Preconsegna, Accessori, Varie)...
+                          </option>
+                          {KM_ZERO_EXTRA_COST_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                              {opt.requiresDescription ? ' (con descrizione)' : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="sm:col-span-4 text-[11px] text-slate-500">
+                        Puoi aggiungere più voci in sequenza.
+                      </div>
+                    </div>
+
+                    {/* Added Extra Cost Rows */}
+                    {(data.kmZeroAltriCosti ?? []).length > 0 && (
+                      <div className="space-y-2.5">
+                        {(data.kmZeroAltriCosti ?? []).map((row) => {
+                          const optMeta = KM_ZERO_EXTRA_COST_OPTIONS.find(
+                            (o) => o.value === row.tipo
+                          );
+                          const needsDesc = Boolean(optMeta?.requiresDescription);
+                          return (
+                            <div
+                              key={row.id}
+                              className="p-3 rounded-xl bg-slate-50/90 border border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
+                            >
+                              <div className={needsDesc ? 'sm:col-span-4' : 'sm:col-span-7'}>
+                                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                  Tipologia Costo
+                                </label>
+                                <select
+                                  aria-label="Tipologia costo KM Zero"
+                                  value={row.tipo}
+                                  onChange={(e) =>
+                                    handleUpdateKmZeroExtraCost(row.id, {
+                                      tipo: e.target.value as RiepilogoKmZeroExtraCostType,
+                                    })
+                                  }
+                                  className={`${inputCls} font-semibold`}
+                                >
+                                  {KM_ZERO_EXTRA_COST_OPTIONS.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              {needsDesc && (
+                                <div className="sm:col-span-4">
+                                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                    Descrizione
+                                  </label>
+                                  <input
+                                    type="text"
+                                    maxLength={140}
+                                    value={row.descrizione}
+                                    onChange={(e) =>
+                                      handleUpdateKmZeroExtraCost(row.id, {
+                                        descrizione: e.target.value,
+                                      })
+                                    }
+                                    placeholder={optMeta?.placeholder || 'Inserisci descrizione...'}
+                                    className={inputCls}
+                                  />
+                                </div>
+                              )}
+
+                              <div className="sm:col-span-3">
+                                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                  Importo (€)
+                                </label>
+                                <CurrencyInput
+                                  ariaLabel={`Importo ${optMeta?.label || 'costo KM Zero'}`}
+                                  value={row.importo}
+                                  onChange={(val) =>
+                                    handleUpdateKmZeroExtraCost(row.id, { importo: val })
+                                  }
+                                />
+                              </div>
+
+                              <div className="sm:col-span-1 flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveKmZeroExtraCost(row.id)}
+                                  title="Rimuovi voce di costo"
+                                  className="p-2 rounded-lg text-slate-400 hover:text-[#B00014] hover:bg-red-50 transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
               </section>
@@ -1713,7 +1920,7 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
               </div>
             </section>
 
-            {/* SECTION 03/04: SCONTI CONCESSIONARIA & INCENTIVI CASA MADRE */}
+            {/* SECTION 03/04: SCONTI CONCESSIONARIA (& INCENTIVI CASA MADRE solo NUOVA) */}
             <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
               <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
@@ -1721,15 +1928,19 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                     {secNum.sconti}
                   </span>
                   <h2 className="font-display text-sm font-bold text-[#0B1F42]">
-                    Sconti Concessionaria & Incentivi Casa Madre
+                    {isKmZero
+                      ? 'Sconti Concessionaria'
+                      : 'Sconti Concessionaria & Incentivi Casa Madre'}
                   </h2>
                 </div>
-                <span className="font-mono tabular-nums text-xs text-slate-600">
-                  Base calcolo (Rif. − € 750):{' '}
-                  <strong className="text-[#0B1F42]">
-                    {formatEuro(Math.max(0, totals.baseCalcoloSconto))}
-                  </strong>
-                </span>
+                {!isKmZero && (
+                  <span className="font-mono tabular-nums text-xs text-slate-600">
+                    Base calcolo (Rif. − € 750):{' '}
+                    <strong className="text-[#0B1F42]">
+                      {formatEuro(Math.max(0, totals.baseCalcoloSconto))}
+                    </strong>
+                  </span>
+                )}
               </div>
 
               <div className="divide-y divide-slate-200">
@@ -1737,7 +1948,9 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                 <div className="p-5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                      A · Sconti Concessionaria
+                      {isKmZero
+                        ? 'Sconti Concessionaria (Importo €)'
+                        : 'A · Sconti Concessionaria'}
                     </h3>
                     <button
                       type="button"
@@ -1749,43 +1962,52 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                     </button>
                   </div>
 
-                  {/* Standard Percentage Row */}
-                  <div className="grid grid-cols-12 gap-3 items-center p-3 rounded-xl bg-slate-50 border border-slate-200">
-                    <div className="col-span-12 sm:col-span-5 space-y-1">
-                      <div className="text-xs font-bold text-slate-800">
-                        Sconto Concessionaria Standard (%)
+                  {/* Standard Percentage Row (solo NUOVA) */}
+                  {!isKmZero && (
+                    <div className="grid grid-cols-12 gap-3 items-center p-3 rounded-xl bg-slate-50 border border-slate-200">
+                      <div className="col-span-12 sm:col-span-5 space-y-1">
+                        <div className="text-xs font-bold text-slate-800">
+                          Sconto Concessionaria Standard (%)
+                        </div>
+                        {isPalmucciSpa && data.codiceScontoConcessionaria && (
+                          <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#0B1F42]/10 border border-[#0B1F42]/20 text-[11px] font-mono font-bold text-[#0B1F42]">
+                            <span>Cod. Sconto: {data.codiceScontoConcessionaria}</span>
+                            <span className="font-sans text-[10px] font-semibold text-slate-600">
+                              (Auto da modello)
+                            </span>
+                          </div>
+                        )}
                       </div>
-                      {isPalmucciSpa && data.codiceScontoConcessionaria && (
-                        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#0B1F42]/10 border border-[#0B1F42]/20 text-[11px] font-mono font-bold text-[#0B1F42]">
-                          <span>Cod. Sconto: {data.codiceScontoConcessionaria}</span>
-                          <span className="font-sans text-[10px] font-semibold text-slate-600">
-                            (Auto da modello)
+                      <div className="col-span-6 sm:col-span-3">
+                        <div className="relative">
+                          <input
+                            type="number"
+                            step="0.1"
+                            min="0"
+                            value={data.percScontoStandard === 0 ? '' : data.percScontoStandard}
+                            onChange={(e) =>
+                              updateField('percScontoStandard', parseFloat(e.target.value) || 0)
+                            }
+                            placeholder="0.0"
+                            className="w-full rounded-lg border border-slate-300 bg-white pl-2.5 pr-7 py-2 text-right font-mono tabular-nums text-sm font-bold text-[#0B1F42] outline-none focus:border-[#0B1F42] focus:ring-2 focus:ring-[#0B1F42]/15"
+                          />
+                          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
+                            %
                           </span>
                         </div>
-                      )}
-                    </div>
-                    <div className="col-span-6 sm:col-span-3">
-                      <div className="relative">
-                        <input
-                          type="number"
-                          step="0.1"
-                          min="0"
-                          value={data.percScontoStandard === 0 ? '' : data.percScontoStandard}
-                          onChange={(e) =>
-                            updateField('percScontoStandard', parseFloat(e.target.value) || 0)
-                          }
-                          placeholder="0.0"
-                          className="w-full rounded-lg border border-slate-300 bg-white pl-2.5 pr-7 py-2 text-right font-mono tabular-nums text-sm font-bold text-[#0B1F42] outline-none focus:border-[#0B1F42] focus:ring-2 focus:ring-[#0B1F42]/15"
-                        />
-                        <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
-                          %
-                        </span>
+                      </div>
+                      <div className="col-span-6 sm:col-span-4 text-right font-mono tabular-nums text-sm font-extrabold text-[#0B1F42]">
+                        {formatEuro(totals.valoreScontoStandard)}
                       </div>
                     </div>
-                    <div className="col-span-6 sm:col-span-4 text-right font-mono tabular-nums text-sm font-extrabold text-[#0B1F42]">
-                      {formatEuro(totals.valoreScontoStandard)}
+                  )}
+
+                  {isKmZero && data.scontiExtra.length === 0 && (
+                    <div className="py-4 px-4 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl">
+                      Nessuno sconto concessionaria inserito. Clicca{' '}
+                      <strong>+ Sconto Extra</strong> per aggiungere un importo in €.
                     </div>
-                  </div>
+                  )}
 
                   {/* Extra Discounts */}
                   {data.scontiExtra.map((item) => (
@@ -1843,105 +2065,107 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                   </div>
                 </div>
 
-                {/* Incentivi Casa Madre */}
-                <div className="p-5 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                      B · Incentivi & Campagne Casa Madre
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={addIncentivo}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0B1F42] hover:bg-[#16356B] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Aggiungi Incentivo</span>
-                    </button>
-                  </div>
-
-                  {data.incentivi.length === 0 ? (
-                    <div className="py-4 px-4 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl">
-                      Nessuna campagna o incentivo Casa Madre inserito. Clicca{' '}
-                      <strong>+ Aggiungi Incentivo</strong> se applicabile.
+                {/* Incentivi Casa Madre (solo NUOVA) */}
+                {!isKmZero && (
+                  <div className="p-5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                        B · Incentivi & Campagne Casa Madre
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={addIncentivo}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0B1F42] hover:bg-[#16356B] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Aggiungi Incentivo</span>
+                      </button>
                     </div>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {data.incentivi.map((item) => (
-                        <div key={item.id} className="grid grid-cols-12 gap-2.5 items-center">
-                          <div className="col-span-5">
-                            <input
-                              type="text"
-                              value={item.descrizione}
-                              onChange={(e) =>
-                                setData((prev) => ({
-                                  ...prev,
-                                  incentivi: prev.incentivi.map((inc) =>
-                                    inc.id === item.id
-                                      ? { ...inc, descrizione: e.target.value }
-                                      : inc
-                                  ),
-                                }))
-                              }
-                              placeholder="Descrizione iniziativa..."
-                              className={inputCls}
-                            />
-                          </div>
-                          <div className="col-span-3">
-                            <input
-                              type="text"
-                              value={item.codice}
-                              onChange={(e) =>
-                                setData((prev) => ({
-                                  ...prev,
-                                  incentivi: prev.incentivi.map((inc) =>
-                                    inc.id === item.id
-                                      ? { ...inc, codice: e.target.value.toUpperCase() }
-                                      : inc
-                                  ),
-                                }))
-                              }
-                              placeholder="Codice"
-                              className={`${inputCls} font-mono uppercase text-center`}
-                            />
-                          </div>
-                          <div className="col-span-3">
-                            <CurrencyInput
-                              ariaLabel="Importo incentivo"
-                              value={item.importo}
-                              onChange={(val) =>
-                                setData((prev) => ({
-                                  ...prev,
-                                  incentivi: prev.incentivi.map((inc) =>
-                                    inc.id === item.id ? { ...inc, importo: val } : inc
-                                  ),
-                                }))
-                              }
-                            />
-                          </div>
-                          <div className="col-span-1 flex justify-end">
-                            <button
-                              type="button"
-                              onClick={() => removeIncentivo(item.id)}
-                              title="Rimuovi incentivo"
-                              className="p-2 rounded-lg text-slate-400 hover:text-[#B00014] hover:bg-red-50 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
 
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                    <span className="text-xs font-bold text-slate-600">
-                      Subtotale Incentivi Casa Madre
-                    </span>
-                    <span className="font-mono tabular-nums text-sm font-extrabold text-[#0B1F42]">
-                      {formatEuro(totals.totaleIncentivi)}
-                    </span>
+                    {data.incentivi.length === 0 ? (
+                      <div className="py-4 px-4 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl">
+                        Nessuna campagna o incentivo Casa Madre inserito. Clicca{' '}
+                        <strong>+ Aggiungi Incentivo</strong> se applicabile.
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {data.incentivi.map((item) => (
+                          <div key={item.id} className="grid grid-cols-12 gap-2.5 items-center">
+                            <div className="col-span-5">
+                              <input
+                                type="text"
+                                value={item.descrizione}
+                                onChange={(e) =>
+                                  setData((prev) => ({
+                                    ...prev,
+                                    incentivi: prev.incentivi.map((inc) =>
+                                      inc.id === item.id
+                                        ? { ...inc, descrizione: e.target.value }
+                                        : inc
+                                    ),
+                                  }))
+                                }
+                                placeholder="Descrizione iniziativa..."
+                                className={inputCls}
+                              />
+                            </div>
+                            <div className="col-span-3">
+                              <input
+                                type="text"
+                                value={item.codice}
+                                onChange={(e) =>
+                                  setData((prev) => ({
+                                    ...prev,
+                                    incentivi: prev.incentivi.map((inc) =>
+                                      inc.id === item.id
+                                        ? { ...inc, codice: e.target.value.toUpperCase() }
+                                        : inc
+                                    ),
+                                  }))
+                                }
+                                placeholder="Codice"
+                                className={`${inputCls} font-mono uppercase text-center`}
+                              />
+                            </div>
+                            <div className="col-span-3">
+                              <CurrencyInput
+                                ariaLabel="Importo incentivo"
+                                value={item.importo}
+                                onChange={(val) =>
+                                  setData((prev) => ({
+                                    ...prev,
+                                    incentivi: prev.incentivi.map((inc) =>
+                                      inc.id === item.id ? { ...inc, importo: val } : inc
+                                    ),
+                                  }))
+                                }
+                              />
+                            </div>
+                            <div className="col-span-1 flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() => removeIncentivo(item.id)}
+                                title="Rimuovi incentivo"
+                                className="p-2 rounded-lg text-slate-400 hover:text-[#B00014] hover:bg-red-50 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                      <span className="text-xs font-bold text-slate-600">
+                        Subtotale Incentivi Casa Madre
+                      </span>
+                      <span className="font-mono tabular-nums text-sm font-extrabold text-[#0B1F42]">
+                        {formatEuro(totals.totaleIncentivi)}
+                      </span>
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* Mediazione & Presentazione */}
                 <div className="pt-4 border-t border-slate-200 space-y-3">
@@ -2630,6 +2854,23 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                     </span>
                   </div>
 
+                  {isKmZero && totals.totaleAltriCostiKmZero > 0 && (
+                    <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1 mb-1">
+                      <div className="flex items-center justify-between text-[11px] text-slate-600">
+                        <span>Altri Costi KM Zero</span>
+                        <span className="font-mono tabular-nums font-bold text-[#0B1F42]">
+                          + {formatEuro(totals.totaleAltriCostiKmZero)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-xs text-[#0B1F42] font-bold">
+                        <span>Totale KM Zero</span>
+                        <span className="font-mono tabular-nums">
+                          {formatEuro(totals.prezzoKmZero)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
                   {isKmZero && (
                     <div className="flex items-center justify-between text-slate-600">
                       <span>Sconto KM Zero</span>
@@ -2646,12 +2887,14 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between text-slate-600">
-                    <span>Incentivi Casa Madre</span>
-                    <span className="font-mono tabular-nums font-bold text-slate-900">
-                      {formatEuro(totals.totaleIncentivi)}
-                    </span>
-                  </div>
+                  {!isKmZero && (
+                    <div className="flex items-center justify-between text-slate-600">
+                      <span>Incentivi Casa Madre</span>
+                      <span className="font-mono tabular-nums font-bold text-slate-900">
+                        {formatEuro(totals.totaleIncentivi)}
+                      </span>
+                    </div>
+                  )}
 
                   {data.hasMediazione && (
                     <div className="flex items-center justify-between text-amber-800">

@@ -72,6 +72,7 @@ import {
   computeRiepilogoScontiTotals,
   downloadRiepilogoScontiPdf,
   FINANZIAMENTO_TYPE_LABELS,
+  getKmZeroExtraCostLabel,
   hasRiepilogoUsatoOrRottamazione,
 } from '../../utils/riepilogoScontiPdfGenerator';
 import { downloadRiepilogoScontiUsatoPdf } from '../../utils/riepilogoScontiUsatoPdfGenerator';
@@ -1153,7 +1154,9 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     {formatEuro(totals.totaleTeorico)}
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
-                    Usato + {summary.tipoVettura === 'KMZERO' ? 'Sconto Km0 + ' : ''}Sconti + Incentivi
+                    {summary.tipoVettura === 'KMZERO'
+                      ? 'Usato + Sconto Km0 + Sconti Conc.'
+                      : 'Usato + Sconti + Incentivi'}
                     {totals.costoMediazione > 0 || totals.costoPresentazione > 0
                       ? ' + Med./Pres.'
                       : ''}
@@ -1262,11 +1265,37 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                         </dd>
                       </div>
                     ) : (
-                      <div>
-                        <dt className="text-slate-500 font-semibold">Listino / Sconto Km0</dt>
-                        <dd className="font-mono font-bold text-[#0B1F42]">
-                          {formatEuro(data.listinoKmZero)} − {formatEuro(data.scontoKmZero)}
-                        </dd>
+                      <div className="col-span-2 space-y-1.5 pt-1 border-t border-slate-100">
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="text-slate-500 font-semibold">Listino / Sconto Km0</dt>
+                          <dd className="font-mono font-bold text-[#0B1F42]">
+                            {formatEuro(data.listinoKmZero)} − {formatEuro(data.scontoKmZero)}
+                          </dd>
+                        </div>
+                        {(data.kmZeroAltriCosti ?? [])
+                          .filter((c) => c.importo > 0 || c.descrizione.trim() !== '')
+                          .map((c) => (
+                            <div
+                              key={c.id}
+                              className="flex items-center justify-between gap-2 text-[11px] text-slate-600"
+                            >
+                              <span className="truncate">
+                                + {getKmZeroExtraCostLabel(c.tipo)}
+                                {c.descrizione.trim() ? ` (${c.descrizione.trim()})` : ''}
+                              </span>
+                              <span className="font-mono font-bold text-slate-900 shrink-0">
+                                + {formatEuro(c.importo)}
+                              </span>
+                            </div>
+                          ))}
+                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                          <dt className="text-[#0B1F42] font-extrabold uppercase tracking-wide text-[11px]">
+                            Totale KM Zero
+                          </dt>
+                          <dd className="font-mono font-extrabold text-[#0B1F42]">
+                            {formatEuro(totals.prezzoKmZero)}
+                          </dd>
+                        </div>
                       </div>
                     )}
                   </dl>
@@ -1317,8 +1346,12 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 </div>
               </div>
 
-              {/* Sconti Concessionaria & Incentivi Casa Madre */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Sconti Concessionaria (& Incentivi Casa Madre solo NUOVA) */}
+              <div
+                className={`grid grid-cols-1 ${
+                  summary.tipoVettura === 'KMZERO' ? '' : 'lg:grid-cols-2'
+                } gap-4`}
+              >
                 <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                     <span className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
@@ -1329,58 +1362,36 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     </span>
                   </div>
                   <div className="space-y-1.5 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-700 font-semibold">
-                        Sconto Standard ({(data.percScontoStandard || 0).toFixed(1).replace('.', ',')}%)
-                        {data.codiceScontoConcessionaria && (
-                          <span className="ml-1.5 font-mono text-[11px] font-bold text-[#0B1F42]">
-                            · Cod. {data.codiceScontoConcessionaria}
-                          </span>
-                        )}
-                      </span>
-                      <span className="font-mono font-bold text-slate-900">
-                        {formatEuro(totals.valoreScontoStandard)}
-                      </span>
-                    </div>
-                    {data.scontiExtra
-                      .filter((s) => s.descrizione.trim() || s.importo > 0)
-                      .map((item) => (
-                        <div key={item.id} className="flex items-center justify-between text-slate-600">
-                          <span>{item.descrizione || 'Sconto Extra'}</span>
-                          <span className="font-mono font-bold text-slate-900">
-                            {formatEuro(item.importo)}
-                          </span>
-                        </div>
-                      ))}
-                  </div>
-                </div>
-
-                <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                    <span className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
-                      Incentivi Casa Madre
-                    </span>
-                    <span className="font-mono text-xs font-extrabold text-[#0B1F42]">
-                      {formatEuro(totals.totaleIncentivi)}
-                    </span>
-                  </div>
-                  <div className="space-y-1.5 text-xs">
-                    {data.incentivi.filter((i) => i.descrizione.trim() || i.codice.trim() || i.importo > 0)
-                      .length === 0 ? (
-                      <p className="text-slate-400 italic">Nessun incentivo inserito.</p>
-                    ) : (
-                      data.incentivi
-                        .filter((i) => i.descrizione.trim() || i.codice.trim() || i.importo > 0)
-                        .map((item) => (
-                          <div key={item.id} className="flex items-center justify-between text-slate-700">
-                            <span>
-                              {item.descrizione || 'Incentivo'}{' '}
-                              {item.codice && (
-                                <span className="font-mono text-[11px] text-slate-500">
-                                  ({item.codice})
-                                </span>
-                              )}
+                    {summary.tipoVettura !== 'KMZERO' && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-700 font-semibold">
+                          Sconto Standard ({(data.percScontoStandard || 0).toFixed(1).replace('.', ',')}%)
+                          {data.codiceScontoConcessionaria && (
+                            <span className="ml-1.5 font-mono text-[11px] font-bold text-[#0B1F42]">
+                              · Cod. {data.codiceScontoConcessionaria}
                             </span>
+                          )}
+                        </span>
+                        <span className="font-mono font-bold text-slate-900">
+                          {formatEuro(totals.valoreScontoStandard)}
+                        </span>
+                      </div>
+                    )}
+                    {summary.tipoVettura === 'KMZERO' &&
+                    data.scontiExtra.filter((s) => s.descrizione.trim() || s.importo > 0).length ===
+                      0 ? (
+                      <p className="text-slate-400 italic">
+                        Nessuno sconto concessionaria inserito.
+                      </p>
+                    ) : (
+                      data.scontiExtra
+                        .filter((s) => s.descrizione.trim() || s.importo > 0)
+                        .map((item) => (
+                          <div
+                            key={item.id}
+                            className="flex items-center justify-between text-slate-600"
+                          >
+                            <span>{item.descrizione || 'Sconto Extra'}</span>
                             <span className="font-mono font-bold text-slate-900">
                               {formatEuro(item.importo)}
                             </span>
@@ -1389,6 +1400,47 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     )}
                   </div>
                 </div>
+
+                {summary.tipoVettura !== 'KMZERO' && (
+                  <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                      <span className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                        Incentivi Casa Madre
+                      </span>
+                      <span className="font-mono text-xs font-extrabold text-[#0B1F42]">
+                        {formatEuro(totals.totaleIncentivi)}
+                      </span>
+                    </div>
+                    <div className="space-y-1.5 text-xs">
+                      {data.incentivi.filter(
+                        (i) => i.descrizione.trim() || i.codice.trim() || i.importo > 0
+                      ).length === 0 ? (
+                        <p className="text-slate-400 italic">Nessun incentivo inserito.</p>
+                      ) : (
+                        data.incentivi
+                          .filter((i) => i.descrizione.trim() || i.codice.trim() || i.importo > 0)
+                          .map((item) => (
+                            <div
+                              key={item.id}
+                              className="flex items-center justify-between text-slate-700"
+                            >
+                              <span>
+                                {item.descrizione || 'Incentivo'}{' '}
+                                {item.codice && (
+                                  <span className="font-mono text-[11px] text-slate-500">
+                                    ({item.codice})
+                                  </span>
+                                )}
+                              </span>
+                              <span className="font-mono font-bold text-slate-900">
+                                {formatEuro(item.importo)}
+                              </span>
+                            </div>
+                          ))
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {(data.hasMediazione || data.hasPresentazione) && (

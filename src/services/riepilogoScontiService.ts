@@ -47,6 +47,8 @@ import type {
   RiepilogoScontiUsatoDetails,
   RiepilogoScontiWhatsAppConfigDoc,
   RiepilogoUsatoPolicyItem,
+  RiepilogoKmZeroExtraCostItem,
+  RiepilogoKmZeroExtraCostType,
   RiepilogoUsatoServiceRow,
   RiepilogoVetturaType,
   TradeInCompany,
@@ -703,6 +705,33 @@ function sanitizePayloadForStorage(
     prezzoLinkFiat: isNuova && Number.isFinite(raw.prezzoLinkFiat) ? Math.max(0, raw.prezzoLinkFiat) : 0,
     listinoKmZero: isKmZero && Number.isFinite(raw.listinoKmZero) ? Math.max(0, raw.listinoKmZero) : 0,
     scontoKmZero: isKmZero && Number.isFinite(raw.scontoKmZero) ? Math.max(0, raw.scontoKmZero) : 0,
+    kmZeroAltriCosti: isKmZero
+      ? (Array.isArray(raw.kmZeroAltriCosti) ? raw.kmZeroAltriCosti : [])
+          .slice(0, 20)
+          .filter((item): item is RiepilogoKmZeroExtraCostItem => {
+            if (!item || typeof item !== 'object') return false;
+            const validTypes: RiepilogoKmZeroExtraCostType[] = [
+              'SPESE_VOLTURE_KM_ZERO',
+              'SPESE_VOLTURE_PERMUTA',
+              'KIT_PRECONSEGNA',
+              'ACCESSORI_AFTER_MARKET',
+              'ALTRE_SPESE_VARIE',
+            ];
+            return validTypes.includes(item.tipo);
+          })
+          .map((item, idx) => {
+            const needsDesc =
+              item.tipo === 'ACCESSORI_AFTER_MARKET' || item.tipo === 'ALTRE_SPESE_VARIE';
+            return {
+              id: String(item.id || `kmc_${idx + 1}`).slice(0, 48),
+              tipo: item.tipo,
+              descrizione: needsDesc ? String(item.descrizione || '').trim().slice(0, 140) : '',
+              importo: Number.isFinite(item.importo)
+                ? Math.max(0, Math.min(10000000, item.importo))
+                : 0,
+            };
+          })
+      : [],
     rottamazione: isUsato ? false : Boolean(raw.rottamazione),
     fonteQuotazione: isUsato || raw.rottamazione ? '' : raw.fonteQuotazione,
     usatoVgf: isUsato || raw.rottamazione ? false : Boolean(raw.usatoVgf),
@@ -720,11 +749,11 @@ function sanitizePayloadForStorage(
           ? Math.max(0, raw.permutaNetto)
           : 0,
     percScontoStandard:
-      !isUsato && Number.isFinite(raw.percScontoStandard)
+      isNuova && Number.isFinite(raw.percScontoStandard)
         ? Math.max(0, Math.min(100, raw.percScontoStandard))
         : 0,
     codiceScontoConcessionaria:
-      !isUsato && raw.societa === 'Dott. M. Palmucci S.p.A.'
+      isNuova && raw.societa === 'Dott. M. Palmucci S.p.A.'
         ? String(raw.codiceScontoConcessionaria || '')
             .trim()
             .toUpperCase()
@@ -737,7 +766,7 @@ function sanitizePayloadForStorage(
           descrizione: String(item.descrizione || '').trim().slice(0, 120),
           importo: Number.isFinite(item.importo) ? Math.max(0, item.importo) : 0,
         })),
-    incentivi: isUsato
+    incentivi: !isNuova
       ? []
       : (raw.incentivi || []).slice(0, 20).map((item, idx) => ({
           id: String(item.id || `inc_${idx + 1}`).slice(0, 48),

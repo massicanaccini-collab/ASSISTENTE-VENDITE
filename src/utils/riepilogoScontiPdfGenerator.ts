@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import { DEFAULT_RIEPILOGO_SCONTI_CATALOG } from '../constants/riepilogoScontiCatalog';
 import type {
   RiepilogoFinanziamentoType,
+  RiepilogoKmZeroExtraCostType,
   RiepilogoScontiCatalogDoc,
   RiepilogoScontiData,
 } from '../types';
@@ -32,7 +33,53 @@ const HALF_W = (CONTENT_W - COL_GAP) / 2; // 92.25mm
 
 export const RIEPILOGO_PRESENTAZIONE_FIXED_COST = 60;
 
+export const KM_ZERO_EXTRA_COST_OPTIONS: ReadonlyArray<{
+  value: RiepilogoKmZeroExtraCostType;
+  label: string;
+  requiresDescription: boolean;
+  placeholder?: string;
+}> = [
+  {
+    value: 'SPESE_VOLTURE_KM_ZERO',
+    label: 'Spese Volture KM Zero',
+    requiresDescription: false,
+  },
+  {
+    value: 'SPESE_VOLTURE_PERMUTA',
+    label: 'Spese Volture Permuta',
+    requiresDescription: false,
+  },
+  {
+    value: 'KIT_PRECONSEGNA',
+    label: 'Kit Preconsegna',
+    requiresDescription: false,
+  },
+  {
+    value: 'ACCESSORI_AFTER_MARKET',
+    label: 'Accessori After Market',
+    requiresDescription: true,
+    placeholder: 'Es. Sensori parcheggio, pellicole, antifurto...',
+  },
+  {
+    value: 'ALTRE_SPESE_VARIE',
+    label: 'Altre Spese Varie',
+    requiresDescription: true,
+    placeholder: 'Descrivi la spesa aggiuntiva...',
+  },
+];
+
+export function getKmZeroExtraCostLabel(tipo: RiepilogoKmZeroExtraCostType): string {
+  return KM_ZERO_EXTRA_COST_OPTIONS.find((opt) => opt.value === tipo)?.label ?? tipo;
+}
+
+export function kmZeroExtraCostNeedsDescription(tipo: RiepilogoKmZeroExtraCostType): boolean {
+  return Boolean(
+    KM_ZERO_EXTRA_COST_OPTIONS.find((opt) => opt.value === tipo)?.requiresDescription
+  );
+}
+
 export interface RiepilogoScontiTotals {
+  totaleAltriCostiKmZero: number;
   prezzoKmZero: number;
   quotaUsatoRiferimento: number;
   prezzoRiferimento: number;
@@ -71,7 +118,15 @@ export function computeRiepilogoScontiTotals(data: RiepilogoScontiData): Riepilo
   const listino = Number.isFinite(data.listinoKmZero) ? data.listinoKmZero : 0;
   const scontoKm =
     data.tipoVettura === 'KMZERO' && Number.isFinite(data.scontoKmZero) ? data.scontoKmZero : 0;
-  const prezzoKmZero = data.tipoVettura === 'KMZERO' ? listino - scontoKm : 0;
+  const totaleAltriCostiKmZero =
+    data.tipoVettura === 'KMZERO' && Array.isArray(data.kmZeroAltriCosti)
+      ? data.kmZeroAltriCosti.reduce(
+          (sum, item) => sum + (Number.isFinite(item.importo) ? Math.max(0, item.importo) : 0),
+          0
+        )
+      : 0;
+  const prezzoKmZero =
+    data.tipoVettura === 'KMZERO' ? listino - scontoKm + totaleAltriCostiKmZero : 0;
 
   const permutaLordo = Number.isFinite(data.permutaLordo) ? data.permutaLordo : 0;
   const permutaNetto = Number.isFinite(data.permutaNetto) ? data.permutaNetto : 0;
@@ -81,13 +136,15 @@ export function computeRiepilogoScontiTotals(data: RiepilogoScontiData): Riepilo
       ? permutaNetto
       : permutaLordo;
 
+  const isNuova = data.tipoVettura === 'NUOVA';
   const prezzoLinkFiat =
-    data.tipoVettura === 'NUOVA' && Number.isFinite(data.prezzoLinkFiat) ? data.prezzoLinkFiat : 0;
-  const prezzoRiferimento = data.tipoVettura === 'NUOVA' ? prezzoLinkFiat : prezzoKmZero;
-  const baseCalcoloSconto = prezzoRiferimento - 750;
+    isNuova && Number.isFinite(data.prezzoLinkFiat) ? data.prezzoLinkFiat : 0;
+  const prezzoRiferimento = isNuova ? prezzoLinkFiat : prezzoKmZero;
+  const baseCalcoloSconto = isNuova ? prezzoRiferimento - 750 : 0;
 
-  const perc = Number.isFinite(data.percScontoStandard) ? data.percScontoStandard : 0;
-  const valoreScontoStandard = baseCalcoloSconto > 0 ? baseCalcoloSconto * (perc / 100) : 0;
+  const perc = isNuova && Number.isFinite(data.percScontoStandard) ? data.percScontoStandard : 0;
+  const valoreScontoStandard =
+    isNuova && baseCalcoloSconto > 0 ? baseCalcoloSconto * (perc / 100) : 0;
 
   const totaleScontiExtra = data.scontiExtra.reduce(
     (sum, item) => sum + (Number.isFinite(item.importo) ? item.importo : 0),
@@ -95,10 +152,12 @@ export function computeRiepilogoScontiTotals(data: RiepilogoScontiData): Riepilo
   );
   const totaleScontiConcessionaria = valoreScontoStandard + totaleScontiExtra;
 
-  const totaleIncentivi = data.incentivi.reduce(
-    (sum, item) => sum + (Number.isFinite(item.importo) ? item.importo : 0),
-    0
-  );
+  const totaleIncentivi = isNuova
+    ? data.incentivi.reduce(
+        (sum, item) => sum + (Number.isFinite(item.importo) ? item.importo : 0),
+        0
+      )
+    : 0;
 
   const costoMediazione =
     data.hasMediazione && Number.isFinite(data.mediazioneCosto)
@@ -117,6 +176,7 @@ export function computeRiepilogoScontiTotals(data: RiepilogoScontiData): Riepilo
   const delta = totaleEffettivo - totaleTeorico;
 
   return {
+    totaleAltriCostiKmZero,
     prezzoKmZero,
     quotaUsatoRiferimento,
     prezzoRiferimento,
@@ -385,9 +445,11 @@ export function downloadRiepilogoScontiPdf(
   const populatedExtraSconti = data.scontiExtra.filter(
     (s) => s.descrizione.trim() !== '' || s.importo > 0
   );
-  const populatedIncentivi = data.incentivi.filter(
-    (i) => i.descrizione.trim() !== '' || i.codice.trim() !== '' || i.importo > 0
-  );
+  const populatedIncentivi = isNuova
+    ? data.incentivi.filter(
+        (i) => i.descrizione.trim() !== '' || i.codice.trim() !== '' || i.importo > 0
+      )
+    : [];
   const populatedInsidea = (data.polizzeInsidea || []).filter(
     (p) => p.pacchetto !== '' || p.durataMesi !== '' || p.importo > 0
   );
@@ -414,8 +476,10 @@ export function downloadRiepilogoScontiPdf(
   const groupLabelMap = new Map(catalog.serviceGroups.map((g) => [g.id, g.label]));
 
   const maxScontiRows = Math.min(populatedExtraSconti.length, 5);
-  const maxIncentiviRows = Math.min(populatedIncentivi.length, 6);
-  const maxSideRows = Math.max(1 + maxScontiRows, Math.max(1, maxIncentiviRows));
+  const maxIncentiviRows = isNuova ? Math.min(populatedIncentivi.length, 6) : 0;
+  const maxSideRows = isNuova
+    ? Math.max(1 + maxScontiRows, Math.max(1, maxIncentiviRows))
+    : Math.max(1, maxScontiRows);
   const denseMode =
     maxSideRows >= 5 || isFidelizzante || populatedInsidea.length >= 3 || showCompactOptionalOnFin;
   const ultraDense =
@@ -608,7 +672,11 @@ export function downloadRiepilogoScontiPdf(
     y += cardPermH + GAP;
   } else {
     // KM ZERO: Side-by-side 02 KM Zero + 03 Permuta Usato
-    const card23H = 26.5;
+    const kmZeroExtraItems = (data.kmZeroAltriCosti || []).filter(
+      (item) => (Number.isFinite(item.importo) && item.importo > 0) || item.descrizione.trim() !== ''
+    );
+    const extraStepH = 4.3;
+    const card23H = Math.max(26.5, 26.5 + kmZeroExtraItems.length * extraStepH);
     const c2Body = drawCardBox(
       doc,
       MARGIN_X,
@@ -617,22 +685,22 @@ export function downloadRiepilogoScontiPdf(
       card23H,
       nextSec(),
       'Configurazione KM Zero',
-      'Listino & Sconto KM0'
+      kmZeroExtraItems.length > 0 ? 'Listino, Sconto & Costi' : 'Listino & Sconto KM0'
     );
     {
       const lx = MARGIN_X + 3.2;
       const lw = HALF_W - 6.4;
-      const drawKvRow = (ry: number, lbl: string, val: string, boldBg?: boolean) => {
+      const drawKvRow = (ry: number, lbl: string, val: string, boldBg?: boolean, muted?: boolean) => {
         if (boldBg) {
           doc.setFillColor(...SURFACE_STRIP);
           doc.roundedRect(lx - 1, ry - 3.3, lw + 2, 5.4, 0.8, 0.8, 'F');
         }
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(6.9);
+        doc.setFont('helvetica', boldBg ? 'bold' : muted ? 'normal' : 'bold');
+        doc.setFontSize(muted ? 6.3 : 6.9);
         doc.setTextColor(...(boldBg ? NAVY : SLATE_700));
-        doc.text(lbl, lx, ry);
+        doc.text(clampText(doc, lbl, lw - 24), lx, ry);
         doc.setFont('courier', 'bold');
-        doc.setFontSize(boldBg ? 8.3 : 7.9);
+        doc.setFontSize(boldBg ? 8.3 : muted ? 7.2 : 7.9);
         doc.setTextColor(...(boldBg ? NAVY : INK));
         doc.text(val, lx + lw, ry, { align: 'right' });
       };
@@ -641,7 +709,19 @@ export function downloadRiepilogoScontiPdf(
       doc.setDrawColor(235, 240, 246);
       doc.line(lx, c2Body + 6.9, lx + lw, c2Body + 6.9);
       drawKvRow(c2Body + 11.1, 'Sconto KM Zero', formatEuroSafe(data.scontoKmZero));
-      drawKvRow(c2Body + 17.2, 'TOTALE KM ZERO', formatEuroSafe(totals.prezzoKmZero), true);
+
+      let rowY = c2Body + 11.1;
+      for (const extra of kmZeroExtraItems) {
+        doc.setDrawColor(235, 240, 246);
+        doc.line(lx, rowY + 1.6, lx + lw, rowY + 1.6);
+        rowY += extraStepH;
+        const baseLbl = getKmZeroExtraCostLabel(extra.tipo);
+        const desc = extra.descrizione.trim();
+        const fullLbl = desc ? `+ ${baseLbl} (${desc})` : `+ ${baseLbl}`;
+        drawKvRow(rowY, fullLbl, `+ ${formatEuroSafe(extra.importo)}`, false, true);
+      }
+
+      drawKvRow(rowY + 6.1, 'TOTALE KM ZERO', formatEuroSafe(totals.prezzoKmZero), true);
     }
 
     const c3Body = drawCardBox(
@@ -742,192 +822,279 @@ export function downloadRiepilogoScontiPdf(
   }
 
   // =========================================================================
-  // SCONTI CONCESSIONARIA  |  INCENTIVI CASA MADRE
+  // SCONTI CONCESSIONARIA  (|  INCENTIVI CASA MADRE solo per NUOVA)
   // =========================================================================
-  const extraVisible = populatedExtraSconti.slice(0, 4);
-  const extraOverflow = populatedExtraSconti.slice(4);
-  const extraRowsCount = extraVisible.length + (extraOverflow.length > 0 ? 1 : 0);
+  if (isNuova) {
+    const extraVisible = populatedExtraSconti.slice(0, 4);
+    const extraOverflow = populatedExtraSconti.slice(4);
+    const extraRowsCount = extraVisible.length + (extraOverflow.length > 0 ? 1 : 0);
 
-  const incVisible = populatedIncentivi.slice(0, 5);
-  const incOverflow = populatedIncentivi.slice(5);
-  const incRowsCount = Math.max(1, incVisible.length + (incOverflow.length > 0 ? 1 : 0));
+    const incVisible = populatedIncentivi.slice(0, 5);
+    const incOverflow = populatedIncentivi.slice(5);
+    const incRowsCount = Math.max(1, incVisible.length + (incOverflow.length > 0 ? 1 : 0));
 
-  const sharedRows = Math.max(1 + extraRowsCount, incRowsCount);
-  const card45H = 6.2 + 4.4 + sharedRows * TABLE_ROW_H + 6.4 + 1.5;
+    const sharedRows = Math.max(1 + extraRowsCount, incRowsCount);
+    const card45H = 6.2 + 4.4 + sharedRows * TABLE_ROW_H + 6.4 + 1.5;
 
-  const c4Body = drawCardBox(
-    doc,
-    MARGIN_X,
-    y,
-    HALF_W,
-    card45H,
-    nextSec(),
-    'Sconti Concessionaria',
-    `Base: ${formatEuroSafe(Math.max(0, totals.baseCalcoloSconto))}`
-  );
-  {
-    const lx = MARGIN_X + 3.0;
-    const lw = HALF_W - 6.0;
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(5.7);
-    doc.setTextColor(...SLATE_500);
-    doc.text('VOCE SCONTO', lx, c4Body + 3.2);
-    doc.text('VAL. %', lx + lw - 24, c4Body + 3.2, { align: 'right' });
-    doc.text('IMPORTO', lx + lw, c4Body + 3.2, { align: 'right' });
-    doc.setDrawColor(...BORDER_LIGHT);
-    doc.line(lx, c4Body + 4.2, lx + lw, c4Body + 4.2);
-
-    let ry = c4Body + 4.4 + TABLE_ROW_H - 1.3;
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.1);
-    doc.setTextColor(...INK);
-    const stdDiscountLabel = data.codiceScontoConcessionaria?.trim()
-      ? `Sconto Concessionaria Std (Cod. ${data.codiceScontoConcessionaria.trim()})`
-      : 'Sconto Concessionaria Standard';
-    doc.text(clampText(doc, stdDiscountLabel, lw - 35), lx, ry);
-    doc.setFont('courier', 'bold');
-    doc.setFontSize(7.2);
-    doc.setTextColor(...NAVY);
-    doc.text(`${(data.percScontoStandard || 0).toFixed(1).replace('.', ',')}%`, lx + lw - 24, ry, {
-      align: 'right',
-    });
-    doc.text(formatEuroSafe(totals.valoreScontoStandard), lx + lw, ry, { align: 'right' });
-
-    extraVisible.forEach((item) => {
-      ry += TABLE_ROW_H;
-      doc.setDrawColor(238, 242, 246);
-      doc.line(lx, ry - TABLE_ROW_H + 1.5, lx + lw, ry - TABLE_ROW_H + 1.5);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.0);
-      doc.setTextColor(...SLATE_700);
-      doc.text(clampText(doc, item.descrizione || 'Sconto Extra', lw - 35), lx, ry);
-      doc.setFont('courier', 'normal');
-      doc.setFontSize(6.6);
+    const c4Body = drawCardBox(
+      doc,
+      MARGIN_X,
+      y,
+      HALF_W,
+      card45H,
+      nextSec(),
+      'Sconti Concessionaria',
+      `Base: ${formatEuroSafe(Math.max(0, totals.baseCalcoloSconto))}`
+    );
+    {
+      const lx = MARGIN_X + 3.0;
+      const lw = HALF_W - 6.0;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(5.7);
       doc.setTextColor(...SLATE_500);
-      doc.text('Extra', lx + lw - 24, ry, { align: 'right' });
-      doc.setFont('courier', 'bold');
-      doc.setFontSize(7.2);
-      doc.setTextColor(...INK);
-      doc.text(formatEuroSafe(item.importo), lx + lw, ry, { align: 'right' });
-    });
+      doc.text('VOCE SCONTO', lx, c4Body + 3.2);
+      doc.text('VAL. %', lx + lw - 24, c4Body + 3.2, { align: 'right' });
+      doc.text('IMPORTO', lx + lw, c4Body + 3.2, { align: 'right' });
+      doc.setDrawColor(...BORDER_LIGHT);
+      doc.line(lx, c4Body + 4.2, lx + lw, c4Body + 4.2);
 
-    if (extraOverflow.length > 0) {
-      ry += TABLE_ROW_H;
-      const ovSum = extraOverflow.reduce((s, it) => s + (it.importo || 0), 0);
-      doc.setDrawColor(238, 242, 246);
-      doc.line(lx, ry - TABLE_ROW_H + 1.5, lx + lw, ry - TABLE_ROW_H + 1.5);
-      doc.setFont('helvetica', 'italic');
-      doc.setFontSize(6.8);
-      doc.setTextColor(...SLATE_500);
-      doc.text(`+ altre ${extraOverflow.length} voci sconto extra`, lx, ry);
-      doc.setFont('courier', 'bold');
-      doc.setFontSize(7.2);
-      doc.setTextColor(...INK);
-      doc.text(formatEuroSafe(ovSum), lx + lw, ry, { align: 'right' });
-    }
-
-    const totY = y + card45H - 6.6;
-    doc.setFillColor(...SURFACE_STRIP);
-    doc.rect(MARGIN_X + 0.2, totY, HALF_W - 0.4, 6.4, 'F');
-    doc.setDrawColor(...BORDER_LIGHT);
-    doc.line(MARGIN_X, totY, MARGIN_X + HALF_W, totY);
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.7);
-    doc.setTextColor(...NAVY);
-    doc.text('TOTALE SCONTI CONCESSIONARIA', lx, totY + 4.3);
-    doc.setFont('courier', 'bold');
-    doc.setFontSize(8.3);
-    doc.setTextColor(...NAVY);
-    doc.text(formatEuroSafe(totals.totaleScontiConcessionaria), lx + lw, totY + 4.3, {
-      align: 'right',
-    });
-  }
-
-  const c5Body = drawCardBox(
-    doc,
-    rightColX,
-    y,
-    HALF_W,
-    card45H,
-    nextSec(),
-    'Incentivi Casa Madre',
-    `${populatedIncentivi.length} ${populatedIncentivi.length === 1 ? 'voce' : 'voci'}`
-  );
-  {
-    const rx = rightColX + 3.0;
-    const rw = HALF_W - 6.0;
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(5.7);
-    doc.setTextColor(...SLATE_500);
-    doc.text('INIZIATIVA', rx, c5Body + 3.2);
-    doc.text('CODICE', rx + rw - 24, c5Body + 3.2, { align: 'right' });
-    doc.text('IMPORTO', rx + rw, c5Body + 3.2, { align: 'right' });
-    doc.setDrawColor(...BORDER_LIGHT);
-    doc.line(rx, c5Body + 4.2, rx + rw, c5Body + 4.2);
-
-    let ry = c5Body + 4.4 + TABLE_ROW_H - 1.3;
-    if (populatedIncentivi.length === 0) {
-      doc.setFont('helvetica', 'italic');
+      let ry = c4Body + 4.4 + TABLE_ROW_H - 1.3;
+      doc.setFont('helvetica', 'bold');
       doc.setFontSize(7.1);
-      doc.setTextColor(...SLATE_500);
-      doc.text('Nessun incentivo Casa Madre inserito', rx, ry);
-    } else {
-      incVisible.forEach((item, idx) => {
-        if (idx > 0) {
-          ry += TABLE_ROW_H;
-          doc.setDrawColor(238, 242, 246);
-          doc.line(rx, ry - TABLE_ROW_H + 1.5, rx + rw, ry - TABLE_ROW_H + 1.5);
-        }
+      doc.setTextColor(...INK);
+      const stdDiscountLabel = data.codiceScontoConcessionaria?.trim()
+        ? `Sconto Concessionaria Std (Cod. ${data.codiceScontoConcessionaria.trim()})`
+        : 'Sconto Concessionaria Standard';
+      doc.text(clampText(doc, stdDiscountLabel, lw - 35), lx, ry);
+      doc.setFont('courier', 'bold');
+      doc.setFontSize(7.2);
+      doc.setTextColor(...NAVY);
+      doc.text(`${(data.percScontoStandard || 0).toFixed(1).replace('.', ',')}%`, lx + lw - 24, ry, {
+        align: 'right',
+      });
+      doc.text(formatEuroSafe(totals.valoreScontoStandard), lx + lw, ry, { align: 'right' });
+
+      extraVisible.forEach((item) => {
+        ry += TABLE_ROW_H;
+        doc.setDrawColor(238, 242, 246);
+        doc.line(lx, ry - TABLE_ROW_H + 1.5, lx + lw, ry - TABLE_ROW_H + 1.5);
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(7.0);
-        doc.setTextColor(...INK);
-        doc.text(clampText(doc, item.descrizione || 'Incentivo', rw - 42), rx, ry);
-        doc.setFont('courier', 'bold');
-        doc.setFontSize(6.8);
         doc.setTextColor(...SLATE_700);
-        doc.text(clampText(doc, (item.codice || '-').toUpperCase(), 16), rx + rw - 24, ry, {
-          align: 'right',
-        });
+        doc.text(clampText(doc, item.descrizione || 'Sconto Extra', lw - 35), lx, ry);
+        doc.setFont('courier', 'normal');
+        doc.setFontSize(6.6);
+        doc.setTextColor(...SLATE_500);
+        doc.text('Extra', lx + lw - 24, ry, { align: 'right' });
         doc.setFont('courier', 'bold');
         doc.setFontSize(7.2);
         doc.setTextColor(...INK);
-        doc.text(formatEuroSafe(item.importo), rx + rw, ry, { align: 'right' });
+        doc.text(formatEuroSafe(item.importo), lx + lw, ry, { align: 'right' });
       });
 
-      if (incOverflow.length > 0) {
+      if (extraOverflow.length > 0) {
         ry += TABLE_ROW_H;
-        const ovSum = incOverflow.reduce((s, it) => s + (it.importo || 0), 0);
+        const ovSum = extraOverflow.reduce((s, it) => s + (it.importo || 0), 0);
         doc.setDrawColor(238, 242, 246);
-        doc.line(rx, ry - TABLE_ROW_H + 1.5, rx + rw, ry - TABLE_ROW_H + 1.5);
+        doc.line(lx, ry - TABLE_ROW_H + 1.5, lx + lw, ry - TABLE_ROW_H + 1.5);
         doc.setFont('helvetica', 'italic');
         doc.setFontSize(6.8);
         doc.setTextColor(...SLATE_500);
-        doc.text(`+ altri ${incOverflow.length} incentivi`, rx, ry);
+        doc.text(`+ altre ${extraOverflow.length} voci sconto extra`, lx, ry);
         doc.setFont('courier', 'bold');
         doc.setFontSize(7.2);
         doc.setTextColor(...INK);
-        doc.text(formatEuroSafe(ovSum), rx + rw, ry, { align: 'right' });
+        doc.text(formatEuroSafe(ovSum), lx + lw, ry, { align: 'right' });
       }
+
+      const totY = y + card45H - 6.6;
+      doc.setFillColor(...SURFACE_STRIP);
+      doc.rect(MARGIN_X + 0.2, totY, HALF_W - 0.4, 6.4, 'F');
+      doc.setDrawColor(...BORDER_LIGHT);
+      doc.line(MARGIN_X, totY, MARGIN_X + HALF_W, totY);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.7);
+      doc.setTextColor(...NAVY);
+      doc.text('TOTALE SCONTI CONCESSIONARIA', lx, totY + 4.3);
+      doc.setFont('courier', 'bold');
+      doc.setFontSize(8.3);
+      doc.setTextColor(...NAVY);
+      doc.text(formatEuroSafe(totals.totaleScontiConcessionaria), lx + lw, totY + 4.3, {
+        align: 'right',
+      });
     }
 
-    const totY = y + card45H - 6.6;
-    doc.setFillColor(...SURFACE_STRIP);
-    doc.rect(rightColX + 0.2, totY, HALF_W - 0.4, 6.4, 'F');
-    doc.setDrawColor(...BORDER_LIGHT);
-    doc.line(rightColX, totY, rightColX + HALF_W, totY);
+    const c5Body = drawCardBox(
+      doc,
+      rightColX,
+      y,
+      HALF_W,
+      card45H,
+      nextSec(),
+      'Incentivi Casa Madre',
+      `${populatedIncentivi.length} ${populatedIncentivi.length === 1 ? 'voce' : 'voci'}`
+    );
+    {
+      const rx = rightColX + 3.0;
+      const rw = HALF_W - 6.0;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(5.7);
+      doc.setTextColor(...SLATE_500);
+      doc.text('INIZIATIVA', rx, c5Body + 3.2);
+      doc.text('CODICE', rx + rw - 24, c5Body + 3.2, { align: 'right' });
+      doc.text('IMPORTO', rx + rw, c5Body + 3.2, { align: 'right' });
+      doc.setDrawColor(...BORDER_LIGHT);
+      doc.line(rx, c5Body + 4.2, rx + rw, c5Body + 4.2);
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.7);
-    doc.setTextColor(...NAVY);
-    doc.text('TOTALE INCENTIVI CASA MADRE', rx, totY + 4.3);
-    doc.setFont('courier', 'bold');
-    doc.setFontSize(8.3);
-    doc.setTextColor(...NAVY);
-    doc.text(formatEuroSafe(totals.totaleIncentivi), rx + rw, totY + 4.3, { align: 'right' });
+      let ry = c5Body + 4.4 + TABLE_ROW_H - 1.3;
+      if (populatedIncentivi.length === 0) {
+        doc.setFont('helvetica', 'italic');
+        doc.setFontSize(7.1);
+        doc.setTextColor(...SLATE_500);
+        doc.text('Nessun incentivo Casa Madre inserito', rx, ry);
+      } else {
+        incVisible.forEach((item, idx) => {
+          if (idx > 0) {
+            ry += TABLE_ROW_H;
+            doc.setDrawColor(238, 242, 246);
+            doc.line(rx, ry - TABLE_ROW_H + 1.5, rx + rw, ry - TABLE_ROW_H + 1.5);
+          }
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(7.0);
+          doc.setTextColor(...INK);
+          doc.text(clampText(doc, item.descrizione || 'Incentivo', rw - 42), rx, ry);
+          doc.setFont('courier', 'bold');
+          doc.setFontSize(6.8);
+          doc.setTextColor(...SLATE_700);
+          doc.text(clampText(doc, (item.codice || '-').toUpperCase(), 16), rx + rw - 24, ry, {
+            align: 'right',
+          });
+          doc.setFont('courier', 'bold');
+          doc.setFontSize(7.2);
+          doc.setTextColor(...INK);
+          doc.text(formatEuroSafe(item.importo), rx + rw, ry, { align: 'right' });
+        });
+
+        if (incOverflow.length > 0) {
+          ry += TABLE_ROW_H;
+          const ovSum = incOverflow.reduce((s, it) => s + (it.importo || 0), 0);
+          doc.setDrawColor(238, 242, 246);
+          doc.line(rx, ry - TABLE_ROW_H + 1.5, rx + rw, ry - TABLE_ROW_H + 1.5);
+          doc.setFont('helvetica', 'italic');
+          doc.setFontSize(6.8);
+          doc.setTextColor(...SLATE_500);
+          doc.text(`+ altri ${incOverflow.length} incentivi`, rx, ry);
+          doc.setFont('courier', 'bold');
+          doc.setFontSize(7.2);
+          doc.setTextColor(...INK);
+          doc.text(formatEuroSafe(ovSum), rx + rw, ry, { align: 'right' });
+        }
+      }
+
+      const totY = y + card45H - 6.6;
+      doc.setFillColor(...SURFACE_STRIP);
+      doc.rect(rightColX + 0.2, totY, HALF_W - 0.4, 6.4, 'F');
+      doc.setDrawColor(...BORDER_LIGHT);
+      doc.line(rightColX, totY, rightColX + HALF_W, totY);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.7);
+      doc.setTextColor(...NAVY);
+      doc.text('TOTALE INCENTIVI CASA MADRE', rx, totY + 4.3);
+      doc.setFont('courier', 'bold');
+      doc.setFontSize(8.3);
+      doc.setTextColor(...NAVY);
+      doc.text(formatEuroSafe(totals.totaleIncentivi), rx + rw, totY + 4.3, { align: 'right' });
+    }
+
+    y += card45H + GAP;
+  } else {
+    const extraVisible = populatedExtraSconti.slice(0, 5);
+    const extraOverflow = populatedExtraSconti.slice(5);
+    const rowsCount = Math.max(1, extraVisible.length + (extraOverflow.length > 0 ? 1 : 0));
+    const cardKm0ScontiH = 6.2 + 4.4 + rowsCount * TABLE_ROW_H + 6.4 + 1.5;
+
+    const c4Body = drawCardBox(
+      doc,
+      MARGIN_X,
+      y,
+      CONTENT_W,
+      cardKm0ScontiH,
+      nextSec(),
+      'Sconti Concessionaria',
+      `${populatedExtraSconti.length} ${populatedExtraSconti.length === 1 ? 'voce' : 'voci'}`
+    );
+    {
+      const lx = MARGIN_X + 3.4;
+      const lw = CONTENT_W - 6.8;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(5.7);
+      doc.setTextColor(...SLATE_500);
+      doc.text('VOCE SCONTO CONCESSIONARIA', lx, c4Body + 3.2);
+      doc.text('IMPORTO', lx + lw, c4Body + 3.2, { align: 'right' });
+      doc.setDrawColor(...BORDER_LIGHT);
+      doc.line(lx, c4Body + 4.2, lx + lw, c4Body + 4.2);
+
+      let ry = c4Body + 4.4 + TABLE_ROW_H - 1.3;
+      if (populatedExtraSconti.length === 0) {
+        doc.setFont('helvetica', 'italic');
+        doc.setFontSize(7.1);
+        doc.setTextColor(...SLATE_500);
+        doc.text('Nessuno sconto concessionaria inserito', lx, ry);
+      } else {
+        extraVisible.forEach((item, idx) => {
+          if (idx > 0) {
+            ry += TABLE_ROW_H;
+            doc.setDrawColor(238, 242, 246);
+            doc.line(lx, ry - TABLE_ROW_H + 1.5, lx + lw, ry - TABLE_ROW_H + 1.5);
+          }
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(7.0);
+          doc.setTextColor(...INK);
+          doc.text(clampText(doc, item.descrizione || 'Sconto Extra', lw - 34), lx, ry);
+          doc.setFont('courier', 'bold');
+          doc.setFontSize(7.2);
+          doc.setTextColor(...INK);
+          doc.text(formatEuroSafe(item.importo), lx + lw, ry, { align: 'right' });
+        });
+
+        if (extraOverflow.length > 0) {
+          ry += TABLE_ROW_H;
+          const ovSum = extraOverflow.reduce((s, it) => s + (it.importo || 0), 0);
+          doc.setDrawColor(238, 242, 246);
+          doc.line(lx, ry - TABLE_ROW_H + 1.5, lx + lw, ry - TABLE_ROW_H + 1.5);
+          doc.setFont('helvetica', 'italic');
+          doc.setFontSize(6.8);
+          doc.setTextColor(...SLATE_500);
+          doc.text(`+ altre ${extraOverflow.length} voci sconto concessionaria`, lx, ry);
+          doc.setFont('courier', 'bold');
+          doc.setFontSize(7.2);
+          doc.setTextColor(...INK);
+          doc.text(formatEuroSafe(ovSum), lx + lw, ry, { align: 'right' });
+        }
+      }
+
+      const totY = y + cardKm0ScontiH - 6.6;
+      doc.setFillColor(...SURFACE_STRIP);
+      doc.rect(MARGIN_X + 0.2, totY, CONTENT_W - 0.4, 6.4, 'F');
+      doc.setDrawColor(...BORDER_LIGHT);
+      doc.line(MARGIN_X, totY, MARGIN_X + CONTENT_W, totY);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.7);
+      doc.setTextColor(...NAVY);
+      doc.text('TOTALE SCONTI CONCESSIONARIA', lx, totY + 4.3);
+      doc.setFont('courier', 'bold');
+      doc.setFontSize(8.3);
+      doc.setTextColor(...NAVY);
+      doc.text(formatEuroSafe(totals.totaleScontiConcessionaria), lx + lw, totY + 4.3, {
+        align: 'right',
+      });
+    }
+
+    y += cardKm0ScontiH + GAP;
   }
-
-  y += card45H + GAP;
 
   // =========================================================================
   // SERVIZI OPZIONALI & POLIZZE (CONTANTI)   OR   SVILUPPO FINANZIAMENTI + SERVIZI OPZIONALI
@@ -1355,7 +1522,7 @@ export function downloadRiepilogoScontiPdf(
   const extraMpSuffix =
     totals.costoMediazione > 0 || totals.costoPresentazione > 0 ? ' + Med./Pres.' : '';
   doc.text(
-    (isNuova ? 'Usato + Sconti Conc. + Incentivi' : 'Usato + Sconto Km0 + Sconti + Incentivi') +
+    (isNuova ? 'Usato + Sconti Conc. + Incentivi' : 'Usato + Sconto Km0 + Sconti Conc.') +
       extraMpSuffix,
     MARGIN_X + colW3 / 2,
     y + 17.8,
