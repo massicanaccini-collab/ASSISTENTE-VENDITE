@@ -1527,6 +1527,14 @@ service cloud.firestore {
         || (company == 'PALMUCCI SRL' && (isRespUsato() || isPalmucciTradeInPrimaryCertifier()));
     }
 
+    // STRICT BUSINESS RULE: Reopening a certified Trade-In to revise the certified value is allowed ONLY to:
+    // - PALMUCCI SPA & PALMUCCI SRL: Stefano Palmucci (stefano.palmucci@palmucci.it)
+    // - NUOVA 4M SRL: Maurizio Muffi (maurizio.muffi@nuova4m.it)
+    function canReopenTradeInForCompany(company) {
+      return (company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && isPalmucciTradeInPrimaryCertifier())
+        || (company == 'NUOVA 4M SRL' && isNuova4mPrimaryCertifier());
+    }
+
     // STRICT BUSINESS RULE: ONLY Titolare (role == 'titolare') can freeze/unfreeze a Trade-In.
     function canFreezeTradeIn() {
       return isTitolare();
@@ -1642,7 +1650,14 @@ service cloud.firestore {
         'isFrozen',
         'frozenNote',
         'frozenAt',
-        'frozenByName'
+        'frozenByName',
+        'reopenedAt',
+        'reopenedByUid',
+        'reopenedByName',
+        'reopenNote',
+        'previousCertifiedValue',
+        'previousCertificateCode',
+        'revisionCount'
       ];
     }
 
@@ -1708,6 +1723,13 @@ service cloud.firestore {
         && d.frozenNote == ''
         && d.frozenAt == null
         && d.get('frozenByName', '') in [null, '']
+        && d.get('reopenedAt', null) == null
+        && d.get('reopenedByUid', null) == null
+        && d.get('reopenedByName', null) == null
+        && d.get('reopenNote', '') == ''
+        && d.get('previousCertifiedValue', null) == null
+        && d.get('previousCertificateCode', null) == null
+        && d.get('revisionCount', 0) == 0
         && d.createdAt == request.time
         && d.updatedAt == request.time;
     }
@@ -1724,6 +1746,26 @@ service cloud.firestore {
         && data.certifiedAt == request.time
         && data.certifiedByUid is string && data.certifiedByUid == request.auth.uid
         && data.certifiedByName is string && data.certifiedByName.size() >= 1 && data.certifiedByName.size() <= 120
+        && data.updatedAt == request.time;
+    }
+
+    function isValidReopenedTradeInFields(data) {
+      return data.status == 'IN ATTESA'
+        && data.certifiedValue == null
+        && data.certificateCode == null
+        && data.certifiedAt == null
+        && data.certifiedByUid == null
+        && data.certifiedByName == null
+        && data.reopenedAt == request.time
+        && data.reopenedByUid is string && data.reopenedByUid == request.auth.uid
+        && data.reopenedByName is string && data.reopenedByName.size() >= 1 && data.reopenedByName.size() <= 120
+        && data.reopenNote is string && data.reopenNote.size() <= 500
+        && data.previousCertifiedValue is number && data.previousCertifiedValue >= 0 && data.previousCertifiedValue <= 10000000
+        && data.previousCertificateCode is string
+        && data.previousCertificateCode.size() >= 14
+        && data.previousCertificateCode.size() <= 24
+        && data.previousCertificateCode.matches('^PERM-[0-9]{4}-[A-Z0-9]{6}$')
+        && data.revisionCount is number && data.revisionCount >= 1 && data.revisionCount <= 999
         && data.updatedAt == request.time;
     }
 
@@ -1878,6 +1920,33 @@ service cloud.firestore {
               'frozenNote',
               'frozenAt',
               'frozenByName',
+              'updatedAt'
+            ])
+          )
+          // Action 3: Reopen Certified Trade-In to revise certified value —
+          // STRICTLY Stefano Palmucci (PALMUCCI SPA / PALMUCCI SRL) & Maurizio Muffi (NUOVA 4M SRL) ONLY
+          || (
+            canReopenTradeInForCompany(existing().company)
+            && existing().status == 'CERTIFICATO'
+            && (!('isFrozen' in existing()) || existing().isFrozen == false)
+            && isValidReopenedTradeInFields(incoming())
+            && incoming().previousCertifiedValue == existing().certifiedValue
+            && incoming().previousCertificateCode == existing().certificateCode
+            && incoming().revisionCount == existing().get('revisionCount', 0) + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'certifiedValue',
+              'certificateCode',
+              'certifiedAt',
+              'certifiedByUid',
+              'certifiedByName',
+              'reopenedAt',
+              'reopenedByUid',
+              'reopenedByName',
+              'reopenNote',
+              'previousCertifiedValue',
+              'previousCertificateCode',
+              'revisionCount',
               'updatedAt'
             ])
           )

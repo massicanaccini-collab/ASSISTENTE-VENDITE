@@ -993,6 +993,13 @@ export interface TradeInDoc {
   frozenNote: string;
   frozenAt: unknown | null;
   frozenByName?: string | null;
+  reopenedAt?: unknown | null;
+  reopenedByUid?: string | null;
+  reopenedByName?: string | null;
+  reopenNote?: string;
+  previousCertifiedValue?: number | null;
+  previousCertificateCode?: string | null;
+  revisionCount?: number;
 }
 
 export interface TradeInPhotoDoc {

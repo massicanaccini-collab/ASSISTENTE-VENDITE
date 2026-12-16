@@ -16,6 +16,7 @@ import {
   TRADE_IN_PHOTO_SLOTS,
   getSuiteCompanyMeta,
   isNuova4mCertifierEmail,
+  isNuova4mPrimaryCertifierEmail,
   isPalmucciTradeInCertifierEmail,
   isPalmucciTradeInPrimaryCertifierEmail,
 } from '../constants/packages';
@@ -66,6 +67,25 @@ export function canUserCertifyTradeIn(
   return (
     userProfile.role === 'resp_usato' || isPalmucciTradeInPrimaryCertifierEmail(userProfile.email)
   );
+}
+
+/**
+ * Mirrors Firestore security rules 1-to-1:
+ * Reopening a certified Trade-In to revise the certified amount is strictly reserved to:
+ * - PALMUCCI SPA & PALMUCCI SRL: Stefano Palmucci (stefano.palmucci@palmucci.it)
+ * - NUOVA 4M SRL: Maurizio Muffi (maurizio.muffi@nuova4m.it)
+ */
+export function canUserReopenTradeIn(
+  userProfile: Pick<UserProfileDoc, 'role' | 'email'>,
+  company: TradeInCompany
+): boolean {
+  if (userProfile.role === 'direttore_amministrativo') {
+    return false;
+  }
+  if (company === 'NUOVA 4M SRL') {
+    return isNuova4mPrimaryCertifierEmail(userProfile.email);
+  }
+  return isPalmucciTradeInPrimaryCertifierEmail(userProfile.email);
 }
 
 /**
@@ -513,6 +533,69 @@ export async function certifyTradeIn(params: {
     const ref = doc(db, 'tradeIns', params.tradeInId);
     await updateDoc(ref, updatePayload);
     return certificateCode;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+/**
+ * Reopens an already-certified Trade-In back to 'IN ATTESA' so the primary certifier
+ * can modify the certified amount and issue an updated official certificate.
+ * STRICTLY Stefano Palmucci (PALMUCCI SPA / PALMUCCI SRL) & Maurizio Muffi (NUOVA 4M SRL) ONLY.
+ */
+export async function reopenTradeInCertification(params: {
+  tradeIn: TradeInDoc;
+  userProfile: UserProfileDoc;
+  reopenNote?: string;
+}): Promise<void> {
+  const { tradeIn, userProfile, reopenNote = '' } = params;
+  if (!canUserReopenTradeIn(userProfile, tradeIn.company)) {
+    throw new Error(
+      tradeIn.company === 'NUOVA 4M SRL'
+        ? 'Solo Maurizio Muffi può riaprire un certificato permuta per Nuova 4M S.r.l.'
+        : 'Solo il Responsabile Usato Stefano Palmucci può riaprire un certificato permuta per Palmucci S.p.A. / Palmucci S.r.l.'
+    );
+  }
+  if (tradeIn.status !== 'CERTIFICATO' || tradeIn.certifiedValue === null || !tradeIn.certificateCode) {
+    throw new Error('La pratica non risulta attualmente certificata.');
+  }
+  if (tradeIn.isFrozen) {
+    throw new Error('Pratica congelata dalla Direzione: impossibile riaprire il certificato.');
+  }
+
+  const path = `tradeIns/${tradeIn.id}`;
+  const safeActorUid = (auth.currentUser?.uid || userProfile.uid || '').trim().slice(0, 128);
+  const safeActorName =
+    (
+      userProfile.displayName ||
+      auth.currentUser?.displayName ||
+      userProfile.email ||
+      auth.currentUser?.email ||
+      'Responsabile Usato'
+    )
+      .trim()
+      .slice(0, 120) || 'Responsabile Usato';
+  const cleanNote = reopenNote.trim().slice(0, 500);
+  const nextRevision = Math.min(999, Math.max(1, (tradeIn.revisionCount ?? 0) + 1));
+
+  try {
+    const ref = doc(db, 'tradeIns', tradeIn.id);
+    await updateDoc(ref, {
+      status: 'IN ATTESA',
+      certifiedValue: null,
+      certificateCode: null,
+      certifiedAt: null,
+      certifiedByUid: null,
+      certifiedByName: null,
+      reopenedAt: serverTimestamp(),
+      reopenedByUid: safeActorUid,
+      reopenedByName: safeActorName,
+      reopenNote: cleanNote,
+      previousCertifiedValue: tradeIn.certifiedValue,
+      previousCertificateCode: tradeIn.certificateCode,
+      revisionCount: nextRevision,
+      updatedAt: serverTimestamp(),
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

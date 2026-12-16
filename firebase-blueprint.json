@@ -1144,6 +1144,33 @@
         "frozenByName": {
           "type": "string",
           "maxLength": 120
+        },
+        "reopenedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reopenedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "reopenedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "reopenNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "previousCertifiedValue": {
+          "type": "integer"
+        },
+        "previousCertificateCode": {
+          "type": "string",
+          "maxLength": 24,
+          "pattern": "^PERM-[0-9]{4}-[A-Z0-9]{6}$"
+        },
+        "revisionCount": {
+          "type": "integer"
         }
       },
       "required": [
