@@ -1325,6 +1325,7 @@ export function canAccessBackOfficeSales(
     userProfile.role === 'admin' ||
     userProfile.role === 'titolare' ||
     userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'direttore_amministrativo_nuova4m' ||
     userProfile.role === 'referente_bdc' ||
     userProfile.role === 'resp_nuovo' ||
     userProfile.role === 'resp_usato' ||
@@ -1381,7 +1382,10 @@ export function getAllowedBackOfficeSaleCompanies(
   if (userProfile.role === 'back_office_palmucci') {
     return ['PALMUCCI SPA'];
   }
-  if (userProfile.role === 'back_office_nuova4m') {
+  if (
+    userProfile.role === 'back_office_nuova4m' ||
+    userProfile.role === 'direttore_amministrativo_nuova4m'
+  ) {
     return ['NUOVA 4M SRL'];
   }
   return [];

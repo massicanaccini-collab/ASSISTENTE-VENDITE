@@ -623,7 +623,10 @@ export function downloadRiepilogoScontiUsatoPdf(
   // 7. CERTIFICAZIONE DIGITALE UFFICIALE / FIRMA
   // --------------------------------------------------------------------------
   if (certMeta) {
-    const certBoxH = certMeta.certifierNotes ? 21.5 : 17.5;
+    const hasSecondSig = Boolean(certMeta.usedCertification);
+    const certBoxH =
+      (certMeta.certifierNotes ? 21.5 : 17.5) +
+      (hasSecondSig ? (certMeta.usedCertification?.notes ? 14 : 10) : 0);
     if (y + certBoxH > PAGE_H - 12) {
       doc.addPage();
       y = 14;
@@ -636,13 +639,19 @@ export function downloadRiepilogoScontiUsatoPdf(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.6);
     doc.setTextColor(6, 95, 70);
-    doc.text('DOCUMENTO CERTIFICATO DIGITALMENTE — APPROVAZIONE USATO', MARGIN_X + 3.5, y + 5.2);
+    doc.text(
+      hasSecondSig
+        ? 'DOCUMENTO CERTIFICATO DIGITALMENTE — DOPPIA APPROVAZIONE (DIREZIONE + USATO)'
+        : 'DOCUMENTO CERTIFICATO DIGITALMENTE — APPROVAZIONE USATO',
+      MARGIN_X + 3.5,
+      y + 5.2
+    );
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.2);
     doc.setTextColor(...INK);
     doc.text(
-      `Firmato digitalmente da: ${safeText(certMeta.certifiedByName)}${
+      `${hasSecondSig ? '1ª Firma Digitale (Direzione/Nuovo):' : 'Firmato digitalmente da:'} ${safeText(certMeta.certifiedByName)}${
         certMeta.certifiedByEmail ? ` (${safeText(certMeta.certifiedByEmail)})` : ''
       }`,
       MARGIN_X + 3.5,
@@ -658,6 +667,7 @@ export function downloadRiepilogoScontiUsatoPdf(
       y + 14.8
     );
 
+    let extraY = y + 19.2;
     if (certMeta.certifierNotes) {
       doc.setFont('helvetica', 'italic');
       doc.setFontSize(6.8);
@@ -667,7 +677,44 @@ export function downloadRiepilogoScontiUsatoPdf(
         CONTENT_W - 7
       )[0];
       if (noteLine) {
-        doc.text(noteLine, MARGIN_X + 3.5, y + 19.2);
+        doc.text(noteLine, MARGIN_X + 3.5, extraY);
+      }
+      extraY += 4.2;
+    }
+
+    if (certMeta.usedCertification) {
+      const uc = certMeta.usedCertification;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.2);
+      doc.setTextColor(...INK);
+      doc.text(
+        `2ª Firma Digitale (Resp. Usato): ${safeText(uc.certifiedByName)}${
+          uc.certifiedByEmail ? ` (${safeText(uc.certifiedByEmail)})` : ''
+        }`,
+        MARGIN_X + 3.5,
+        extraY
+      );
+      extraY += 4.4;
+      doc.setFont('courier', 'bold');
+      doc.setFontSize(7.0);
+      doc.setTextColor(6, 95, 70);
+      doc.text(
+        `Firma Digitale Usato: ${safeText(uc.digitalSignatureCode)}   |   Data/Ora: ${safeText(uc.certifiedAtLabel)}`,
+        MARGIN_X + 3.5,
+        extraY
+      );
+      if (uc.notes) {
+        extraY += 4.0;
+        doc.setFont('helvetica', 'italic');
+        doc.setFontSize(6.8);
+        doc.setTextColor(...SLATE_700);
+        const uNoteLine = doc.splitTextToSize(
+          `Note Usato: ${safeText(uc.notes)}`,
+          CONTENT_W - 7
+        )[0];
+        if (uNoteLine) {
+          doc.text(uNoteLine, MARGIN_X + 3.5, extraY);
+        }
       }
     }
   } else {

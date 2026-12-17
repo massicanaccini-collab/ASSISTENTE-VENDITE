@@ -77,7 +77,7 @@ service cloud.firestore {
           && hasUserDoc()
           && ('active' in getUserDoc()) && getUserDoc().active == true
           && ('canManageExcel' in getUserDoc()) && getUserDoc().canManageExcel == true
-          && (!('role' in getUserDoc()) || !(getUserDoc().role in ['direttore_amministrativo', 'referente_bdc']))
+          && (!('role' in getUserDoc()) || !(getUserDoc().role in ['direttore_amministrativo', 'direttore_amministrativo_nuova4m', 'referente_bdc']))
         );
     }
 
@@ -96,7 +96,15 @@ service cloud.firestore {
     }
 
     function isDirettoreAmministrativo() {
-      return isSignedIn() && hasUserDoc() && userDocHasRole(getUserDoc(), ['direttore_amministrativo']);
+      return isSignedIn()
+        && hasUserDoc()
+        && userDocHasRole(getUserDoc(), ['direttore_amministrativo', 'direttore_amministrativo_nuova4m']);
+    }
+
+    function isDirettoreAmministrativoNuova4m() {
+      return isSignedIn()
+        && hasUserDoc()
+        && userDocHasRole(getUserDoc(), ['direttore_amministrativo_nuova4m']);
     }
 
     function isReferenteBdc() {
@@ -105,7 +113,7 @@ service cloud.firestore {
 
     function userDocIsActiveNonBdcNotDa(u) {
       return ('active' in u) && u.active == true
-        && (!('role' in u) || !(u.role in ['referente_bdc', 'direttore_amministrativo']));
+        && (!('role' in u) || !(u.role in ['referente_bdc', 'direttore_amministrativo', 'direttore_amministrativo_nuova4m']));
     }
 
     function isNonBdcActiveSuiteUser() {
@@ -241,13 +249,10 @@ service cloud.firestore {
     function userCanCertifyRiepilogo(u, company, tipoVettura) {
       let em = u.email.lower();
       return u.active == true && (
-        (tipoVettura == 'USATO' && (
-          (company == 'NUOVA 4M SRL' && em in ['maurizio.muffi@nuova4m.it', 'massimiliano.parenti@palmucci.it'])
-          || (company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && em == 'stefano.palmucci@palmucci.it')
-        ))
-        || (tipoVettura != 'USATO' && (
-          (company == 'NUOVA 4M SRL' && em == 'massimiliano.parenti@palmucci.it')
-          || (company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && em in ['simone.petroni@palmucci.it', 'maurizio.meoni@palmucci.it'])
+        (company == 'NUOVA 4M SRL' && em == 'massimiliano.parenti@palmucci.it')
+        || (company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && (
+          (tipoVettura == 'USATO' && em == 'stefano.palmucci@palmucci.it')
+          || (tipoVettura != 'USATO' && em in ['simone.petroni@palmucci.it', 'maurizio.meoni@palmucci.it'])
         ))
       );
     }
@@ -256,9 +261,21 @@ service cloud.firestore {
       return isSignedIn() && hasUserDoc() && userCanCertifyRiepilogo(getUserDoc(), company, tipoVettura);
     }
 
+    function userCanCertifyRiepilogoUsed(u, company, tipoVettura) {
+      let em = u.email.lower();
+      return u.active == true && (
+        (company == 'NUOVA 4M SRL' && em == 'maurizio.muffi@nuova4m.it')
+        || (company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && tipoVettura != 'USATO' && em in ['stefano.palmucci@palmucci.it', 'christian.mendola@palmucci.it'])
+      );
+    }
+
+    function canCertifyRiepilogoUsed(company, tipoVettura) {
+      return isSignedIn() && hasUserDoc() && userCanCertifyRiepilogoUsed(getUserDoc(), company, tipoVettura);
+    }
+
     function userCanCertifyOrRejectRiepilogo(u, company, tipoVettura, needsUsed) {
       return userCanCertifyRiepilogo(u, company, tipoVettura)
-        || (tipoVettura != 'USATO' && needsUsed && userDocHasEmail(u, ['stefano.palmucci@palmucci.it', 'christian.mendola@palmucci.it']));
+        || (needsUsed && userCanCertifyRiepilogoUsed(u, company, tipoVettura));
     }
 
     function canCertifyOrRejectRiepilogo(company, tipoVettura, needsUsed) {
@@ -273,6 +290,7 @@ service cloud.firestore {
           'resp_nuovo', 'resp_usato',
           'back_office', 'back_office_palmucci', 'back_office_nuova4m'
         ]
+        || (company == 'NUOVA 4M SRL' && u.role == 'direttore_amministrativo_nuova4m')
         || (needsUsed && em in ['stefano.palmucci@palmucci.it', 'christian.mendola@palmucci.it'])
         || (company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && em in ['simone.petroni@palmucci.it', 'maurizio.meoni@palmucci.it', 'stefano.palmucci@palmucci.it'])
         || (company == 'NUOVA 4M SRL' && em in ['massimiliano.parenti@palmucci.it', 'maurizio.muffi@nuova4m.it'])
@@ -307,7 +325,7 @@ service cloud.firestore {
           isSignedIn()
           && hasUserDoc()
           && (
-            userDocHasRole(getUserDoc(), ['admin', 'back_office', 'back_office_palmucci'])
+            userDocHasRole(getUserDoc(), ['admin', 'back_office', 'back_office_palmucci', 'back_office_nuova4m'])
             || userDocHasEmail(getUserDoc(), [
               'simone.petroni@palmucci.it',
               'massimiliano.parenti@palmucci.it',
@@ -327,6 +345,7 @@ service cloud.firestore {
           'back_office_palmucci',
           'back_office_nuova4m',
           'direttore_amministrativo',
+          'direttore_amministrativo_nuova4m',
           'referente_bdc'
         ]));
     }
@@ -366,6 +385,7 @@ service cloud.firestore {
         'back_office_nuova4m',
         'titolare',
         'direttore_amministrativo',
+        'direttore_amministrativo_nuova4m',
         'referente_bdc',
         'admin'
       ];
@@ -875,7 +895,7 @@ service cloud.firestore {
               )
             )
           )
-          // Action 2: Approval Signature (Admin non-N4M, Resp Nuovo / N4M Primary, Resp Usato / N4M Backup)
+          // Action 2: Approval Signature (Admin non-N4M, Resp Nuovo / N4M Parenti, Resp Usato / N4M Muffi)
           || (
             isVgfApprovalOnlyKeys(d, e)
             && isValidVgfApprovalTransition(d, e)
@@ -886,12 +906,12 @@ service cloud.firestore {
                 && !(e.stato in ['CERTIFICATO', 'RESPINTO'])
                 && (
                   (
-                    ((isN4m && isN4mPrim) || (!isN4m && isRN))
+                    ((isN4m && isN4mBack) || (!isN4m && isRN))
                     && d.approvazioneNuovo.responsabileUid == request.auth.uid
                     && (d.approvazioneUsato == e.approvazioneUsato || (d.approvazioneNuovo.stato == 'RETTIFICATO' && d.approvazioneUsato.stato == 'IN_ATTESA'))
                   )
                   || (
-                    ((isN4m && isN4mBack) || (!isN4m && isRU))
+                    ((isN4m && isN4mPrim) || (!isN4m && isRU))
                     && d.approvazioneUsato.responsabileUid == request.auth.uid
                     && (d.approvazioneNuovo == e.approvazioneNuovo || (d.approvazioneUsato.stato == 'RETTIFICATO' && d.approvazioneNuovo.stato == 'IN_ATTESA'))
                   )
@@ -1378,7 +1398,7 @@ service cloud.firestore {
 
     function isVgfNuova4mReader() {
       return isSignedIn() && hasUserDoc() && (
-        userDocHasRole(getUserDoc(), ['back_office_nuova4m'])
+        userDocHasRole(getUserDoc(), ['back_office_nuova4m', 'direttore_amministrativo_nuova4m'])
         || userDocHasEmail(getUserDoc(), ['maurizio.muffi@nuova4m.it', 'massimiliano.parenti@palmucci.it'])
       );
     }
@@ -1396,7 +1416,10 @@ service cloud.firestore {
               'back_office', 'back_office_palmucci', 'back_office_nuova4m'
             ])
             || (!isN4m && userDocHasEmail(u, ['stefano.palmucci@palmucci.it']))
-            || (isN4m && userDocHasEmail(u, ['maurizio.muffi@nuova4m.it', 'massimiliano.parenti@palmucci.it']))
+            || (isN4m && (
+              userDocHasRole(u, ['direttore_amministrativo_nuova4m'])
+              || userDocHasEmail(u, ['maurizio.muffi@nuova4m.it', 'massimiliano.parenti@palmucci.it'])
+            ))
           )
         );
     }
@@ -1851,6 +1874,10 @@ service cloud.firestore {
         ));
     }
 
+    function isTradeInNuova4mReader() {
+      return isDirettoreAmministrativoNuova4m();
+    }
+
     match /tradeIns/{tradeInId} {
       allow get: if isNonBdcActiveSuiteUser()
         && isValidTradeInId(tradeInId)
@@ -1858,6 +1885,7 @@ service cloud.firestore {
         && (
           existing().sellerUid == request.auth.uid
           || isTradeInGlobalReader()
+          || (existing().company == 'NUOVA 4M SRL' && isTradeInNuova4mReader())
         );
 
       allow list: if isNonBdcActiveSuiteUser()
@@ -1866,6 +1894,10 @@ service cloud.firestore {
           || (
             resource.data.status in ['IN ATTESA', 'CERTIFICATO']
             && isTradeInGlobalReader()
+          )
+          || (
+            resource.data.company == 'NUOVA 4M SRL'
+            && isTradeInNuova4mReader()
           )
         );
 
@@ -1968,6 +2000,10 @@ service cloud.firestore {
           && (
             get(/databases/$(database)/documents/tradeIns/$(tradeInId)).data.sellerUid == request.auth.uid
             || isTradeInGlobalReader()
+            || (
+              get(/databases/$(database)/documents/tradeIns/$(tradeInId)).data.company == 'NUOVA 4M SRL'
+              && isTradeInNuova4mReader()
+            )
           )
           && isValidTradeInPhotoSlot(existing().slot);
 
@@ -1976,6 +2012,10 @@ service cloud.firestore {
           && (
             get(/databases/$(database)/documents/tradeIns/$(tradeInId)).data.sellerUid == request.auth.uid
             || isTradeInGlobalReader()
+            || (
+              get(/databases/$(database)/documents/tradeIns/$(tradeInId)).data.company == 'NUOVA 4M SRL'
+              && isTradeInNuova4mReader()
+            )
           )
           && resource.data.slot in [
             'frontale',
@@ -2194,11 +2234,12 @@ service cloud.firestore {
 
     function isValidDiscountSummaryUpdateAction(d, e) {
       let diff = d.diff(e).affectedKeys();
-      let eNeedsUsed = ('requiresUsedCertification' in e && e.requiresUsedCertification == true);
+      let eNeedsUsed = ('requiresUsedCertification' in e && e.requiresUsedCertification == true)
+        || (e.company == 'NUOVA 4M SRL' && e.tipoVettura == 'USATO');
       let eHasUsed = ('usedCertification' in e && e.usedCertification != null);
       return d.updatedAt == request.time
         && (
-          // Action 1a: Certify (Responsabile Vendite Nuovo — final or first half of dual sign)
+          // Action 1a: Certify (Primary Certifier — final or first half of dual sign)
           (
             e.status == 'IN_ATTESA'
             && e.isFrozen == false
@@ -2222,10 +2263,9 @@ service cloud.firestore {
             ])
             && canCertifyRiepilogoForCompany(e.company, e.tipoVettura)
           )
-          // Action 1b: Certify Used Trade-In on Nuovo/Km0 (Referente Usato christian.mendola@palmucci.it)
+          // Action 1b: Certify Used Side (Palmucci Nuovo/Km0: Stefano Palmucci / Christian Mendola; Nuova 4M Usato & Nuovo/Km0 con usato: Maurizio Muffi)
           || (
             e.status == 'IN_ATTESA'
-            && e.tipoVettura != 'USATO'
             && e.isFrozen == false
             && eNeedsUsed
             && !eHasUsed
@@ -2233,14 +2273,15 @@ service cloud.firestore {
             && isValidUsedCertificationMap(d.usedCertification)
             && d.usedCertification.certifiedByUid == request.auth.uid
             && d.rejectionReason == ''
+            && (!('requiresUsedCertification' in d) || d.requiresUsedCertification == true)
             && (
               (d.status == 'CERTIFICATO' && e.certifiedAt != null && isValidCertCode(d.certificateCode))
               || (d.status == 'IN_ATTESA' && e.certifiedAt == null && d.certificateCode == null)
             )
             && diff.hasOnly([
-              'status', 'certificateCode', 'usedCertification', 'rejectionReason', 'updatedAt'
+              'status', 'requiresUsedCertification', 'certificateCode', 'usedCertification', 'rejectionReason', 'updatedAt'
             ])
-            && isRiepilogoUsedCertifier()
+            && canCertifyRiepilogoUsed(e.company, e.tipoVettura)
           )
           // Action 2: Reject — Company Certifier (Nuovo/Km0 or Usato) OR Used certifier (if Nuovo/Km0 with valued trade-in)
           || (
@@ -2538,6 +2579,7 @@ service cloud.firestore {
           || (
             u != null && (
               userDocHasRole(u, ['admin', 'direttore_amministrativo'])
+              || (e.company == 'NUOVA 4M SRL' && userDocHasRole(u, ['direttore_amministrativo_nuova4m']))
               || ((!('role' in u) || u.role != 'titolare') && (e.senderUid == request.auth.uid || userMatchesBackOfficeCompanies(u, e.company, e.company)))
             )
           )
@@ -2610,7 +2652,7 @@ service cloud.firestore {
           || (resource.data.senderUid == request.auth.uid && !isTitolare())
           || (resource.data.status in ['APERTO', 'LETTO', 'RISPOSTO', 'RISOLTO'] && isBoMsgGlobalReader())
           || (resource.data.company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && isBackOfficePalmucci())
-          || (resource.data.company == 'NUOVA 4M SRL' && isBackOfficeNuova4m())
+          || (resource.data.company == 'NUOVA 4M SRL' && (isBackOfficeNuova4m() || isDirettoreAmministrativoNuova4m()))
         );
 
       allow create: if isValidBackOfficeMessageId(messageId)
@@ -2905,6 +2947,7 @@ service cloud.firestore {
     function canReadFinancingParentDoc(p) {
       return p.sellerUid == request.auth.uid
         || canEvaluateFinancingCompany(p.company)
+        || (p.company == 'NUOVA 4M SRL' && isDirettoreAmministrativoNuova4m())
         || isFinancingGlobalReader();
     }
 
@@ -2927,7 +2970,7 @@ service cloud.firestore {
         && (
           resource.data.sellerUid == request.auth.uid
           || (resource.data.company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && isFinancingPalmucciEvaluator())
-          || (resource.data.company == 'NUOVA 4M SRL' && isFinancingNuova4mEvaluator())
+          || (resource.data.company == 'NUOVA 4M SRL' && (isFinancingNuova4mEvaluator() || isDirettoreAmministrativoNuova4m()))
           || (
             resource.data.status in [
               'BOZZA', 'IN_VALUTAZIONE', 'IN_LAVORAZIONE',
@@ -3081,7 +3124,7 @@ service cloud.firestore {
         && ('role' in u) && (
           u.role in ['admin', 'titolare', 'direttore_amministrativo', 'referente_bdc', 'resp_nuovo', 'resp_usato', 'back_office']
           || (company == 'PALMUCCI SPA' && u.role == 'back_office_palmucci')
-          || (company == 'NUOVA 4M SRL' && u.role == 'back_office_nuova4m')
+          || (company == 'NUOVA 4M SRL' && u.role in ['back_office_nuova4m', 'direttore_amministrativo_nuova4m'])
         );
     }
 

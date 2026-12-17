@@ -80,7 +80,9 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
   const [searchTerm, setSearchTerm] = useState('');
 
   const isOwnerAdmin = isBootstrappedAdminEmail(userProfile.email);
-  const isReadOnlyDirector = userProfile.role === 'direttore_amministrativo';
+  const isDirAmmNuova4m = userProfile.role === 'direttore_amministrativo_nuova4m';
+  const isReadOnlyDirector =
+    userProfile.role === 'direttore_amministrativo' || isDirAmmNuova4m;
   const canCreate = canUserCreateFinancingApplication(userProfile);
   const isPalmucciEvaluator = !isReadOnlyDirector && isFinancingPalmucciEvaluatorEmail(userProfile.email);
   const isNuova4mEvaluator = !isReadOnlyDirector && isFinancingNuova4mEvaluatorEmail(userProfile.email);
@@ -361,18 +363,24 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
             <option value="RESPINTA">Respinte</option>
           </select>
 
-          <select
-            value={companyFilter}
-            onChange={(e) => setCompanyFilter(e.target.value as 'ALL' | TradeInCompany)}
-            className="px-3 py-2 text-xs font-semibold border border-slate-300 rounded-xl bg-white text-[#0B1F42]"
-          >
-            <option value="ALL">Tutte le società</option>
-            {TRADE_IN_COMPANIES.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.shortLabel}
-              </option>
-            ))}
-          </select>
+          {isDirAmmNuova4m ? (
+            <div className="px-3 py-2 text-xs font-bold border border-blue-200 rounded-xl bg-blue-50 text-[#0B1F42]">
+              Nuova 4M S.r.l. (esclusivo)
+            </div>
+          ) : (
+            <select
+              value={companyFilter}
+              onChange={(e) => setCompanyFilter(e.target.value as 'ALL' | TradeInCompany)}
+              className="px-3 py-2 text-xs font-semibold border border-slate-300 rounded-xl bg-white text-[#0B1F42]"
+            >
+              <option value="ALL">Tutte le società</option>
+              {TRADE_IN_COMPANIES.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.shortLabel}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
       </section>
 

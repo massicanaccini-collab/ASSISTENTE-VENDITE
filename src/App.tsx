@@ -227,8 +227,16 @@ function SuiteMadreShell() {
     userProfile?.active && isBootstrappedAdminEmail(userProfile.email)
   );
   const isSuiteAdmin = Boolean(userProfile?.active && userProfile.role === 'admin');
+  const isDirettoreAmministrativoNuova4m = Boolean(
+    userProfile?.active &&
+      userProfile.role === 'direttore_amministrativo_nuova4m' &&
+      !isOwnerAdmin
+  );
   const isDirettoreAmministrativo = Boolean(
-    userProfile?.active && userProfile.role === 'direttore_amministrativo' && !isOwnerAdmin
+    userProfile?.active &&
+      (userProfile.role === 'direttore_amministrativo' ||
+        userProfile.role === 'direttore_amministrativo_nuova4m') &&
+      !isOwnerAdmin
   );
   const isReferenteBdc = Boolean(
     userProfile?.active && userProfile.role === 'referente_bdc' && !isOwnerAdmin
@@ -645,6 +653,12 @@ function SuiteMadreShell() {
     pendingUsersCount,
   });
 
+  useEffect(() => {
+    if (isDirettoreAmministrativoNuova4m && activeCompany !== 'nuova-4m') {
+      setActiveCompany('nuova-4m');
+    }
+  }, [isDirettoreAmministrativoNuova4m, activeCompany]);
+
   // ========================================================================
   // Suite Madre Entry Gates (Mandatory Login -> Active Authorization)
   // ========================================================================
@@ -793,6 +807,7 @@ function SuiteMadreShell() {
   };
 
   const handleSwitchCompany = (nextCompany: DealershipCompanyId) => {
+    if (isDirettoreAmministrativoNuova4m && nextCompany !== 'nuova-4m') return;
     if (nextCompany === activeCompany) return;
     setActiveCompany(nextCompany);
     setMobileSidebarOpen(false);
@@ -1700,7 +1715,8 @@ function SuiteMadreShell() {
           <main className="flex-1 px-4 sm:px-6 py-4">
             <DepartmentSelector
               activeCompany={activeCompany}
-              onSelectCompany={setActiveCompany}
+              lockedCompany={isDirettoreAmministrativoNuova4m ? 'nuova-4m' : undefined}
+              onSelectCompany={handleSwitchCompany}
               onSelectDepartment={(mode) => {
                 setDepartment(mode);
                 setAssistenteView('workspace');

@@ -258,10 +258,11 @@ export const VgfFormModal: React.FC<VgfFormModalProps> = ({
 
             {azienda === 'NUOVA 4M SRL' ? (
               <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-[#0B1F42]">
-                <strong>Instradamento Nuova 4M S.r.l.:</strong> la richiesta sarà inviata e potrà
-                essere certificata esclusivamente da{' '}
-                <strong className="font-mono">{NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}</strong> e{' '}
-                <strong className="font-mono">{NUOVA_4M_BACKUP_CERTIFIER_EMAIL}</strong>.
+                <strong>Instradamento Nuova 4M S.r.l.:</strong> doppia certificazione VGF riservata
+                a <strong>Massimiliano Parenti</strong> (Resp. Nuovo,{' '}
+                <strong className="font-mono">{NUOVA_4M_BACKUP_CERTIFIER_EMAIL}</strong>) e{' '}
+                <strong>Maurizio Muffi</strong> (Resp. Usato,{' '}
+                <strong className="font-mono">{NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}</strong>).
               </div>
             ) : (
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700">

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   canBackOfficeRoleHandleCompany,
-  isNuova4mCertifierEmail,
+  isNuova4mBackupCertifierEmail,
+  isNuova4mPrimaryCertifierEmail,
   isPalmucciTradeInPrimaryCertifierEmail,
 } from '../constants/packages';
 import {
@@ -276,6 +277,7 @@ export function useSuiteNotifications({
     const isExecutive =
       userProfile.role === 'titolare' ||
       userProfile.role === 'direttore_amministrativo' ||
+      userProfile.role === 'direttore_amministrativo_nuova4m' ||
       userProfile.role === 'admin';
 
     // -----------------------------------------------------------------------
@@ -593,7 +595,7 @@ export function useSuiteNotifications({
         (v.stato === 'IN_ATTESA' || v.stato === 'PARZIALE' || v.stato === 'RETTIFICA_RICHIESTA') &&
         v.approvazioneNuovo?.stato === 'IN_ATTESA' &&
         (isNuova4m
-          ? isNuova4mCertifierEmail(userProfile.email)
+          ? isNuova4mBackupCertifierEmail(userProfile.email)
           : userProfile.role === 'resp_nuovo');
 
       const needsMyUsatoSign =
@@ -601,7 +603,7 @@ export function useSuiteNotifications({
         (v.stato === 'IN_ATTESA' || v.stato === 'PARZIALE' || v.stato === 'RETTIFICA_RICHIESTA') &&
         v.approvazioneUsato?.stato === 'IN_ATTESA' &&
         (isNuova4m
-          ? isNuova4mCertifierEmail(userProfile.email)
+          ? isNuova4mPrimaryCertifierEmail(userProfile.email)
           : userProfile.role === 'resp_usato' ||
             isPalmucciTradeInPrimaryCertifierEmail(userProfile.email));
 

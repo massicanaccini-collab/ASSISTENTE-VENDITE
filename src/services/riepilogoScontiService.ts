@@ -19,6 +19,7 @@ import {
   RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL,
   canBackOfficeRoleHandleCompany,
   canEmailCertifyRiepilogoForCompany,
+  canEmailCertifyRiepilogoUsedForCompany,
   isAnyBackOfficeRole,
   isRiepilogoNuova4mCertifierEmail,
   isRiepilogoPalmucciCertifierEmail,
@@ -277,10 +278,18 @@ export function computeRiepilogoUsatoTotals(data: RiepilogoScontiData): Riepilog
 export function doesSummaryRequireUsedCert(
   summary: Pick<DiscountSummaryDoc, 'requiresUsedCertification' | 'payload'> & {
     tipoVettura?: RiepilogoVetturaType;
+    company?: TradeInCompany;
   }
 ): boolean {
-  if (summary.tipoVettura === 'USATO' || summary.payload?.tipoVettura === 'USATO') {
-    return false;
+  const effectiveTipo = summary.tipoVettura || summary.payload?.tipoVettura;
+  const effectiveCompany =
+    summary.company || (summary.payload?.societa ? societaToCompany(summary.payload.societa) : undefined);
+
+  if (effectiveTipo === 'USATO') {
+    // Per Nuova 4M S.r.l., se c'è usato (incluso Riepilogo Sconti Usato) è sempre richiesta
+    // la doppia certificazione: Massimiliano Parenti + Maurizio Muffi.
+    // Per Palmucci S.p.A. / S.r.l., Usato resta a firma singola di Stefano Palmucci.
+    return effectiveCompany === 'NUOVA 4M SRL';
   }
   if (typeof summary.requiresUsedCertification === 'boolean') {
     return summary.requiresUsedCertification;
@@ -314,10 +323,16 @@ export function canUserCertifyUsedDiscountSummary(
   userProfile: Pick<UserProfileDoc, 'email'>,
   summary: Pick<DiscountSummaryDoc, 'requiresUsedCertification' | 'payload'> & {
     tipoVettura?: RiepilogoVetturaType;
+    company?: TradeInCompany;
   }
 ): boolean {
+  const effectiveCompany =
+    summary.company ||
+    (summary.payload?.societa ? societaToCompany(summary.payload.societa) : 'PALMUCCI SPA');
+  const effectiveTipo = summary.tipoVettura || summary.payload?.tipoVettura;
   return (
-    isRiepilogoUsedCertifierEmail(userProfile.email) && doesSummaryRequireUsedCert(summary)
+    canEmailCertifyRiepilogoUsedForCompany(userProfile.email, effectiveCompany, effectiveTipo) &&
+    doesSummaryRequireUsedCert(summary)
   );
 }
 
@@ -327,6 +342,7 @@ export function canUserCreateDiscountSummary(
   return (
     userProfile.role !== 'titolare' &&
     userProfile.role !== 'direttore_amministrativo' &&
+    userProfile.role !== 'direttore_amministrativo_nuova4m' &&
     userProfile.role !== 'referente_bdc' &&
     !isAnyBackOfficeRole(userProfile.role)
   );
@@ -391,6 +407,7 @@ export function canUserManageRiepilogoWhatsApp(
     userProfile.role === 'admin' ||
     userProfile.role === 'back_office' ||
     userProfile.role === 'back_office_palmucci' ||
+    userProfile.role === 'back_office_nuova4m' ||
     isRiepilogoPalmucciPrimaryCertifierEmail(userProfile.email) ||
     isRiepilogoNuova4mCertifierEmail(userProfile.email) ||
     isRiepilogoUsatoPalmucciCertifierEmail(userProfile.email) ||
@@ -422,6 +439,7 @@ export function canUserManagePalmucciSpaModels(
  * - Once CERTIFICATO, the summary becomes VISIBLE in read-only mode (including to the seller),
  *   and is NEVER modifiable or reopenable except by Back Office.
  * - Detail view is accessible to Back Office (scoped to Palmucci or Nuova 4M), Titolari, Admin,
+ *   Direttore Amministrativo Palmucci (all companies), Direttore Amministrativo Nuova 4M (Nuova 4M only),
  *   designated Certifiers, Referente Usato (for valued trade-in), and the original seller when CERTIFICATO.
  */
 export function canUserViewDiscountSummaryDetail(
@@ -433,6 +451,9 @@ export function canUserViewDiscountSummaryDetail(
     tipoVettura?: RiepilogoVetturaType;
   }
 ): boolean {
+  if (userProfile.role === 'direttore_amministrativo_nuova4m') {
+    return summary.company === 'NUOVA 4M SRL';
+  }
   if (
     isBootstrappedAdminEmail(userProfile.email) ||
     userProfile.role === 'admin' ||
@@ -999,7 +1020,9 @@ export async function createDiscountSummary(
   const company = societaToCompany(payload.societa);
   const usatoTotals = isUsato ? computeRiepilogoUsatoTotals(payload) : null;
   const nuovoTotals = isUsato ? null : computeRiepilogoScontiTotals(payload);
-  const requiresUsedCertification = isUsato ? false : hasRiepilogoValuedTradeIn(payload);
+  const requiresUsedCertification = isUsato
+    ? company === 'NUOVA 4M SRL'
+    : hasRiepilogoValuedTradeIn(payload);
 
   const record: Omit<DiscountSummaryDoc, 'createdAt' | 'updatedAt'> = {
     id,
@@ -1087,42 +1110,48 @@ export function subscribeDiscountSummaries(
   const colRef = collection(db, SUMMARIES_COLLECTION);
 
   const currentUid = auth.currentUser?.uid || userProfile.uid;
+  const isDirAmmNuova4m = userProfile.role === 'direttore_amministrativo_nuova4m';
   const isGlobalReader =
-    isBootstrappedAdminEmail(userProfile.email) ||
-    userProfile.role === 'admin' ||
-    userProfile.role === 'titolare' ||
-    userProfile.role === 'direttore_amministrativo' ||
-    userProfile.role === 'resp_nuovo' ||
-    userProfile.role === 'resp_usato' ||
-    isAnyBackOfficeRole(userProfile.role);
+    !isDirAmmNuova4m &&
+    (isBootstrappedAdminEmail(userProfile.email) ||
+      userProfile.role === 'admin' ||
+      userProfile.role === 'titolare' ||
+      userProfile.role === 'direttore_amministrativo' ||
+      userProfile.role === 'resp_nuovo' ||
+      userProfile.role === 'resp_usato' ||
+      isAnyBackOfficeRole(userProfile.role));
 
   const isPalmucciCert =
-    isRiepilogoPalmucciCertifierEmail(userProfile.email) ||
-    isRiepilogoUsatoPalmucciCertifierEmail(userProfile.email);
+    !isDirAmmNuova4m &&
+    (isRiepilogoPalmucciCertifierEmail(userProfile.email) ||
+      isRiepilogoUsatoPalmucciCertifierEmail(userProfile.email));
   const isNuova4mCert =
-    isRiepilogoNuova4mCertifierEmail(userProfile.email) ||
-    isRiepilogoUsatoNuova4mCertifierEmail(userProfile.email);
-  const isUsedCert = isRiepilogoUsedCertifierEmail(userProfile.email);
+    !isDirAmmNuova4m &&
+    (isRiepilogoNuova4mCertifierEmail(userProfile.email) ||
+      isRiepilogoUsatoNuova4mCertifierEmail(userProfile.email));
+  const isUsedCert = !isDirAmmNuova4m && isRiepilogoUsedCertifierEmail(userProfile.email);
 
   const watchPalmucci = isPalmucciCert;
   const watchNuova4m = isNuova4mCert;
 
-  const queriesToWatch = isGlobalReader
-    ? [query(colRef, where('status', 'in', ALL_STATUSES))]
-    : watchPalmucci || watchNuova4m || isUsedCert
-      ? [
-          ...(watchPalmucci
-            ? [query(colRef, where('company', 'in', ['PALMUCCI SPA', 'PALMUCCI SRL']))]
-            : []),
-          ...(watchNuova4m
-            ? [query(colRef, where('company', '==', 'NUOVA 4M SRL'))]
-            : []),
-          ...(isUsedCert
-            ? [query(colRef, where('requiresUsedCertification', '==', true))]
-            : []),
-          query(colRef, where('sellerUid', '==', currentUid)),
-        ]
-      : [query(colRef, where('sellerUid', '==', currentUid))];
+  const queriesToWatch = isDirAmmNuova4m
+    ? [query(colRef, where('company', '==', 'NUOVA 4M SRL'))]
+    : isGlobalReader
+      ? [query(colRef, where('status', 'in', ALL_STATUSES))]
+      : watchPalmucci || watchNuova4m || isUsedCert
+        ? [
+            ...(watchPalmucci
+              ? [query(colRef, where('company', 'in', ['PALMUCCI SPA', 'PALMUCCI SRL']))]
+              : []),
+            ...(watchNuova4m
+              ? [query(colRef, where('company', '==', 'NUOVA 4M SRL'))]
+              : []),
+            ...(isUsedCert
+              ? [query(colRef, where('requiresUsedCertification', '==', true))]
+              : []),
+            query(colRef, where('sellerUid', '==', currentUid)),
+          ]
+        : [query(colRef, where('sellerUid', '==', currentUid))];
 
   const buckets: Array<Map<string, DiscountSummaryDoc>> = queriesToWatch.map(() => new Map());
 
@@ -1269,7 +1298,9 @@ export async function certifyDiscountSummaryUsed(
 }> {
   if (!canUserCertifyUsedDiscountSummary(userProfile, summary)) {
     throw new Error(
-      'Non sei autorizzato alla certificazione lato Usato (riservata a stefano.palmucci@palmucci.it o in alternativa christian.mendola@palmucci.it per pratiche con usato di valore).'
+      summary.company === 'NUOVA 4M SRL'
+        ? 'Non sei autorizzato alla certificazione lato Usato Nuova 4M S.r.l. (riservata a maurizio.muffi@nuova4m.it).'
+        : 'Non sei autorizzato alla certificazione lato Usato (riservata a stefano.palmucci@palmucci.it o in alternativa christian.mendola@palmucci.it per pratiche con usato di valore).'
     );
   }
   if (summary.isFrozen) {
@@ -1303,6 +1334,7 @@ export async function certifyDiscountSummaryUsed(
   try {
     await updateDoc(doc(db, SUMMARIES_COLLECTION, summary.id), {
       status: willComplete ? 'CERTIFICATO' : 'IN_ATTESA',
+      requiresUsedCertification: true,
       certificateCode,
       usedCertification: {
         certifiedAt: serverTimestamp(),
@@ -1388,7 +1420,9 @@ export async function modifyDiscountSummaryAsBackOffice(
   const usatoTotals = isUsato ? computeRiepilogoUsatoTotals(payload) : null;
   const nuovoTotals = isUsato ? null : computeRiepilogoScontiTotals(payload);
   const company = societaToCompany(payload.societa);
-  const requiresUsedCertification = isUsato ? false : hasRiepilogoValuedTradeIn(payload);
+  const requiresUsedCertification = isUsato
+    ? company === 'NUOVA 4M SRL'
+    : hasRiepilogoValuedTradeIn(payload);
   if (!canBackOfficeRoleHandleCompany(userProfile.role, company)) {
     throw new Error(
       'Non puoi spostare il documento su una società fuori dal tuo perimetro Back Office.'
@@ -1592,7 +1626,9 @@ export async function saveSellerCorrectedDiscountSummary(
   const usatoTotals = isUsato ? computeRiepilogoUsatoTotals(payload) : null;
   const nuovoTotals = isUsato ? null : computeRiepilogoScontiTotals(payload);
   const company = societaToCompany(payload.societa);
-  const requiresUsedCertification = isUsato ? false : hasRiepilogoValuedTradeIn(payload);
+  const requiresUsedCertification = isUsato
+    ? company === 'NUOVA 4M SRL'
+    : hasRiepilogoValuedTradeIn(payload);
   const path = `${SUMMARIES_COLLECTION}/${summary.id}`;
 
   try {
@@ -1820,48 +1856,30 @@ export interface RiepilogoWhatsAppRecipient {
 
 /**
  * STRICT WHATSAPP ROUTING:
- * - Nuovo / Km Zero Palmucci S.p.A. / Palmucci S.r.l.: ONLY simone.petroni@palmucci.it (NEVER Maurizio Meoni)
- * - Nuovo / Km Zero Nuova 4M S.r.l.: massimiliano.parenti@palmucci.it
- * - Usato Palmucci S.p.A. / Palmucci S.r.l.: stefano.palmucci@palmucci.it
- * - Usato Nuova 4M S.r.l.: maurizio.muffi@nuova4m.it (fallback: massimiliano.parenti@palmucci.it)
+ * - Palmucci S.p.A. / Palmucci S.r.l. Nuovo / Km Zero: ONLY simone.petroni@palmucci.it (NEVER Maurizio Meoni)
+ * - Palmucci S.p.A. / Palmucci S.r.l. Usato: stefano.palmucci@palmucci.it
+ * - Nuova 4M S.r.l. (Nuovo / Km Zero e Usato lato Direzione): massimiliano.parenti@palmucci.it
+ *   (Per il sollecito lato Usato Nuova 4M verso Maurizio Muffi usare buildRiepilogoNuova4mUsatoSollecitoUrl)
  */
 export function getRiepilogoWhatsAppRecipient(
   company: TradeInCompany,
   config: RiepilogoScontiWhatsAppConfigDoc,
   tipoVettura?: RiepilogoVetturaType
 ): RiepilogoWhatsAppRecipient {
-  if (tipoVettura === 'USATO') {
-    if (company === 'NUOVA 4M SRL') {
-      const muffiPhone = (config.nuova4mUsatoCertifierWhatsappNumber || '').trim();
-      if (muffiPhone) {
-        return {
-          name: 'Maurizio Muffi',
-          email: RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
-          companyLabel: 'Nuova 4M S.r.l.',
-          phone: muffiPhone,
-        };
-      }
-      return {
-        name: 'Maurizio Muffi / Massimiliano Parenti',
-        email: RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
-        companyLabel: 'Nuova 4M S.r.l.',
-        phone: config.nuova4mCertifierWhatsappNumber || '',
-      };
-    }
-    return {
-      name: 'Stefano Palmucci',
-      email: RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL,
-      companyLabel: company === 'PALMUCCI SRL' ? 'Palmucci S.r.l.' : 'Dott. M. Palmucci S.p.A.',
-      phone: config.palmucciUsatoCertifierWhatsappNumber || '',
-    };
-  }
-
   if (company === 'NUOVA 4M SRL') {
     return {
       name: 'Massimiliano Parenti',
       email: RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL,
       companyLabel: 'Nuova 4M S.r.l.',
       phone: config.nuova4mCertifierWhatsappNumber || '',
+    };
+  }
+  if (tipoVettura === 'USATO') {
+    return {
+      name: 'Stefano Palmucci',
+      email: RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL,
+      companyLabel: company === 'PALMUCCI SRL' ? 'Palmucci S.r.l.' : 'Dott. M. Palmucci S.p.A.',
+      phone: config.palmucciUsatoCertifierWhatsappNumber || '',
     };
   }
   return {
@@ -1904,6 +1922,11 @@ export function buildRiepilogoWhatsAppUrl(
 
   const deepLink = buildCertificationDeepLink('riepilogo_sconti', summary.id);
 
+  const dualCertLine =
+    summary.company === 'NUOVA 4M SRL'
+      ? 'Doppia certificazione richiesta Nuova 4M: Massimiliano Parenti + Maurizio Muffi'
+      : 'Doppia certificazione richiesta: Resp. Vendite Nuovo + Referente Usato (Stefano Palmucci / alt. Christian Mendola)';
+
   const lines = isUsato
     ? [
         heading,
@@ -1915,6 +1938,7 @@ export function buildRiepilogoWhatsAppUrl(
         `Totale Prezzo di Vendita: ${formatEuro(summary.totaleEffettivo)}`,
         `Margine Lordo Vettura: ${formatEuro(summary.totaleTeorico)}`,
         `Margine Totale Netto: ${deltaStr}`,
+        ...(doesSummaryRequireUsedCert(summary) ? [dualCertLine] : []),
         ...(kind === 'REINVIO_BO' && summary.backOfficeEditNotes
           ? [`Nota modifica Back Office: ${summary.backOfficeEditNotes}`]
           : []),
@@ -1932,11 +1956,7 @@ export function buildRiepilogoWhatsAppUrl(
         `Totale Teorico: ${formatEuro(summary.totaleTeorico)}`,
         `Totale Effettivo: ${formatEuro(summary.totaleEffettivo)}`,
         `Delta: ${deltaStr}`,
-        ...(doesSummaryRequireUsedCert(summary)
-          ? [
-              'Doppia certificazione richiesta: Resp. Vendite Nuovo + Referente Usato (Stefano Palmucci / alt. Christian Mendola)',
-            ]
-          : []),
+        ...(doesSummaryRequireUsedCert(summary) ? [dualCertLine] : []),
         ...(kind === 'REINVIO_BO' && summary.backOfficeEditNotes
           ? [`Nota modifica Back Office: ${summary.backOfficeEditNotes}`]
           : []),
@@ -1944,6 +1964,51 @@ export function buildRiepilogoWhatsAppUrl(
         'Apri e certifica direttamente da telefono:',
         deepLink,
       ];
+
+  return `https://wa.me/${digits}?text=${encodeURIComponent(lines.join('\n'))}`;
+}
+
+/**
+ * Sollecito WhatsApp dedicato per Nuova 4M S.r.l. verso Maurizio Muffi (Resp. Usato):
+ * valido per Riepiloghi Sconti Usato Nuova 4M e Nuovo/Km0 Nuova 4M con usato di valore.
+ */
+export function buildRiepilogoNuova4mUsatoSollecitoUrl(
+  summary: DiscountSummaryDoc,
+  config: RiepilogoScontiWhatsAppConfigDoc,
+  kind: 'SOLLECITO' | 'REINVIO_BO' = 'SOLLECITO'
+): string | null {
+  const digits = normalizeWhatsAppDigits(config.nuova4mUsatoCertifierWhatsappNumber || '');
+  if (!digits) return null;
+
+  const isUsato = summary.tipoVettura === 'USATO';
+  const vehicle = `${summary.marca || '-'} ${summary.modello || ''}`.trim();
+  const targa = summary.payload?.usatoDetails?.targa?.trim();
+  const clienteCognome = (summary.clienteCognome ?? summary.payload?.clienteCognome ?? '').trim();
+  const clienteNome = (summary.clienteNome ?? summary.payload?.clienteNome ?? '').trim();
+  const clienteFull = `${clienteCognome} ${clienteNome}`.trim();
+  const deepLink = buildCertificationDeepLink('riepilogo_sconti', summary.id);
+
+  const heading = isUsato
+    ? kind === 'REINVIO_BO'
+      ? '*SOLLECITO BACK OFFICE NUOVA 4M - NUOVA CERTIFICAZIONE RIEPILOGO USATO*'
+      : '*SOLLECITO BACK OFFICE NUOVA 4M - CERTIFICAZIONE RIEPILOGO USATO*'
+    : '*SOLLECITO BACK OFFICE NUOVA 4M - CERTIFICAZIONE USATO IN PERMUTA*';
+
+  const lines = [
+    heading,
+    'Destinatario: Maurizio Muffi (Resp. Usato Nuova 4M)',
+    `Protocollo: ${summary.protocollo}`,
+    `Società: ${summary.societa}`,
+    ...(clienteFull ? [`Cliente: ${clienteFull}`] : []),
+    `Venditore: ${summary.sellerName}`,
+    isUsato
+      ? `Vettura Usata: ${vehicle}${targa ? ` · Targa ${targa}` : ''} (${summary.tipoPagamento === 'FINANZIATO' ? 'Finanziato' : 'Contanti'})`
+      : `Veicolo: ${vehicle} (${summary.tipoVettura === 'KMZERO' ? 'Km Zero' : 'Nuovo'} · Permuta da certificare)`,
+    'Doppia certificazione Nuova 4M: Maurizio Muffi + Massimiliano Parenti',
+    '',
+    'Apri e certifica il Riepilogo Sconti:',
+    deepLink,
+  ];
 
   return `https://wa.me/${digits}?text=${encodeURIComponent(lines.join('\n'))}`;
 }

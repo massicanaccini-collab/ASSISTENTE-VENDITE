@@ -215,13 +215,17 @@ export function subscribeVgfRequests(
   let palmucciDocs = new Map<string, VgfRequestDoc>();
   let nuova4mDocs = new Map<string, VgfRequestDoc>();
 
-  const isPalmucciScopeRole = isPalmucciTradeInPrimaryCertifierEmail(userProfile.email);
-  const isNuova4mScopeRole = isNuova4mCertifierEmail(userProfile.email);
+  const isDirAmmNuova4m = userProfile.role === 'direttore_amministrativo_nuova4m';
+  const isPalmucciScopeRole =
+    !isDirAmmNuova4m && isPalmucciTradeInPrimaryCertifierEmail(userProfile.email);
+  const isNuova4mScopeRole = isDirAmmNuova4m || isNuova4mCertifierEmail(userProfile.email);
 
   const emitMerged = () => {
     const merged = new Map<string, VgfRequestDoc>();
-    ownDocs.forEach((v, k) => merged.set(k, v));
-    palmucciDocs.forEach((v, k) => merged.set(k, v));
+    if (!isDirAmmNuova4m) {
+      ownDocs.forEach((v, k) => merged.set(k, v));
+      palmucciDocs.forEach((v, k) => merged.set(k, v));
+    }
     nuova4mDocs.forEach((v, k) => merged.set(k, v));
     const sorted = Array.from(merged.values()).sort(
       (a, b) => timestampToMillis(b.updatedAt) - timestampToMillis(a.updatedAt)
@@ -229,23 +233,26 @@ export function subscribeVgfRequests(
     onData(sorted);
   };
 
-  const currentUid = auth.currentUser?.uid || userProfile.uid;
-  const qOwn = query(collection(db, 'vgf_requests'), where('venditoreUid', '==', currentUid));
+  let unsubOwn: Unsubscribe | null = null;
+  if (!isDirAmmNuova4m) {
+    const currentUid = auth.currentUser?.uid || userProfile.uid;
+    const qOwn = query(collection(db, 'vgf_requests'), where('venditoreUid', '==', currentUid));
 
-  const unsubOwn = onSnapshot(
-    qOwn,
-    (snap) => {
-      ownDocs = new Map(snap.docs.map((d) => [d.id, d.data() as VgfRequestDoc]));
-      emitMerged();
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, path);
-      } catch (wrapped) {
-        if (onError && wrapped instanceof Error) onError(wrapped);
+    unsubOwn = onSnapshot(
+      qOwn,
+      (snap) => {
+        ownDocs = new Map(snap.docs.map((d) => [d.id, d.data() as VgfRequestDoc]));
+        emitMerged();
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, path);
+        } catch (wrapped) {
+          if (onError && wrapped instanceof Error) onError(wrapped);
+        }
       }
-    }
-  );
+    );
+  }
 
   let unsubPalmucci: Unsubscribe | null = null;
   if (isPalmucciScopeRole) {
@@ -289,7 +296,7 @@ export function subscribeVgfRequests(
   }
 
   return () => {
-    unsubOwn();
+    if (unsubOwn) unsubOwn();
     if (unsubPalmucci) unsubPalmucci();
     if (unsubNuova4m) unsubNuova4m();
   };
@@ -327,8 +334,10 @@ export function subscribeVgfAuditLogs(
     );
   }
 
-  const isPalmucciScopeRole = isPalmucciTradeInPrimaryCertifierEmail(userProfile.email);
-  const isNuova4mScopeRole = isNuova4mCertifierEmail(userProfile.email);
+  const isDirAmmNuova4m = userProfile.role === 'direttore_amministrativo_nuova4m';
+  const isPalmucciScopeRole =
+    !isDirAmmNuova4m && isPalmucciTradeInPrimaryCertifierEmail(userProfile.email);
+  const isNuova4mScopeRole = isDirAmmNuova4m || isNuova4mCertifierEmail(userProfile.email);
 
   let visibleLogs = new Map<string, VgfAuditLogDoc>();
   let palmucciLogs = new Map<string, VgfAuditLogDoc>();
@@ -798,8 +807,8 @@ export async function submitVgfApproval(params: {
   const isNuova4m = request.azienda === 'NUOVA 4M SRL';
   const sideLabel = isNuova4m
     ? side === 'nuovo'
-      ? 'Nuova 4M (M. Muffi)'
-      : 'Usato Nuova 4M (M. Parenti)'
+      ? 'Resp. Nuovo Nuova 4M (M. Parenti)'
+      : 'Resp. Usato Nuova 4M (M. Muffi)'
     : side === 'nuovo'
       ? 'Resp. Nuovo'
       : 'Resp. Usato';

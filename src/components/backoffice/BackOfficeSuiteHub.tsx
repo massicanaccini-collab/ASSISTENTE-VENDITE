@@ -49,7 +49,9 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
   resetSignal = 0,
 }) => {
   const isReferenteBdc = userProfile.role === 'referente_bdc';
-  const isDirettoreAmministrativo = userProfile.role === 'direttore_amministrativo';
+  const isDirettoreAmministrativo =
+    userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'direttore_amministrativo_nuova4m';
   const isCompanyScopedBackOffice =
     userProfile.role === 'back_office_palmucci' || userProfile.role === 'back_office_nuova4m';
 

@@ -4,6 +4,7 @@ export type SuiteRole =
   | 'admin'
   | 'titolare'
   | 'direttore_amministrativo'
+  | 'direttore_amministrativo_nuova4m'
   | 'referente_bdc'
   | 'resp_nuovo'
   | 'resp_usato'

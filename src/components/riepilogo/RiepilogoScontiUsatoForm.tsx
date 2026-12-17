@@ -83,7 +83,7 @@ const COMPANY_OPTIONS: Array<{
   {
     value: 'Nuova 4M S.r.l.',
     shortLabel: 'Nuova 4M S.r.l.',
-    subtitle: 'Certificazione Usato: Maurizio Muffi / Massimiliano Parenti',
+    subtitle: 'Doppia Certificazione: Maurizio Muffi + Massimiliano Parenti',
   },
   {
     value: 'Palmucci S.r.l.',
@@ -707,7 +707,7 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
   const companyCode = societaToCompany(data.societa);
   const certifierHint =
     companyCode === 'NUOVA 4M SRL'
-      ? `Maurizio Muffi (${RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}) o Massimiliano Parenti (${RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL})`
+      ? `Doppia firma: Maurizio Muffi (${RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}) + Massimiliano Parenti (${RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL})`
       : `Stefano Palmucci (${RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL})`;
 
   const labelCls = 'block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5';

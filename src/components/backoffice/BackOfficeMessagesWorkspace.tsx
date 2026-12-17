@@ -79,7 +79,9 @@ export const BackOfficeMessagesWorkspace: React.FC<BackOfficeMessagesWorkspacePr
 
   const isManager = canUserManageBackOfficeMessages(userProfile);
   const isOwnerAdmin = isBootstrappedAdminEmail(userProfile.email);
-  const isReadOnlyDirector = userProfile.role === 'direttore_amministrativo';
+  const isReadOnlyDirector =
+    userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'direttore_amministrativo_nuova4m';
 
   useEffect(() => {
     const unsub = subscribeBackOfficeMessages(

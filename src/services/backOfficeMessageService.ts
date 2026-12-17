@@ -69,6 +69,7 @@ export function canUserManageBackOfficeMessages(
   if (
     userProfile.role === 'titolare' ||
     userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'direttore_amministrativo_nuova4m' ||
     userProfile.role === 'referente_bdc'
   ) {
     return false;
@@ -85,6 +86,7 @@ export function canUserManageBackOfficeMessageForCompany(
   if (
     userProfile.role === 'titolare' ||
     userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'direttore_amministrativo_nuova4m' ||
     userProfile.role === 'referente_bdc'
   ) {
     return false;
@@ -102,6 +104,7 @@ export function getAllowedMessageCompanies(
   if (
     userProfile.role === 'titolare' ||
     userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'direttore_amministrativo_nuova4m' ||
     userProfile.role === 'referente_bdc'
   ) {
     return [];
@@ -182,29 +185,35 @@ export function subscribeBackOfficeMessages(
   const isTitolare = userProfile.role === 'titolare' && !isBootstrappedAdminEmail(userProfile.email);
   const isDirettoreAmministrativo =
     userProfile.role === 'direttore_amministrativo' && !isBootstrappedAdminEmail(userProfile.email);
+  const isDirAmmNuova4m =
+    userProfile.role === 'direttore_amministrativo_nuova4m' &&
+    !isBootstrappedAdminEmail(userProfile.email);
   const isGlobalManager =
     !isTitolare &&
+    !isDirAmmNuova4m &&
     (isBootstrappedAdminEmail(userProfile.email) ||
       userProfile.role === 'admin' ||
       userProfile.role === 'back_office' ||
       isDirettoreAmministrativo);
   const isBoPalmucci = !isTitolare && userProfile.role === 'back_office_palmucci';
   const isBoNuova4m = !isTitolare && userProfile.role === 'back_office_nuova4m';
-  const isBackOfficeManager = isGlobalManager || isBoPalmucci || isBoNuova4m;
+  const isBackOfficeManager = isGlobalManager || isBoPalmucci || isBoNuova4m || isDirAmmNuova4m;
 
-  const queriesToWatch = isGlobalManager
-    ? [query(colRef, where('status', 'in', ALL_MESSAGE_STATUSES))]
-    : isBoPalmucci
-      ? [
-          query(colRef, where('company', 'in', ['PALMUCCI SPA', 'PALMUCCI SRL'])),
-          query(colRef, where('recipientUid', '==', userProfile.uid)),
-        ]
-      : isBoNuova4m
+  const queriesToWatch = isDirAmmNuova4m
+    ? [query(colRef, where('company', '==', 'NUOVA 4M SRL'))]
+    : isGlobalManager
+      ? [query(colRef, where('status', 'in', ALL_MESSAGE_STATUSES))]
+      : isBoPalmucci
         ? [
-            query(colRef, where('company', '==', 'NUOVA 4M SRL')),
+            query(colRef, where('company', 'in', ['PALMUCCI SPA', 'PALMUCCI SRL'])),
             query(colRef, where('recipientUid', '==', userProfile.uid)),
           ]
-        : [query(colRef, where('recipientUid', '==', userProfile.uid))];
+        : isBoNuova4m
+          ? [
+              query(colRef, where('company', '==', 'NUOVA 4M SRL')),
+              query(colRef, where('recipientUid', '==', userProfile.uid)),
+            ]
+          : [query(colRef, where('recipientUid', '==', userProfile.uid))];
 
   const buckets: Array<Map<string, BackOfficeMessageDoc>> = queriesToWatch.map(() => new Map());
 
@@ -212,6 +221,7 @@ export function subscribeBackOfficeMessages(
     const merged = new Map<string, BackOfficeMessageDoc>();
     buckets.forEach((bucket) => {
       bucket.forEach((item, id) => {
+        if (isDirAmmNuova4m && item.company !== 'NUOVA 4M SRL') return;
         if (!isBackOfficeManager && item.recipientUid !== userProfile.uid) return;
         merged.set(id, item);
       });

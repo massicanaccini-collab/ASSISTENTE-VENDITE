@@ -875,7 +875,7 @@ function renderVgfCertificateOnDoc(
   doc.setFontSize(8.2);
   doc.text(
     isNuova4m
-      ? 'DOPPIA VALIDAZIONE E FIRME NUOVA 4M S.R.L. (M. MUFFI + M. PARENTI)'
+      ? 'DOPPIA VALIDAZIONE E FIRME NUOVA 4M S.R.L. (M. PARENTI + M. MUFFI)'
       : 'DOPPIA VALIDAZIONE E FIRME RESPONSABILI (NUOVO + USATO)',
     margin + 4,
     y + 5.1
@@ -888,12 +888,12 @@ function renderVgfCertificateOnDoc(
 
   const signatures = [
     {
-      title: isNuova4m ? 'DIREZIONE NUOVA 4M (M. MUFFI)' : 'RESPONSABILE NUOVO',
+      title: isNuova4m ? 'RESPONSABILE NUOVO (M. PARENTI)' : 'RESPONSABILE NUOVO',
       sig: req.approvazioneNuovo,
       x: margin,
     },
     {
-      title: isNuova4m ? 'RESPONSABILE USATO (M. PARENTI)' : 'RESPONSABILE USATO',
+      title: isNuova4m ? 'RESPONSABILE USATO (M. MUFFI)' : 'RESPONSABILE USATO',
       sig: req.approvazioneUsato,
       x: margin + sigBoxW + sigBoxGap,
     },

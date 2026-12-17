@@ -55,7 +55,10 @@ export function canUserCertifyTradeIn(
   userProfile: Pick<UserProfileDoc, 'role' | 'email'>,
   company: TradeInCompany
 ): boolean {
-  if (userProfile.role === 'direttore_amministrativo') {
+  if (
+    userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'direttore_amministrativo_nuova4m'
+  ) {
     return false;
   }
   if (company === 'NUOVA 4M SRL') {
@@ -79,7 +82,10 @@ export function canUserReopenTradeIn(
   userProfile: Pick<UserProfileDoc, 'role' | 'email'>,
   company: TradeInCompany
 ): boolean {
-  if (userProfile.role === 'direttore_amministrativo') {
+  if (
+    userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'direttore_amministrativo_nuova4m'
+  ) {
     return false;
   }
   if (company === 'NUOVA 4M SRL') {
@@ -217,11 +223,14 @@ export function subscribeTradeIns(
   onError?: (err: Error) => void
 ): Unsubscribe {
   const colRef = collection(db, 'tradeIns');
-  const canViewAll = canUserViewAllTradeIns(userProfile);
+  const isDirAmmNuova4m = userProfile.role === 'direttore_amministrativo_nuova4m';
+  const canViewAll = !isDirAmmNuova4m && canUserViewAllTradeIns(userProfile);
   const currentUid = auth.currentUser?.uid || userProfile.uid;
-  const q = canViewAll
-    ? query(colRef, where('status', 'in', TRADE_IN_STATUS_LIST))
-    : query(colRef, where('sellerUid', '==', currentUid));
+  const q = isDirAmmNuova4m
+    ? query(colRef, where('company', '==', 'NUOVA 4M SRL'))
+    : canViewAll
+      ? query(colRef, where('status', 'in', TRADE_IN_STATUS_LIST))
+      : query(colRef, where('sellerUid', '==', currentUid));
   return onSnapshot(
     q,
     (snap) => {
@@ -239,6 +248,7 @@ export function subscribeTradeIns(
         })
         .filter((item) => {
           if (item.status !== 'IN ATTESA' && item.status !== 'CERTIFICATO') return false;
+          if (isDirAmmNuova4m) return item.company === 'NUOVA 4M SRL';
           if (!canViewAll && item.sellerUid !== currentUid) return false;
           return true;
         })
@@ -774,25 +784,20 @@ export function getTradeInWhatsAppRecipients(
   config: TradeInWhatsAppConfigDoc
 ): TradeInWhatsAppRecipient[] {
   if (company === 'NUOVA 4M SRL') {
-    const muffiPhone = config.nuova4mPrimaryWhatsappNumber || '';
-    const parentiPhone = config.nuova4mBackupWhatsappNumber || config.managerWhatsappNumber || '';
-    const list: TradeInWhatsAppRecipient[] = [
+    return [
       {
         key: 'muffi',
-        label: 'Avvisa M. Muffi (Nuova 4M)',
+        label: 'Sollecita M. Muffi (Nuova 4M)',
         shortLabel: 'WA M. Muffi',
-        phone: muffiPhone,
+        phone: config.nuova4mPrimaryWhatsappNumber || '',
+      },
+      {
+        key: 'parenti',
+        label: 'Sollecita M. Parenti (Alternativa)',
+        shortLabel: 'WA M. Parenti',
+        phone: config.nuova4mBackupWhatsappNumber || '',
       },
     ];
-    if (parentiPhone) {
-      list.push({
-        key: 'parenti',
-        label: 'Avvisa M. Parenti (Alternativa)',
-        shortLabel: 'WA M. Parenti',
-        phone: parentiPhone,
-      });
-    }
-    return list;
   }
 
   if (company === 'PALMUCCI SPA') {

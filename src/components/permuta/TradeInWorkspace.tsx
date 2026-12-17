@@ -121,7 +121,9 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
     userProfile.role === 'back_office' ||
     userProfile.role === 'back_office_palmucci' ||
     userProfile.role === 'back_office_nuova4m';
-  const isDirettoreAmministrativo = userProfile.role === 'direttore_amministrativo';
+  const isDirAmmNuova4m = userProfile.role === 'direttore_amministrativo_nuova4m';
+  const isDirettoreAmministrativo =
+    userProfile.role === 'direttore_amministrativo' || isDirAmmNuova4m;
   const canCreate =
     userProfile.role !== 'titolare' &&
     !isDirettoreAmministrativo &&
@@ -139,8 +141,11 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
   const canViewAllTradeIns = canUserViewAllTradeIns(userProfile);
 
   const roleCapabilityNote = useMemo(() => {
+    if (isDirAmmNuova4m) {
+      return 'Direttore Amministrativo Nuova 4M S.r.l. · Consultazione in sola lettura riservata esclusivamente alle permute Nuova 4M S.r.l.';
+    }
     if (isDirettoreAmministrativo) {
-      return 'Direttore Amministrativo · Consultazione completa in sola lettura senza possibilità di modifica o inserimento.';
+      return 'Direttore Amministrativo Palmucci S.p.A. · Consultazione completa in sola lettura su tutte le aziende senza possibilità di modifica o inserimento.';
     }
     if (isNuova4mCertifier && (isRespUsato || isPalmucciCertifier)) {
       return 'Certificatore Abilitato · Puoi rilasciare certificati ufficiali per Dott. M. Palmucci S.p.A., Palmucci S.r.l. e Nuova 4M S.r.l.';
@@ -165,6 +170,7 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
     }
     return 'Consulente Vendite · Inserimento schede permuta (3 aziende), invio WhatsApp e stampa certificati post-approvazione.';
   }, [
+    isDirAmmNuova4m,
     isDirettoreAmministrativo,
     isNuova4mCertifier,
     isRespUsato,
@@ -427,18 +433,24 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
 
           {/* Search & Company Dropdown */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-            <select
-              value={companyFilter}
-              onChange={(e) => setCompanyFilter(e.target.value as 'ALL' | TradeInCompany)}
-              className="px-3 py-2 text-xs font-semibold bg-[#F8FAFC] border border-slate-300 rounded-lg text-slate-700"
-            >
-              <option value="ALL">Tutte le aziende</option>
-              {TRADE_IN_COMPANIES.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.shortLabel}
-                </option>
-              ))}
-            </select>
+            {isDirAmmNuova4m ? (
+              <div className="px-3 py-2 text-xs font-bold bg-blue-50 border border-blue-200 rounded-lg text-[#0B1F42]">
+                Nuova 4M S.r.l. (esclusivo)
+              </div>
+            ) : (
+              <select
+                value={companyFilter}
+                onChange={(e) => setCompanyFilter(e.target.value as 'ALL' | TradeInCompany)}
+                className="px-3 py-2 text-xs font-semibold bg-[#F8FAFC] border border-slate-300 rounded-lg text-slate-700"
+              >
+                <option value="ALL">Tutte le aziende</option>
+                {TRADE_IN_COMPANIES.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.shortLabel}
+                  </option>
+                ))}
+              </select>
+            )}
 
             <div className="relative w-full sm:w-64">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />

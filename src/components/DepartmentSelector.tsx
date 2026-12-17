@@ -18,6 +18,7 @@ import {
 
 interface DepartmentSelectorProps {
   activeCompany: DealershipCompanyId;
+  lockedCompany?: DealershipCompanyId;
   onSelectCompany: (company: DealershipCompanyId) => void;
   onSelectDepartment: (mode: DepartmentMode) => void;
   onOpenAdmin: () => void;
@@ -41,6 +42,7 @@ const PALMUCCI_NEW_BRANDS: Array<{ id: string; name: string; accentColor: string
 
 export const DepartmentSelector: React.FC<DepartmentSelectorProps> = ({
   activeCompany,
+  lockedCompany,
   onSelectCompany,
   onSelectDepartment,
   onOpenAdmin,
@@ -48,7 +50,11 @@ export const DepartmentSelector: React.FC<DepartmentSelectorProps> = ({
   canUseNew,
   canUseUsed,
 }) => {
-  const companyMeta = DEALERSHIP_COMPANIES[activeCompany];
+  const effectiveCompany = lockedCompany ?? activeCompany;
+  const companyMeta = DEALERSHIP_COMPANIES[effectiveCompany];
+  const visibleCompanies = lockedCompany
+    ? DEALERSHIP_COMPANY_ORDER.filter((id) => id === lockedCompany)
+    : DEALERSHIP_COMPANY_ORDER;
 
   return (
     <div className="w-full max-w-5xl mx-auto py-4 sm:py-8 space-y-7">
@@ -96,9 +102,9 @@ export const DepartmentSelector: React.FC<DepartmentSelectorProps> = ({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
-          {DEALERSHIP_COMPANY_ORDER.map((companyId) => {
+          {visibleCompanies.map((companyId) => {
             const meta = DEALERSHIP_COMPANIES[companyId];
-            const isSelected = activeCompany === companyId;
+            const isSelected = effectiveCompany === companyId;
             const isNuova4m = companyId === 'nuova-4m';
             const companyBrands = isNuova4m ? NUOVA_4M_BRAND_PRESETS : PALMUCCI_NEW_BRANDS;
 
@@ -106,10 +112,14 @@ export const DepartmentSelector: React.FC<DepartmentSelectorProps> = ({
               <button
                 key={companyId}
                 type="button"
-                onClick={() => onSelectCompany(companyId)}
-                className={`text-left rounded-2xl transition-all duration-300 ease-out cursor-pointer flex flex-col justify-between ${
+                onClick={() => {
+                  if (!lockedCompany) onSelectCompany(companyId);
+                }}
+                className={`text-left rounded-2xl transition-all duration-300 ease-out flex flex-col justify-between ${
+                  lockedCompany ? 'cursor-default' : 'cursor-pointer'
+                } ${
                   isSelected
-                    ? 'md:col-span-7 p-6 sm:p-7 gap-5 bg-white border-2 border-[#0B1F42] ring-4 ring-[#0B1F42]/12 shadow-[0_16px_38px_rgba(11,31,66,0.16)] z-10'
+                    ? `${lockedCompany ? 'md:col-span-12' : 'md:col-span-7'} p-6 sm:p-7 gap-5 bg-white border-2 border-[#0B1F42] ring-4 ring-[#0B1F42]/12 shadow-[0_16px_38px_rgba(11,31,66,0.16)] z-10`
                     : 'md:col-span-5 p-4 sm:p-5 gap-3.5 bg-white/85 border border-slate-200/90 hover:border-slate-400 hover:bg-white shadow-[0_2px_6px_rgba(11,31,66,0.04)] opacity-85 hover:opacity-100'
                 }`}
               >

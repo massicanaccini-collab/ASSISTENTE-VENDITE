@@ -103,10 +103,12 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
   const [waSavedMsg, setWaSavedMsg] = useState<string | null>(null);
 
   const isAdmin = userProfile.role === 'admin';
+  const isDirAmmNuova4m = userProfile.role === 'direttore_amministrativo_nuova4m';
   const canDeleteTestRows = isBootstrappedAdminEmail(userProfile.email);
   const canCreate =
     userProfile.role !== 'titolare' &&
     userProfile.role !== 'direttore_amministrativo' &&
+    !isDirAmmNuova4m &&
     userProfile.role !== 'referente_bdc' &&
     userProfile.role !== 'back_office' &&
     userProfile.role !== 'back_office_palmucci' &&
@@ -405,18 +407,24 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
           </div>
 
           <div className="md:col-span-3">
-            <select
-              value={companyFilter}
-              onChange={(e) => setCompanyFilter(e.target.value as TradeInCompany | 'ALL')}
-              className="w-full px-3 py-2 text-xs font-semibold bg-[#F8FAFC] border border-slate-300 rounded-lg text-slate-700"
-            >
-              <option value="ALL">Tutte le aziende (3)</option>
-              {TRADE_IN_COMPANIES.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
+            {isDirAmmNuova4m ? (
+              <div className="w-full px-3 py-2 text-xs font-bold bg-blue-50 border border-blue-200 rounded-lg text-[#0B1F42]">
+                Nuova 4M S.r.l. (esclusivo)
+              </div>
+            ) : (
+              <select
+                value={companyFilter}
+                onChange={(e) => setCompanyFilter(e.target.value as TradeInCompany | 'ALL')}
+                className="w-full px-3 py-2 text-xs font-semibold bg-[#F8FAFC] border border-slate-300 rounded-lg text-slate-700"
+              >
+                <option value="ALL">Tutte le aziende (3)</option>
+                {TRADE_IN_COMPANIES.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div className="md:col-span-2">
@@ -814,36 +822,10 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
                 </div>
               )}
 
-              {canEditWaMuffi && (
-                <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-200 space-y-3">
-                  <div className="text-xs font-bold text-[#0B1F42]">
-                    Nuova 4M S.r.l. — Maurizio Muffi ({NUOVA_4M_PRIMARY_CERTIFIER_EMAIL})
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <input
-                      type="text"
-                      value={waMuffiNome}
-                      onChange={(e) => setWaMuffiNome(e.target.value)}
-                      placeholder="Maurizio Muffi"
-                      maxLength={120}
-                      className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
-                    />
-                    <input
-                      type="tel"
-                      value={waMuffiTel}
-                      onChange={(e) => setWaMuffiTel(e.target.value)}
-                      placeholder="+39 333 0000000"
-                      maxLength={32}
-                      className="px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg"
-                    />
-                  </div>
-                </div>
-              )}
-
               {canEditWaParenti && (
                 <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-200 space-y-3">
                   <div className="text-xs font-bold text-[#0B1F42]">
-                    Nuova 4M S.r.l. — Massimiliano Parenti ({NUOVA_4M_BACKUP_CERTIFIER_EMAIL})
+                    Nuova 4M S.r.l. — Resp. Nuovo · Massimiliano Parenti ({NUOVA_4M_BACKUP_CERTIFIER_EMAIL})
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <input
@@ -858,6 +840,32 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
                       type="tel"
                       value={waParentiTel}
                       onChange={(e) => setWaParentiTel(e.target.value)}
+                      placeholder="+39 333 0000000"
+                      maxLength={32}
+                      className="px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {canEditWaMuffi && (
+                <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-200 space-y-3">
+                  <div className="text-xs font-bold text-[#0B1F42]">
+                    Nuova 4M S.r.l. — Resp. Usato · Maurizio Muffi ({NUOVA_4M_PRIMARY_CERTIFIER_EMAIL})
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input
+                      type="text"
+                      value={waMuffiNome}
+                      onChange={(e) => setWaMuffiNome(e.target.value)}
+                      placeholder="Maurizio Muffi"
+                      maxLength={120}
+                      className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+                    />
+                    <input
+                      type="tel"
+                      value={waMuffiTel}
+                      onChange={(e) => setWaMuffiTel(e.target.value)}
                       placeholder="+39 333 0000000"
                       maxLength={32}
                       className="px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg"

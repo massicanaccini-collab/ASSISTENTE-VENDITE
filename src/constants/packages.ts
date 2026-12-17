@@ -103,10 +103,19 @@ export const SUITE_ROLE_META: Record<
   },
   direttore_amministrativo: {
     role: 'direttore_amministrativo',
-    label: 'Direttore Amministrativo',
-    shortLabel: 'Dir. Amministrativo',
+    label: 'Direttore Amministrativo Palmucci S.p.A.',
+    shortLabel: 'Dir. Amm. Palmucci',
     description:
-      'Visione completa in sola lettura su tutta la Suite Madre (nessuna modifica o inserimento); accesso alla Suite Back Office su tutti i reparti riservato a Report & Statistiche.',
+      'Visione completa in sola lettura su tutta la Suite Madre (Palmucci S.p.A., Palmucci S.r.l. e Nuova 4M S.r.l., nessuna modifica o inserimento); accesso alla Suite Back Office su tutti i reparti riservato a Report & Statistiche.',
+    defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
+    defaultCanManageExcel: false,
+  },
+  direttore_amministrativo_nuova4m: {
+    role: 'direttore_amministrativo_nuova4m',
+    label: 'Direttore Amministrativo Nuova 4M S.r.l.',
+    shortLabel: 'Dir. Amm. Nuova 4M',
+    description:
+      'Visione in sola lettura riservata esclusivamente a Nuova 4M S.r.l. (nessuna modifica o inserimento, nessun accesso ai dati Palmucci); accesso alla Suite Back Office limitato a Report & Statistiche Nuova 4M.',
     defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
     defaultCanManageExcel: false,
   },
@@ -199,6 +208,7 @@ export const SUITE_ROLE_ORDER: SuiteRole[] = [
   'back_office',
   'referente_bdc',
   'direttore_amministrativo',
+  'direttore_amministrativo_nuova4m',
   'titolare',
   'admin',
 ];
@@ -215,7 +225,15 @@ export function isBackOfficePalmucciContractsEmail(email?: string | null): boole
 }
 
 export function isDirettoreAmministrativoRole(role?: SuiteRole | null): boolean {
+  return role === 'direttore_amministrativo' || role === 'direttore_amministrativo_nuova4m';
+}
+
+export function isDirettoreAmministrativoPalmucciRole(role?: SuiteRole | null): boolean {
   return role === 'direttore_amministrativo';
+}
+
+export function isDirettoreAmministrativoNuova4mRole(role?: SuiteRole | null): boolean {
+  return role === 'direttore_amministrativo_nuova4m';
 }
 
 export function isReferenteBdcRole(role?: SuiteRole | null): boolean {
@@ -938,16 +956,30 @@ export function canEmailCertifyRiepilogoForCompany(
   company: TradeInCompany,
   tipoVettura?: 'NUOVA' | 'KMZERO' | 'USATO' | ''
 ): boolean {
-  if (tipoVettura === 'USATO') {
-    if (company === 'NUOVA 4M SRL') {
-      return isRiepilogoUsatoNuova4mCertifierEmail(email);
-    }
-    return isRiepilogoUsatoPalmucciCertifierEmail(email);
-  }
   if (company === 'NUOVA 4M SRL') {
+    // Per Nuova 4M S.r.l. la firma principale (Resp. Nuovo / Direzione) è SEMPRE di Massimiliano Parenti.
+    // Quando c'è usato (pratica USATO oppure Nuovo/Km0 con permuta di valore) si aggiunge la firma obbligatoria
+    // lato Usato di Maurizio Muffi (gestita tramite canEmailCertifyRiepilogoUsedForCompany).
     return isRiepilogoNuova4mCertifierEmail(email);
   }
+  if (tipoVettura === 'USATO') {
+    return isRiepilogoUsatoPalmucciCertifierEmail(email);
+  }
   return isRiepilogoPalmucciCertifierEmail(email);
+}
+
+export function canEmailCertifyRiepilogoUsedForCompany(
+  email: string | null | undefined,
+  company: TradeInCompany,
+  tipoVettura?: 'NUOVA' | 'KMZERO' | 'USATO' | ''
+): boolean {
+  if (company === 'NUOVA 4M SRL') {
+    return isRiepilogoUsatoNuova4mPrimaryCertifierEmail(email);
+  }
+  if (tipoVettura === 'USATO') {
+    return false;
+  }
+  return isRiepilogoUsedCertifierEmail(email);
 }
 
 export const TRADE_IN_COMPANIES: Array<{

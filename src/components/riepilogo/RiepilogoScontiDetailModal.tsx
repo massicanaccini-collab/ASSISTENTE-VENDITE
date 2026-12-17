@@ -36,6 +36,7 @@ import { BackOfficeMessageComposerModal } from '../backoffice/BackOfficeMessageC
 import { isBootstrappedAdminEmail } from '../../services/firestoreService';
 import {
   buildRiepilogoCertificationPdfMeta,
+  buildRiepilogoNuova4mUsatoSollecitoUrl,
   buildRiepilogoPalmucciUsatoSollecitoUrls,
   buildRiepilogoWhatsAppUrl,
   canUserCertifyDiscountSummary,
@@ -144,9 +145,16 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
   const canPrintPdf = canUserPrintCertifiedDiscountSummary(userProfile, summary);
   const canFreeze = canUserFreezeDiscountSummary(userProfile);
   const isOwnerAdmin = isBootstrappedAdminEmail(userProfile.email);
+  const isNuova4mCompany = summary.company === 'NUOVA 4M SRL';
   const boTeamLabel = getBackOfficeTeamLabel(summary.company);
-  const certifierRoleLabel = isUsatoSummary ? 'Certificatore Usato' : 'Resp. Vendite Nuovo';
-  const usedCertifierFullLabel = `Stefano Palmucci (${RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL}) o in alternativa Christian Mendola (${RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL})`;
+  const certifierRoleLabel = isNuova4mCompany
+    ? 'Resp. Vendite Nuova 4M (M. Parenti)'
+    : isUsatoSummary
+      ? 'Certificatore Usato'
+      : 'Resp. Vendite Nuovo';
+  const usedCertifierFullLabel = isNuova4mCompany
+    ? `Maurizio Muffi (${RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL})`
+    : `Stefano Palmucci (${RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL}) o in alternativa Christian Mendola (${RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL})`;
 
   const cashPkgLabelMap = useMemo(
     () => new Map(catalog.cashPackages.map((p) => [p.id, p.label])),
@@ -180,6 +188,18 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
     summary.status === 'IN_ATTESA' &&
     !summary.isFrozen &&
     ((isUsatoSummary && !nuovoSigned) || (!isUsatoSummary && requiresUsedCert && !usedSigned));
+  const nuova4mUsatoSollecitoUrl = buildRiepilogoNuova4mUsatoSollecitoUrl(
+    summary,
+    whatsAppConfig,
+    justResubmitted ? 'REINVIO_BO' : 'SOLLECITO'
+  );
+  const showNuova4mUsatoSollecito =
+    canEditBO &&
+    isNuova4mCompany &&
+    summary.status === 'IN_ATTESA' &&
+    !summary.isFrozen &&
+    requiresUsedCert &&
+    !usedSigned;
 
   const handleCertify = async () => {
     setActionError(null);
@@ -1764,21 +1784,37 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
             </div>
           )}
 
-          {/* 1b. Referente Usato Certifier Decision Panel (ONLY christian.mendola@palmucci.it when Valued Trade-In) */}
+          {/* 1b. Referente Usato Certifier Decision Panel (Palmucci: Stefano Palmucci / Christian Mendola; Nuova 4M: Maurizio Muffi) */}
           {canCertifyUsed && summary.status === 'IN_ATTESA' && !summary.isFrozen && !usedSigned && (
             <div className="bg-white border-2 border-indigo-700 rounded-2xl p-5 space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-indigo-800">
                     <ShieldCheck className="w-4 h-4" />
-                    <span>Area Certificazione Referente Usato (Usato di Valore · Sola Lettura)</span>
+                    <span>
+                      {isUsatoSummary && isNuova4mCompany
+                        ? 'Area Certificazione Resp. Usato Nuova 4M (Doppia Firma · Sola Lettura)'
+                        : 'Area Certificazione Referente Usato (Usato di Valore · Sola Lettura)'}
+                    </span>
                   </div>
                   <p className="text-xs text-slate-600 mt-1">
-                    Questa pratica include un <strong>usato di valore</strong> (non rottamazione).
-                    Verifica la valutazione permuta e premi{' '}
-                    <strong>Conferma / Certifica Lato Usato</strong> per apporre la tua firma
-                    digitale (<strong className="text-[#0B1F42]">{userProfile.displayName}</strong>)
-                    oppure <strong>Rifiuta</strong> la pratica.
+                    {isUsatoSummary && isNuova4mCompany ? (
+                      <>
+                        Pratica <strong>Usato Nuova 4M S.r.l.</strong> a doppia certificazione
+                        (Maurizio Muffi + Massimiliano Parenti). Verifica i valori e premi{' '}
+                        <strong>Conferma / Certifica Lato Usato</strong> per apporre la tua firma
+                        digitale (<strong className="text-[#0B1F42]">{userProfile.displayName}</strong>)
+                        oppure <strong>Rifiuta</strong> la pratica.
+                      </>
+                    ) : (
+                      <>
+                        Questa pratica include un <strong>usato di valore</strong> (non rottamazione).
+                        Verifica la valutazione permuta e premi{' '}
+                        <strong>Conferma / Certifica Lato Usato</strong> per apporre la tua firma
+                        digitale (<strong className="text-[#0B1F42]">{userProfile.displayName}</strong>)
+                        oppure <strong>Rifiuta</strong> la pratica.
+                      </>
+                    )}
                   </p>
                 </div>
               </div>
@@ -1922,7 +1958,9 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                       <>
                         Puoi modificare i dati e inviare la pratica alla certificazione (
                         {requiresUsedCert
-                          ? `${waRecipient.name} + Stefano Palmucci / alt. Christian Mendola`
+                          ? isNuova4mCompany
+                            ? `${waRecipient.name} + Maurizio Muffi`
+                            : `${waRecipient.name} + Stefano Palmucci / alt. Christian Mendola`
                           : waRecipient.name}
                         ), riaprire il Riepilogo Sconti al venditore oppure inviare un messaggio
                         separato al venditore.
@@ -2095,6 +2133,30 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     )}
                   </>
                 )}
+
+                {showNuova4mUsatoSollecito && (
+                  <>
+                    {nuova4mUsatoSollecitoUrl ? (
+                      <a
+                        href={nuova4mUsatoSollecitoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors shadow-sm"
+                      >
+                        <MessageCircle className="w-4 h-4" />
+                        <span>Sollecita WhatsApp Resp. Usato (Maurizio Muffi)</span>
+                      </a>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900">
+                        <MessageCircle className="w-3.5 h-3.5 text-amber-700" />
+                        <span>
+                          Imposta il numero WhatsApp di Maurizio Muffi dal tasto “WhatsApp
+                          Certificatori” per inviare il sollecito lato Usato.
+                        </span>
+                      </span>
+                    )}
+                  </>
+                )}
               </div>
 
               {/* Clean Reopen Confirmation (Decoupled from Messaging — No Mandatory Note) */}
@@ -2224,49 +2286,53 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
           {/* Routing Governance Footer Note */}
           <div className="bg-slate-100/80 border border-slate-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-600">
             <div>
-              {isUsatoSummary ? (
-                summary.company === 'NUOVA 4M SRL' ? (
+              {isNuova4mCompany ? (
+                requiresUsedCert ? (
                   <span>
-                    Certificatori Usato autorizzati Nuova 4M S.r.l.:{' '}
-                    <strong className="text-[#0B1F42]">
+                    Doppia certificazione Nuova 4M S.r.l. (con usato):{' '}
+                    <strong className="text-[#0B1F42]">{RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL}</strong>{' '}
+                    (Massimiliano Parenti) +{' '}
+                    <strong className="text-indigo-800">
                       {RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}
                     </strong>{' '}
-                    (alternativa:{' '}
-                    <strong>{RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL}</strong>)
+                    (Maurizio Muffi)
                   </span>
                 ) : (
                   <span>
-                    Certificatore Usato autorizzato {summary.societa}:{' '}
-                    <strong className="text-[#0B1F42]">
-                      {RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL}
-                    </strong>{' '}
-                    (Stefano Palmucci)
+                    Certificatore autorizzato Nuova 4M S.r.l. (senza usato):{' '}
+                    <strong className="text-[#0B1F42]">{RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL}</strong>{' '}
+                    (Massimiliano Parenti)
                   </span>
                 )
-              ) : summary.company === 'NUOVA 4M SRL' ? (
+              ) : isUsatoSummary ? (
                 <span>
-                  Certificatore autorizzato Nuova 4M S.r.l.:{' '}
-                  <strong className="text-[#0B1F42]">{RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL}</strong>
+                  Certificatore Usato autorizzato {summary.societa}:{' '}
+                  <strong className="text-[#0B1F42]">
+                    {RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL}
+                  </strong>{' '}
+                  (Stefano Palmucci)
                 </span>
               ) : (
-                <span>
-                  Certificatori autorizzati {summary.societa}:{' '}
-                  <strong className="text-[#0B1F42]">
-                    {RIEPILOGO_PALMUCCI_PRIMARY_CERTIFIER_EMAIL}
-                  </strong>{' '}
-                  (alternativa: <strong>{RIEPILOGO_PALMUCCI_BACKUP_CERTIFIER_EMAIL}</strong>) ·
-                  WhatsApp solo a Simone Petroni
-                </span>
-              )}
-              {requiresUsedCert && (
-                <span>
-                  {' '}
-                  · <strong>Referente Usato:</strong>{' '}
-                  <strong className="text-indigo-800">
-                    {RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL}
-                  </strong>{' '}
-                  (alternativa: <strong>{RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL}</strong>)
-                </span>
+                <>
+                  <span>
+                    Certificatori autorizzati {summary.societa}:{' '}
+                    <strong className="text-[#0B1F42]">
+                      {RIEPILOGO_PALMUCCI_PRIMARY_CERTIFIER_EMAIL}
+                    </strong>{' '}
+                    (alternativa: <strong>{RIEPILOGO_PALMUCCI_BACKUP_CERTIFIER_EMAIL}</strong>) ·
+                    WhatsApp solo a Simone Petroni
+                  </span>
+                  {requiresUsedCert && (
+                    <span>
+                      {' '}
+                      · <strong>Referente Usato:</strong>{' '}
+                      <strong className="text-indigo-800">
+                        {RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL}
+                      </strong>{' '}
+                      (alternativa: <strong>{RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL}</strong>)
+                    </span>
+                  )}
+                </>
               )}
             </div>
             {isOwnerAdmin && onRequestOwnerDelete && (

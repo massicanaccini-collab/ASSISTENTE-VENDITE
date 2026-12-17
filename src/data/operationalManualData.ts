@@ -299,8 +299,8 @@ export const OPERATIONAL_MANUAL_SECTIONS: ManualSection[] = [
           ],
           [
             'Nuova 4M S.r.l.',
-            'Maurizio Muffi (maurizio.muffi@nuova4m.it)',
             'Massimiliano Parenti (massimiliano.parenti@palmucci.it)',
+            'Maurizio Muffi (maurizio.muffi@nuova4m.it)',
             'Titolare o Admin',
           ],
         ],
@@ -437,12 +437,17 @@ export const OPERATIONAL_MANUAL_SECTIONS: ManualSection[] = [
             'Maurizio Meoni (maurizio.meoni@palmucci.it)',
           ],
           [
-            'Nuovo / Km Zero — Nuova 4M S.r.l.',
+            'Nuovo / Km Zero — Nuova 4M S.r.l. (senza usato)',
             'Massimiliano Parenti (massimiliano.parenti@palmucci.it)',
-            '—',
+            'Solo Massimiliano Parenti',
           ],
           [
-            'Validazione Responsabile Usato su Nuovo / Km Zero',
+            'Nuovo / Km Zero — Nuova 4M S.r.l. (con usato/permuta)',
+            'Massimiliano Parenti (massimiliano.parenti@palmucci.it)',
+            'Doppia firma obbligatoria: + Maurizio Muffi (maurizio.muffi@nuova4m.it)',
+          ],
+          [
+            'Validazione Responsabile Usato su Nuovo / Km Zero (Palmucci)',
             'Stefano Palmucci (stefano.palmucci@palmucci.it)',
             'Christian Mendola (christian.mendola@palmucci.it)',
           ],
@@ -453,8 +458,8 @@ export const OPERATIONAL_MANUAL_SECTIONS: ManualSection[] = [
           ],
           [
             'Usato — Nuova 4M S.r.l.',
-            'Maurizio Muffi (maurizio.muffi@nuova4m.it)',
             'Massimiliano Parenti (massimiliano.parenti@palmucci.it)',
+            'Doppia firma obbligatoria: + Maurizio Muffi (maurizio.muffi@nuova4m.it)',
           ],
         ],
       },

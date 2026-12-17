@@ -57,7 +57,9 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
   },
 }) => {
   const isAdmin = userProfile.role === 'admin';
-  const isDirettoreAmministrativo = userProfile.role === 'direttore_amministrativo';
+  const isDirettoreAmministrativoNuova4m = userProfile.role === 'direttore_amministrativo_nuova4m';
+  const isDirettoreAmministrativo =
+    userProfile.role === 'direttore_amministrativo' || isDirettoreAmministrativoNuova4m;
   const isReferenteBdc = userProfile.role === 'referente_bdc';
   const canUseNuovo =
     !isReferenteBdc &&
@@ -118,9 +120,11 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
             <p className="text-sm text-slate-300 mt-1.5 max-w-2xl leading-relaxed">
               {isReferenteBdc
                 ? 'Profilo Referente BDC attivo: accedi direttamente alla piattaforma dedicata 3° Gestione BDC nella Suite Reparto Back Office.'
-                : isDirettoreAmministrativo
-                  ? 'Profilo Direttore Amministrativo: consultazione integrale in sola lettura di tutti i moduli della Suite e accesso a Report & Statistiche di tutti i reparti Back Office.'
-                  : 'Seleziona l’applicativo abilitato per il tuo profilo. Il tuo nominativo e i tuoi permessi sono già attivi automaticamente in ogni modulo senza ulteriori accessi.'}
+                : isDirettoreAmministrativoNuova4m
+                  ? 'Profilo Direttore Amministrativo Nuova 4M S.r.l.: consultazione in sola lettura riservata esclusivamente a Nuova 4M S.r.l. e accesso a Report & Statistiche Nuova 4M.'
+                  : isDirettoreAmministrativo
+                    ? 'Profilo Direttore Amministrativo Palmucci S.p.A.: consultazione integrale in sola lettura su Palmucci S.p.A., Palmucci S.r.l. e Nuova 4M S.r.l., con accesso a Report & Statistiche Back Office.'
+                    : 'Seleziona l’applicativo abilitato per il tuo profilo. Il tuo nominativo e i tuoi permessi sono già attivi automaticamente in ogni modulo senza ulteriori accessi.'}
             </p>
           </div>
         </div>

@@ -94,7 +94,9 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
   const isAdmin = userProfile.role === 'admin';
   const isTitolare = userProfile.role === 'titolare';
   const isReadOnlyRole =
-    userProfile.role === 'direttore_amministrativo' || userProfile.role === 'referente_bdc';
+    userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'direttore_amministrativo_nuova4m' ||
+    userProfile.role === 'referente_bdc';
   const isRespNuovo = userProfile.role === 'resp_nuovo';
   const isRespUsato =
     userProfile.role === 'resp_usato' || isPalmucciTradeInPrimaryCertifierEmail(userProfile.email);
@@ -117,13 +119,13 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
     !isReadOnlyRole &&
     !isFrozen &&
     !isFinalized &&
-    (isNuova4m ? isNuova4mPrimary : isAdmin || isRespNuovo);
+    (isNuova4m ? isNuova4mBackup : isAdmin || isRespNuovo);
 
   const canSignUsato =
     !isReadOnlyRole &&
     !isFrozen &&
     !isFinalized &&
-    (isNuova4m ? isNuova4mBackup : isAdmin || isRespUsato);
+    (isNuova4m ? isNuova4mPrimary : isAdmin || isRespUsato);
 
   const canFreeze = !isReadOnlyRole && (isAdmin || isTitolare);
 
@@ -226,8 +228,8 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
       sig.validazioneFlag && (sig.stato === 'APPROVATO' || sig.stato === 'RETTIFICATO');
     const waContact = isNuova4m
       ? side === 'nuovo'
-        ? whatsAppContacts.nuova4m_muffi
-        : whatsAppContacts.nuova4m_parenti || whatsAppContacts.usato
+        ? whatsAppContacts.nuova4m_parenti
+        : whatsAppContacts.nuova4m_muffi
       : whatsAppContacts[side];
     const vgfCertLink = buildCertificationDeepLink('vgf', request.id);
     const waMessage = [
@@ -663,30 +665,33 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
           {/* Nuova 4M Routing Notice */}
           {isNuova4m && (
             <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-xs text-[#0B1F42]">
-              <strong>Certificazione dedicata Nuova 4M S.r.l.:</strong> la doppia validazione VGF è
-              riservata esclusivamente a{' '}
-              <strong className="font-mono">{NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}</strong> e{' '}
-              <strong className="font-mono">{NUOVA_4M_BACKUP_CERTIFIER_EMAIL}</strong>.
+              <strong>Certificazione dedicata Nuova 4M S.r.l.:</strong> doppia validazione VGF
+              riservata a <strong>Massimiliano Parenti</strong> (Resp. Nuovo,{' '}
+              <strong className="font-mono">{NUOVA_4M_BACKUP_CERTIFIER_EMAIL}</strong>) e{' '}
+              <strong>Maurizio Muffi</strong> (Resp. Usato,{' '}
+              <strong className="font-mono">{NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}</strong>).
             </div>
           )}
 
           {/* Dual Approval Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {renderSignatureCard(
-              isNuova4m ? 'Validazione Nuova 4M · Maurizio Muffi' : 'Validazione Responsabile Nuovo',
+              isNuova4m
+                ? 'Validazione Resp. Nuovo · Massimiliano Parenti'
+                : 'Validazione Responsabile Nuovo',
               'nuovo',
               request.approvazioneNuovo,
               canSignNuovo,
-              isNuova4m ? NUOVA_4M_PRIMARY_CERTIFIER_EMAIL : undefined
+              isNuova4m ? NUOVA_4M_BACKUP_CERTIFIER_EMAIL : undefined
             )}
             {renderSignatureCard(
               isNuova4m
-                ? 'Validazione Usato · Massimiliano Parenti'
+                ? 'Validazione Resp. Usato · Maurizio Muffi'
                 : 'Validazione Responsabile Usato',
               'usato',
               request.approvazioneUsato,
               canSignUsato,
-              isNuova4m ? NUOVA_4M_BACKUP_CERTIFIER_EMAIL : undefined
+              isNuova4m ? NUOVA_4M_PRIMARY_CERTIFIER_EMAIL : undefined
             )}
           </div>
 
@@ -701,8 +706,8 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
                   Registrazione Firma —{' '}
                   {isNuova4m
                     ? signingSide === 'nuovo'
-                      ? 'Nuova 4M · Maurizio Muffi'
-                      : 'Usato · Massimiliano Parenti'
+                      ? 'Resp. Nuovo · Massimiliano Parenti'
+                      : 'Resp. Usato · Maurizio Muffi'
                     : signingSide === 'nuovo'
                       ? 'Responsabile Nuovo'
                       : 'Responsabile Usato'}

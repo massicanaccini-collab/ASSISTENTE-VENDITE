@@ -52,6 +52,7 @@ import {
 import { isBootstrappedAdminEmail } from '../../services/firestoreService';
 import {
   buildRiepilogoCertificationPdfMeta,
+  buildRiepilogoNuova4mUsatoSollecitoUrl,
   buildRiepilogoPalmucciUsatoSollecitoUrls,
   buildRiepilogoWhatsAppUrl,
   canSellerEditReopenedDiscountSummary,
@@ -180,6 +181,8 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
 
   const isOwnerAdmin = isBootstrappedAdminEmail(userProfile.email);
+  const isDirAmmNuova4m = userProfile.role === 'direttore_amministrativo_nuova4m';
+  const isDirAmmPalmucci = userProfile.role === 'direttore_amministrativo';
   const canCreate = canUserCreateDiscountSummary(userProfile);
   const isBackOffice = canUserEditDiscountSummary(userProfile);
   const canSendBoMessage = canUserManageBackOfficeMessages(userProfile);
@@ -307,6 +310,12 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
   }, [sectionSummaries, searchQuery, companyFilter, statusFilter]);
 
   const roleSummaryBanner = useMemo(() => {
+    if (isDirAmmNuova4m) {
+      return 'Direttore Amministrativo Nuova 4M S.r.l.: consultazione in sola lettura riservata esclusivamente alle pratiche di Nuova 4M S.r.l.';
+    }
+    if (isDirAmmPalmucci) {
+      return 'Direttore Amministrativo Palmucci S.p.A.: consultazione completa in sola lettura su Palmucci S.p.A., Palmucci S.r.l. e Nuova 4M S.r.l.';
+    }
     if (userProfile.role === 'back_office_palmucci') {
       return 'Profilo Back Office Palmucci: ricevi i Riepiloghi Sconti Nuovo/Km0 e Usato di Palmucci S.p.A. / S.r.l., puoi modificarli, riaprirli al venditore, inviarli alla certificazione e stampare il PDF certificato.';
     }
@@ -323,7 +332,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
       return 'Certificatore Usato & Permute (Stefano Palmucci): certifichi con firma digitale i Riepiloghi Sconti Usato Palmucci S.p.A./S.r.l. e, come certificatore principale (alternativa Christian Mendola), i Riepiloghi Nuovo/Km0 con usato di valore.';
     }
     if (isUsatoNuova4mCert && !isNuova4mCert) {
-      return 'Certificatore Usato Nuova 4M S.r.l. (Maurizio Muffi): controlli e certifichi con firma digitale i Riepiloghi Sconti Usato inviati da Back Office Nuova 4M.';
+      return 'Certificatore Usato Nuova 4M S.r.l. (Maurizio Muffi): firmi lato Usato, insieme a Massimiliano Parenti, tutti i Riepiloghi Sconti Nuova 4M con usato (Usato e Nuovo/Km0 con permuta di valore).';
     }
     if (isUsedCert) {
       return 'Referente Usato Alternativo (Christian Mendola): visualizzi e certifichi con firma digitale lato Usato, in alternativa a Stefano Palmucci, i Riepiloghi Sconti Nuovo/Km0 con usato di valore (non rottamazione).';
@@ -332,13 +341,15 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
       return 'Certificatore Nuovo/Km0 Palmucci S.p.A. / S.r.l.: controlli le pratiche inviate da Back Office Palmucci in sola lettura per certificarle con firma digitale o rifiutarle.';
     }
     if (isNuova4mCert) {
-      return 'Certificatore Nuova 4M S.r.l. (Massimiliano Parenti): certifichi le pratiche Nuovo/Km0 e, in alternativa a Maurizio Muffi, le pratiche Usato di Nuova 4M S.r.l.';
+      return 'Certificatore Nuova 4M S.r.l. (Massimiliano Parenti): certifichi in autonomia le pratiche Nuovo/Km0 senza usato e in doppia firma con Maurizio Muffi tutte le pratiche Nuova 4M con usato.';
     }
     if (userProfile.role === 'admin') {
       return 'Profilo Amministratore: visione completa pratiche Nuovo/Km0 e Usato, invio messaggi ai venditori, configurazione catalogo finanziarie/servizi e numeri WhatsApp.';
     }
     return 'Profilo Venditore: compila Riepiloghi Sconti Nuovo/Km0 e Usato. Dopo il salvataggio il documento passa a Back Office; una volta certificato resta consultabile in sola lettura e modificabile esclusivamente dal Back Office.';
   }, [
+    isDirAmmNuova4m,
+    isDirAmmPalmucci,
     isBackOffice,
     isTitolare,
     isUsatoPalmucciCert,
@@ -668,8 +679,8 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
           </div>
           <div className="text-[11px] text-slate-500 font-semibold">
             {activeSection === 'usato'
-              ? 'Certificazione Usato: Stefano Palmucci (Palmucci S.p.A./S.r.l.) · Maurizio Muffi / Massimiliano Parenti (Nuova 4M)'
-              : 'Certificazione Nuovo/Km0: Simone Petroni / Maurizio Meoni (Palmucci) · Massimiliano Parenti (Nuova 4M)'}
+              ? 'Certificazione Usato: Stefano Palmucci (Palmucci S.p.A./S.r.l.) · Doppia firma Maurizio Muffi + Massimiliano Parenti (Nuova 4M)'
+              : 'Certificazione Nuovo/Km0: Simone Petroni / Maurizio Meoni (Palmucci) · Massimiliano Parenti (+ Maurizio Muffi se con usato) per Nuova 4M'}
           </div>
         </div>
 
@@ -879,19 +890,25 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Filtra per società"
-            value={companyFilter}
-            onChange={(e) => setCompanyFilter(e.target.value as 'ALL' | TradeInCompany)}
-            className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 outline-none focus:border-[#0B1F42] cursor-pointer"
-          >
-            <option value="ALL">Tutte le Aziende</option>
-            {TRADE_IN_COMPANIES.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </select>
+          {isDirAmmNuova4m ? (
+            <div className="px-3 py-2 rounded-xl border border-blue-200 bg-blue-50 text-xs font-bold text-[#0B1F42]">
+              Nuova 4M S.r.l. (esclusivo)
+            </div>
+          ) : (
+            <select
+              aria-label="Filtra per società"
+              value={companyFilter}
+              onChange={(e) => setCompanyFilter(e.target.value as 'ALL' | TradeInCompany)}
+              className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 outline-none focus:border-[#0B1F42] cursor-pointer"
+            >
+              <option value="ALL">Tutte le Aziende</option>
+              {TRADE_IN_COMPANIES.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          )}
 
           <select
             aria-label="Filtra per stato"
@@ -975,6 +992,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                   const canEditBoRow = canUserEditDiscountSummary(userProfile, item.company);
                   const isPalmucciRow =
                     item.company === 'PALMUCCI SPA' || item.company === 'PALMUCCI SRL';
+                  const isNuova4mRow = item.company === 'NUOVA 4M SRL';
                   const palmucciUsatoWa = buildRiepilogoPalmucciUsatoSollecitoUrls(
                     item,
                     whatsAppConfig,
@@ -986,6 +1004,18 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                     item.status === 'IN_ATTESA' &&
                     !item.isFrozen &&
                     ((isUsatoRow && !nuovoSigned) || (!isUsatoRow && needsUsed && !usedSigned));
+                  const nuova4mUsatoWaUrl = buildRiepilogoNuova4mUsatoSollecitoUrl(
+                    item,
+                    whatsAppConfig,
+                    'SOLLECITO'
+                  );
+                  const showNuova4mUsatoWaRow =
+                    canEditBoRow &&
+                    isNuova4mRow &&
+                    item.status === 'IN_ATTESA' &&
+                    !item.isFrozen &&
+                    needsUsed &&
+                    !usedSigned;
                   const clienteCognome = (
                     item.clienteCognome ??
                     item.payload?.clienteCognome ??
@@ -1138,10 +1168,16 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                               <span>
                                 {needsUsed
                                   ? nuovoSigned && !usedSigned
-                                    ? 'Firma Nuovo OK · Attesa Ref. Usato'
+                                    ? isNuova4mRow
+                                      ? 'Firma Parenti OK · Attesa M. Muffi'
+                                      : 'Firma Nuovo OK · Attesa Ref. Usato'
                                     : usedSigned && !nuovoSigned
-                                      ? 'Firma Usato OK · Attesa Resp. Nuovo'
-                                      : `Attesa doppia firma (${waRecipient.name} + S. Palmucci / C. Mendola)`
+                                      ? isNuova4mRow
+                                        ? 'Firma Muffi OK · Attesa M. Parenti'
+                                        : 'Firma Usato OK · Attesa Resp. Nuovo'
+                                      : isNuova4mRow
+                                        ? 'Attesa doppia firma (M. Parenti + M. Muffi)'
+                                        : `Attesa doppia firma (${waRecipient.name} + S. Palmucci / C. Mendola)`
                                   : `In attesa firma (${waRecipient.name})`}
                               </span>
                             </span>
@@ -1246,6 +1282,19 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                                 >
                                   <MessageCircle className="w-3.5 h-3.5" />
                                   <span>WA Christian</span>
+                                </a>
+                              )}
+                              {showNuova4mUsatoWaRow && nuova4mUsatoWaUrl && (
+                                <a
+                                  href={nuova4mUsatoWaUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  title={`Sollecita Resp. Usato Maurizio Muffi (${RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}) su WhatsApp`}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5" />
+                                  <span>WA Muffi</span>
                                 </a>
                               )}
                                 {canPrintRow && (
@@ -1358,9 +1407,9 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                 <div className="font-bold text-[#0B1F42]">Usato Nuova 4M S.r.l.</div>
                 <p className="mt-0.5 leading-relaxed">
                   Iter: Venditore → <strong>Back Office Nuova 4M</strong> (modifica/riapri/invia) →
-                  Certificazione Usato{' '}
+                  <strong> Doppia Certificazione</strong>:{' '}
                   <strong>{RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}</strong> (Maurizio
-                  Muffi) o in alternativa{' '}
+                  Muffi) +{' '}
                   <strong>{RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL}</strong> (Massimiliano
                   Parenti).
                 </p>
@@ -1399,8 +1448,9 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                 <div className="font-bold text-[#0B1F42]">Nuova 4M S.r.l.</div>
                 <p className="mt-0.5 leading-relaxed">
                   Iter: Venditore → <strong>Back Office Nuova 4M</strong> (modifica/riapri/invia) →
-                  Certificazione &amp; WhatsApp{' '}
-                  <strong>{RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL}</strong> (Massimiliano Parenti).
+                  Senza usato: solo <strong>{RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL}</strong>{' '}
+                  (Massimiliano Parenti). Con usato di valore: doppia firma{' '}
+                  <strong>Massimiliano Parenti + Maurizio Muffi</strong>.
                 </p>
               </div>
             </div>
@@ -1409,11 +1459,12 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
               <div>
                 <div className="font-bold text-[#0B1F42]">Usato di Valore (No Rottamazione)</div>
                 <p className="mt-0.5 leading-relaxed">
-                  Quando è presente un <strong>usato di valore</strong>, oltre al Resp. Vendite Nuovo
-                  è obbligatoria la certificazione del <strong>Referente Usato</strong>:{' '}
-                  <strong>{RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL}</strong> (Stefano Palmucci) o in
-                  alternativa <strong>{RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL}</strong> (Christian
-                  Mendola).
+                  Quando è presente un <strong>usato di valore</strong> è obbligatoria la doppia
+                  firma lato Usato: per Palmucci{' '}
+                  <strong>{RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL}</strong> (Stefano Palmucci) o{' '}
+                  <strong>{RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL}</strong> (Christian Mendola); per
+                  Nuova 4M <strong>{RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}</strong>{' '}
+                  (Maurizio Muffi).
                 </p>
               </div>
             </div>
@@ -1500,10 +1551,11 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
 
               <div>
                 <label className="block text-xs font-bold text-[#0B1F42] mb-1">
-                  Nuovo / Km0 (e backup Usato) · Nuova 4M S.r.l. — Massimiliano Parenti
+                  Nuova 4M S.r.l. (Nuovo/Km0 e Doppia Firma Usato) — Massimiliano Parenti
                 </label>
                 <p className="text-[11px] text-slate-500 mb-1.5">
-                  {RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL} (invio e sollecito WhatsApp Nuova 4M).
+                  {RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL} (invio e sollecito WhatsApp Nuova 4M lato
+                  Nuovo / Direzione).
                 </p>
                 <input
                   type="text"
@@ -1550,11 +1602,11 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
 
               <div>
                 <label className="block text-xs font-bold text-[#B00014] mb-1">
-                  Usato · Nuova 4M S.r.l. — Maurizio Muffi
+                  Usato &amp; Permute · Nuova 4M S.r.l. — Maurizio Muffi (Resp. Usato)
                 </label>
                 <p className="text-[11px] text-slate-500 mb-1.5">
-                  {RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL} (se vuoto usa il numero di
-                  Massimiliano Parenti).
+                  {RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL} (sollecito WhatsApp lato Usato
+                  Nuova 4M per doppia certificazione con Massimiliano Parenti).
                 </p>
                 <input
                   type="text"

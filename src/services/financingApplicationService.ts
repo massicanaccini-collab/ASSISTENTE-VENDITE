@@ -189,6 +189,7 @@ export function canUserCreateFinancingApplication(
   if (!userProfile || !userProfile.active) return false;
   if (
     userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'direttore_amministrativo_nuova4m' ||
     userProfile.role === 'referente_bdc'
   ) {
     return false;
@@ -203,6 +204,7 @@ export function canUserEvaluateFinancingApplication(
   if (!userProfile || !userProfile.active) return false;
   if (
     userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'direttore_amministrativo_nuova4m' ||
     userProfile.role === 'referente_bdc'
   ) {
     return false;
@@ -218,6 +220,7 @@ export function canUserEditFinancingApplication(
   if (!userProfile || !userProfile.active) return false;
   if (
     userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'direttore_amministrativo_nuova4m' ||
     userProfile.role === 'referente_bdc'
   ) {
     return false;
@@ -237,6 +240,7 @@ export function canUserReopenFinancingApplication(
   if (!userProfile || !userProfile.active) return false;
   if (
     userProfile.role === 'direttore_amministrativo' ||
+    userProfile.role === 'direttore_amministrativo_nuova4m' ||
     userProfile.role === 'referente_bdc'
   ) {
     return false;
@@ -336,6 +340,7 @@ export function subscribeFinancingApplications(
 ): Unsubscribe {
   const colRef = collection(db, FINANCING_APPS_COLLECTION);
   const isOwnerAdmin = isBootstrappedAdminEmail(userProfile.email);
+  const isDirAmmNuova4m = !isOwnerAdmin && userProfile.role === 'direttore_amministrativo_nuova4m';
   const isGlobalReader =
     isOwnerAdmin ||
     userProfile.role === 'admin' ||
@@ -348,6 +353,21 @@ export function subscribeFinancingApplications(
     userProfile.role === 'back_office_nuova4m';
   const isPalmucciEval = isFinancingPalmucciEvaluatorEmail(userProfile.email);
   const isNuova4mEval = isFinancingNuova4mEvaluatorEmail(userProfile.email);
+
+  if (isDirAmmNuova4m) {
+    const qNuova4mOnly = query(colRef, where('company', '==', 'NUOVA 4M SRL'));
+    return onSnapshot(
+      qNuova4mOnly,
+      (snap) => {
+        const items = snap.docs
+          .map((d) => d.data() as FinancingApplicationDoc)
+          .filter((item) => item.company === 'NUOVA 4M SRL')
+          .sort((a, b) => appTimestampMs(b) - appTimestampMs(a));
+        onUpdate(items);
+      },
+      (err) => onError?.(err)
+    );
+  }
 
   if (isGlobalReader) {
     const q = query(colRef, where('status', 'in', ALL_STATUSES));

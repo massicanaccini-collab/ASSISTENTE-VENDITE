@@ -135,10 +135,12 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
 
     try {
       const cleanEmail = inviteEmail.trim().toLowerCase();
-      const isInviteReadOnlyOrBdc =
-        inviteRole === 'direttore_amministrativo' || inviteRole === 'referente_bdc';
+      const isInviteDirAmm =
+        inviteRole === 'direttore_amministrativo' ||
+        inviteRole === 'direttore_amministrativo_nuova4m';
+      const isInviteReadOnlyOrBdc = isInviteDirAmm || inviteRole === 'referente_bdc';
       const resolvedInviteApps: SuiteAppId[] =
-        inviteRole === 'admin' || inviteRole === 'direttore_amministrativo'
+        inviteRole === 'admin' || isInviteDirAmm
           ? ALL_SUITE_APPS
           : inviteRole === 'referente_bdc'
             ? []
@@ -211,10 +213,12 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
     setBusy(true);
     setFeedback(null);
     try {
-      const isEditReadOnlyOrBdc =
-        editRole === 'direttore_amministrativo' || editRole === 'referente_bdc';
+      const isEditDirAmm =
+        editRole === 'direttore_amministrativo' ||
+        editRole === 'direttore_amministrativo_nuova4m';
+      const isEditReadOnlyOrBdc = isEditDirAmm || editRole === 'referente_bdc';
       const resolvedEditApps: SuiteAppId[] =
-        editRole === 'admin' || editRole === 'direttore_amministrativo'
+        editRole === 'admin' || isEditDirAmm
           ? ALL_SUITE_APPS
           : editRole === 'referente_bdc'
             ? []
@@ -489,12 +493,13 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
               </span>
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                 {ALL_SUITE_APPS.map((appId) => {
-                  const lockedApps =
-                    inviteRole === 'admin' ||
+                  const isInviteDirAmm =
                     inviteRole === 'direttore_amministrativo' ||
-                    inviteRole === 'referente_bdc';
+                    inviteRole === 'direttore_amministrativo_nuova4m';
+                  const lockedApps =
+                    inviteRole === 'admin' || isInviteDirAmm || inviteRole === 'referente_bdc';
                   const checked =
-                    inviteRole === 'admin' || inviteRole === 'direttore_amministrativo'
+                    inviteRole === 'admin' || isInviteDirAmm
                       ? true
                       : inviteRole === 'referente_bdc'
                         ? false
@@ -523,6 +528,7 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                       inviteRole === 'admin'
                         ? true
                         : inviteRole === 'direttore_amministrativo' ||
+                            inviteRole === 'direttore_amministrativo_nuova4m' ||
                             inviteRole === 'referente_bdc'
                           ? false
                           : inviteExcel
@@ -530,6 +536,7 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                     disabled={
                       inviteRole === 'admin' ||
                       inviteRole === 'direttore_amministrativo' ||
+                      inviteRole === 'direttore_amministrativo_nuova4m' ||
                       inviteRole === 'referente_bdc'
                     }
                     onChange={(e) => setInviteExcel(e.target.checked)}
@@ -867,12 +874,13 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                     </span>
                     <div className="space-y-1.5">
                       {ALL_SUITE_APPS.map((appId) => {
-                        const lockedApps =
-                          editRole === 'admin' ||
+                        const isEditDirAmm =
                           editRole === 'direttore_amministrativo' ||
-                          editRole === 'referente_bdc';
+                          editRole === 'direttore_amministrativo_nuova4m';
+                        const lockedApps =
+                          editRole === 'admin' || isEditDirAmm || editRole === 'referente_bdc';
                         const checked =
-                          editRole === 'admin' || editRole === 'direttore_amministrativo'
+                          editRole === 'admin' || isEditDirAmm
                             ? true
                             : editRole === 'referente_bdc'
                               ? false
@@ -900,6 +908,7 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                             editRole === 'admin'
                               ? true
                               : editRole === 'direttore_amministrativo' ||
+                                  editRole === 'direttore_amministrativo_nuova4m' ||
                                   editRole === 'referente_bdc'
                                 ? false
                                 : editExcel
@@ -907,6 +916,7 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                           disabled={
                             editRole === 'admin' ||
                             editRole === 'direttore_amministrativo' ||
+                            editRole === 'direttore_amministrativo_nuova4m' ||
                             editRole === 'referente_bdc'
                           }
                           onChange={(e) => setEditExcel(e.target.checked)}
