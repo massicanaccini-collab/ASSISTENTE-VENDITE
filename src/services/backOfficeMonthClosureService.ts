@@ -18,7 +18,7 @@ import type {
   UserProfileDoc,
 } from '../types';
 import { isBootstrappedAdminEmail } from './firestoreService';
-import { isBackOfficePalmucciContractsEmail } from '../constants/packages';
+import { isNuova4mOnlyProfile } from '../constants/packages';
 
 const BO_MONTH_CLOSURES_COLLECTION = 'backoffice_month_closures';
 
@@ -121,7 +121,7 @@ export function canCloseBackOfficeMonth(
   if (company === 'PALMUCCI SPA') {
     return (
       userProfile.role === 'back_office_palmucci' &&
-      isBackOfficePalmucciContractsEmail(userProfile.email)
+      !isNuova4mOnlyProfile(userProfile)
     );
   }
   return userProfile.role === 'back_office_nuova4m';

@@ -1,4 +1,5 @@
 import {
+  Timestamp,
   collection,
   deleteDoc,
   deleteField,
@@ -54,6 +55,8 @@ const VALID_SUITE_ROLES: SuiteRole[] = [
   'referente_bdc',
   'resp_nuovo',
   'resp_usato',
+  'resp_nuovo_nuova4m',
+  'resp_usato_nuova4m',
   'venditore_nuovo',
   'venditore_usato',
   'venditore',
@@ -271,7 +274,11 @@ export async function syncSuiteUserProfile(user: User): Promise<UserProfileDoc |
       );
       const inviteSnap = await getDocs(inviteQuery);
       if (!inviteSnap.empty) {
-        matchedInvite = inviteSnap.docs[0].data() as RoleInviteDoc;
+        const firstDoc = inviteSnap.docs[0];
+        matchedInvite = {
+          ...(firstDoc.data() as RoleInviteDoc),
+          id: firstDoc.id,
+        };
       }
     } catch {
       // No invite found or permission fallback -> create pending profile
@@ -387,7 +394,35 @@ export function subscribeAllUsers(
     collection(db, 'users'),
     (snapshot) => {
       const items = snapshot.docs
-        .map((d) => d.data() as UserProfileDoc)
+        .map((d) => {
+          const raw = d.data() as Partial<UserProfileDoc>;
+          const uid = d.id;
+          const email = typeof raw.email === 'string' ? raw.email.trim() : '';
+          const displayName =
+            typeof raw.displayName === 'string' && raw.displayName.trim()
+              ? raw.displayName.trim()
+              : email.split('@')[0] || 'Collaboratore';
+          const role =
+            typeof raw.role === 'string' && VALID_SUITE_ROLES.includes(raw.role as SuiteRole)
+              ? (raw.role as SuiteRole)
+              : 'venditore';
+          return {
+            ...raw,
+            uid,
+            email,
+            displayName,
+            role,
+            sede: typeof raw.sede === 'string' && raw.sede.trim() ? raw.sede.trim() : SEDI_OPTIONS[0],
+            dealershipId: DEALERSHIP_ID,
+            allowedApps: Array.isArray(raw.allowedApps)
+              ? sanitizeAllowedApps(raw.allowedApps as SuiteAppId[])
+              : [],
+            canManageExcel: Boolean(raw.canManageExcel),
+            active: Boolean(raw.active),
+            inviteId: typeof raw.inviteId === 'string' ? raw.inviteId : '',
+            telefono: typeof raw.telefono === 'string' ? raw.telefono : '',
+          } as UserProfileDoc;
+        })
         .sort((a, b) => {
           if (a.active !== b.active) return a.active ? 1 : -1; // Pending users first
           return (a.displayName || a.email).localeCompare(b.displayName || b.email);
@@ -413,8 +448,32 @@ export function subscribeRoleInvites(
     collection(db, 'role_invites'),
     (snapshot) => {
       const items = snapshot.docs
-        .map((d) => d.data() as RoleInviteDoc)
-        .sort((a, b) => a.email.localeCompare(b.email));
+        .map((d) => {
+          const raw = d.data() as Partial<RoleInviteDoc>;
+          const email = typeof raw.email === 'string' ? raw.email.trim() : '';
+          const displayName =
+            typeof raw.displayName === 'string' && raw.displayName.trim()
+              ? raw.displayName.trim()
+              : email.split('@')[0] || 'Collaboratore';
+          const role =
+            typeof raw.role === 'string' && VALID_SUITE_ROLES.includes(raw.role as SuiteRole)
+              ? (raw.role as SuiteRole)
+              : 'venditore';
+          return {
+            ...raw,
+            id: d.id,
+            email,
+            displayName,
+            role,
+            sede: typeof raw.sede === 'string' && raw.sede.trim() ? raw.sede.trim() : SEDI_OPTIONS[0],
+            allowedApps: Array.isArray(raw.allowedApps)
+              ? sanitizeAllowedApps(raw.allowedApps as SuiteAppId[])
+              : [],
+            canManageExcel: Boolean(raw.canManageExcel),
+            telefono: typeof raw.telefono === 'string' ? raw.telefono : '',
+          } as RoleInviteDoc;
+        })
+        .sort((a, b) => (a.email || '').localeCompare(b.email || ''));
       onData(items);
     },
     (error) => {
@@ -426,6 +485,8 @@ export function subscribeRoleInvites(
     }
   );
 }
+
+const ROLE_INVITE_ID_PATTERN = /^[^/]+$/;
 
 export async function createOrUpdateRoleInvite(input: {
   id?: string;
@@ -447,13 +508,15 @@ export async function createOrUpdateRoleInvite(input: {
 
   const displayName = input.displayName.trim().slice(0, 120) || cleanEmail.split('@')[0];
   const sede = input.sede.trim().slice(0, 80) || SEDI_OPTIONS[0];
+  const safeRole: SuiteRole = VALID_SUITE_ROLES.includes(input.role) ? input.role : 'venditore';
   const allowedApps = sanitizeAllowedApps(input.allowedApps);
-  const canManageExcel = input.role === 'admin' ? true : Boolean(input.canManageExcel);
+  const canManageExcel = safeRole === 'admin' ? true : Boolean(input.canManageExcel);
   const telefono = (input.telefono ?? '').trim().slice(0, 32);
 
   try {
-    // Check if an invite already exists for this email when creating
-    let targetId = input.id && ID_PATTERN.test(input.id) ? input.id : '';
+    const rawInputId = typeof input.id === 'string' ? input.id : '';
+    let targetId =
+      rawInputId.length > 0 && ROLE_INVITE_ID_PATTERN.test(rawInputId) ? rawInputId : '';
     if (!targetId) {
       const existingQ = query(collection(db, 'role_invites'), where('email', '==', cleanEmail));
       const existingSnap = await getDocs(existingQ);
@@ -466,51 +529,60 @@ export async function createOrUpdateRoleInvite(input: {
 
     const ref = doc(db, 'role_invites', targetId);
     const snap = await getDoc(ref);
+    const existingRaw = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+    const existingCreatedByUid =
+      typeof existingRaw?.createdByUid === 'string' && ID_PATTERN.test(existingRaw.createdByUid)
+        ? existingRaw.createdByUid
+        : currentUser.uid;
+    const existingCreatedAt =
+      existingRaw?.createdAt instanceof Timestamp ? existingRaw.createdAt : serverTimestamp();
 
-    if (snap.exists()) {
-      const updatePayload: Record<string, unknown> = {
-        displayName,
-        role: input.role,
-        sede,
-        allowedApps,
-        canManageExcel,
-        updatedAt: serverTimestamp(),
-      };
-      if (telefono) {
-        updatePayload.telefono = telefono;
-      } else {
-        updatePayload.telefono = '';
-      }
-      await updateDoc(ref, updatePayload);
-    } else {
-      const createPayload: Record<string, unknown> = {
-        id: targetId,
-        email: cleanEmail,
-        displayName,
-        role: input.role,
-        sede,
-        allowedApps,
-        canManageExcel,
-        createdByUid: currentUser.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
-      if (telefono) {
-        createPayload.telefono = telefono;
-      }
-      await setDoc(ref, createPayload);
-    }
+    const fullPayload: Record<string, unknown> = {
+      id: targetId,
+      email: cleanEmail,
+      displayName,
+      role: safeRole,
+      sede,
+      allowedApps,
+      canManageExcel,
+      telefono,
+      createdByUid: existingCreatedByUid,
+      createdAt: existingCreatedAt,
+      updatedAt: serverTimestamp(),
+    };
 
+    await setDoc(ref, fullPayload);
     return targetId;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'role_invites');
   }
 }
 
-export async function deleteRoleInvite(inviteId: string): Promise<void> {
-  const path = `role_invites/${inviteId}`;
+export async function deleteRoleInvite(inviteId: string, email?: string): Promise<void> {
+  const exactId = typeof inviteId === 'string' ? inviteId : '';
+  const cleanEmail = (email || '').trim().toLowerCase();
+  if (!exactId && !cleanEmail) {
+    throw new Error('Identificativo pre-autorizzazione mancante.');
+  }
+  const path = `role_invites/${exactId || cleanEmail}`;
   try {
-    await deleteDoc(doc(db, 'role_invites', inviteId));
+    const refsToDelete = new Map<string, ReturnType<typeof doc>>();
+    if (exactId && ROLE_INVITE_ID_PATTERN.test(exactId)) {
+      refsToDelete.set(exactId, doc(db, 'role_invites', exactId));
+    }
+    if (cleanEmail) {
+      const allInvitesSnap = await getDocs(collection(db, 'role_invites'));
+      allInvitesSnap.docs.forEach((d) => {
+        const rawEmail = String(d.data()?.email ?? '').trim().toLowerCase();
+        if (d.id === exactId || rawEmail === cleanEmail) {
+          refsToDelete.set(d.id, d.ref);
+        }
+      });
+    }
+    if (refsToDelete.size === 0) {
+      throw new Error('Pre-autorizzazione non trovata.');
+    }
+    await Promise.all(Array.from(refsToDelete.values()).map((ref) => deleteDoc(ref)));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -531,60 +603,95 @@ export async function updateManagedUser(
   const currentUser = auth.currentUser;
   if (!currentUser) throw new Error('Utente non autenticato.');
 
-  const isTargetOwnerAdmin = isBootstrappedAdminEmail(targetUser.email);
-  const safeRole: SuiteRole = isTargetOwnerAdmin ? 'admin' : patch.role;
-  const safeActive = isTargetOwnerAdmin ? true : Boolean(patch.active);
-  const safeApps = isTargetOwnerAdmin ? ALL_SUITE_APPS : sanitizeAllowedApps(patch.allowedApps);
-  const safeExcel = isTargetOwnerAdmin || safeRole === 'admin' ? true : Boolean(patch.canManageExcel);
-  const safeName = patch.displayName.trim().slice(0, 120) || targetUser.displayName;
-  const safeSede = patch.sede.trim().slice(0, 80) || SEDI_OPTIONS[0];
-  const safeTel = (patch.telefono ?? '').trim().slice(0, 32);
+  const targetUid = typeof targetUser.uid === 'string' ? targetUser.uid : '';
+  if (!targetUid) throw new Error('Identificativo utente mancante.');
 
-  const userRef = doc(db, 'users', targetUser.uid);
-  const staffRef = doc(db, 'staff_directory', targetUser.uid);
-  const adminRef = doc(db, 'admins', targetUser.uid);
+  const userRef = doc(db, 'users', targetUid);
+  const staffRef = doc(db, 'staff_directory', targetUid);
+  const adminRef = doc(db, 'admins', targetUid);
 
   try {
-    const [staffSnap, adminSnap] = await Promise.all([getDoc(staffRef), getDoc(adminRef)]);
+    const [userSnap, staffSnap, adminSnap] = await Promise.all([
+      getDoc(userRef),
+      getDoc(staffRef),
+      getDoc(adminRef),
+    ]);
+    const existingUserRaw = userSnap.exists()
+      ? (userSnap.data() as Record<string, unknown>)
+      : null;
+    const existingStaffRaw = staffSnap.exists()
+      ? (staffSnap.data() as Record<string, unknown>)
+      : null;
+
+    const rawEmail =
+      (typeof existingUserRaw?.email === 'string' && existingUserRaw.email.trim()) ||
+      (targetUser.email || '').trim();
+    const safeEmail = rawEmail.slice(0, 254);
+    if (safeEmail.length < 3) {
+      throw new Error('Email utente non valida o mancante nel profilo.');
+    }
+
+    const isTargetOwnerAdmin = isBootstrappedAdminEmail(safeEmail);
+    const requestedRole = VALID_SUITE_ROLES.includes(patch.role) ? patch.role : 'venditore';
+    const safeRole: SuiteRole = isTargetOwnerAdmin ? 'admin' : requestedRole;
+    const safeActive = isTargetOwnerAdmin ? true : Boolean(patch.active);
+    const safeApps = isTargetOwnerAdmin ? ALL_SUITE_APPS : sanitizeAllowedApps(patch.allowedApps);
+    const safeExcel =
+      isTargetOwnerAdmin || safeRole === 'admin' ? true : Boolean(patch.canManageExcel);
+    const safeName =
+      patch.displayName.trim().slice(0, 120) ||
+      (targetUser.displayName || '').trim().slice(0, 120) ||
+      safeEmail.split('@')[0] ||
+      'Collaboratore';
+    const safeSede = patch.sede.trim().slice(0, 80) || SEDI_OPTIONS[0];
+    const safeTel = (patch.telefono ?? '').trim().slice(0, 32);
+    const safeInviteId =
+      typeof existingUserRaw?.inviteId === 'string'
+        ? existingUserRaw.inviteId.slice(0, 128)
+        : (targetUser.inviteId || '').slice(0, 128);
+
+    const existingUserCreatedAt =
+      existingUserRaw?.createdAt instanceof Timestamp ? existingUserRaw.createdAt : serverTimestamp();
+    const existingStaffCreatedAt =
+      existingStaffRaw?.createdAt instanceof Timestamp
+        ? existingStaffRaw.createdAt
+        : existingUserCreatedAt;
+
     const batch = writeBatch(db);
 
-    batch.update(userRef, {
+    // Full clean set automatically repairs legacy user docs (missing inviteId/dealershipId/createdAt or extra legacy keys)
+    batch.set(userRef, {
+      uid: targetUid,
+      email: safeEmail,
       displayName: safeName,
       role: safeRole,
       sede: safeSede,
+      dealershipId: DEALERSHIP_ID,
       allowedApps: safeApps,
       canManageExcel: safeExcel,
       active: safeActive,
+      inviteId: safeInviteId,
       telefono: safeTel,
+      createdAt: existingUserCreatedAt,
       updatedAt: serverTimestamp(),
     });
 
-    if (staffSnap.exists()) {
-      batch.update(staffRef, {
-        displayName: safeName,
-        role: safeRole,
-        sede: safeSede,
-        active: safeActive,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      batch.set(staffRef, {
-        uid: targetUser.uid,
-        displayName: safeName,
-        role: safeRole,
-        sede: safeSede,
-        inviteId: targetUser.inviteId || '',
-        active: safeActive,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
+    batch.set(staffRef, {
+      uid: targetUid,
+      displayName: safeName,
+      role: safeRole,
+      sede: safeSede,
+      inviteId: safeInviteId,
+      active: safeActive,
+      createdAt: existingStaffCreatedAt,
+      updatedAt: serverTimestamp(),
+    });
 
     const shouldHaveAdminGrant = safeRole === 'admin' && safeActive;
     if (shouldHaveAdminGrant && !adminSnap.exists()) {
       batch.set(adminRef, {
-        uid: targetUser.uid,
-        email: targetUser.email.slice(0, 254),
+        uid: targetUid,
+        email: safeEmail,
         grantedBy: currentUser.uid,
         createdAt: serverTimestamp(),
       });
@@ -594,7 +701,7 @@ export async function updateManagedUser(
 
     await batch.commit();
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `users/${targetUser.uid}`);
+    handleFirestoreError(error, OperationType.WRITE, `users/${targetUid}`);
   }
 }
 
@@ -602,19 +709,26 @@ export async function deleteManagedUser(targetUser: UserProfileDoc): Promise<voi
   if (isBootstrappedAdminEmail(targetUser.email)) {
     throw new Error('Non è possibile eliminare l’amministratore principale della Suite.');
   }
-  const userRef = doc(db, 'users', targetUser.uid);
-  const staffRef = doc(db, 'staff_directory', targetUser.uid);
-  const adminRef = doc(db, 'admins', targetUser.uid);
+  const targetUid = typeof targetUser.uid === 'string' ? targetUser.uid : '';
+  if (!targetUid) {
+    throw new Error('Identificativo utente mancante.');
+  }
+  const userRef = doc(db, 'users', targetUid);
+  const staffRef = doc(db, 'staff_directory', targetUid);
+  const adminRef = doc(db, 'admins', targetUid);
 
   try {
-    const [staffSnap, adminSnap] = await Promise.all([getDoc(staffRef), getDoc(adminRef)]);
+    const [staffSnap, adminSnap] = await Promise.all([
+      getDoc(staffRef).catch(() => null),
+      getDoc(adminRef).catch(() => null),
+    ]);
     const batch = writeBatch(db);
     batch.delete(userRef);
-    if (staffSnap.exists()) batch.delete(staffRef);
-    if (adminSnap.exists()) batch.delete(adminRef);
+    if (staffSnap?.exists()) batch.delete(staffRef);
+    if (adminSnap?.exists()) batch.delete(adminRef);
     await batch.commit();
   } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `users/${targetUser.uid}`);
+    handleFirestoreError(error, OperationType.DELETE, `users/${targetUid}`);
   }
 }
 

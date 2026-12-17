@@ -17,6 +17,7 @@ import {
 import { printBackOfficeExecutiveReport } from '../../services/backOfficePrintService';
 import {
   BO_SALE_COMPANY_META,
+  getAllowedBackOfficeSaleChannels,
   getAllowedBackOfficeSaleCompanies,
   subscribeBackOfficeSales,
 } from '../../services/backOfficeSalesService';
@@ -424,6 +425,11 @@ export const BackOfficeReportsWorkspace: React.FC<BackOfficeReportsWorkspaceProp
   }, [allowedCompanies, activeCompany]);
 
   useEffect(() => {
+    if (!allowedCompanies.includes(activeCompany)) {
+      setSales([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setLoadError(null);
     const unsub = subscribeBackOfficeSales(
@@ -438,11 +444,23 @@ export const BackOfficeReportsWorkspace: React.FC<BackOfficeReportsWorkspaceProp
       }
     );
     return () => unsub();
-  }, [activeCompany]);
+  }, [activeCompany, allowedCompanies]);
+
+  const allowedChannels = useMemo(
+    () => getAllowedBackOfficeSaleChannels(userProfile),
+    [userProfile]
+  );
+  const scopedSales = useMemo(
+    () =>
+      allowedChannels
+        ? sales.filter((s) => allowedChannels.includes(s.canaleVendita))
+        : sales,
+    [sales, allowedChannels]
+  );
 
   const companyMeta = BO_SALE_COMPANY_META[activeCompany];
 
-  const filterOptions = useMemo(() => extractAnalyticsFilterOptions(sales), [sales]);
+  const filterOptions = useMemo(() => extractAnalyticsFilterOptions(scopedSales), [scopedSales]);
 
   const monthsForSelectedYear = useMemo(() => {
     if (filters.year === 'ALL') return filterOptions.months;
@@ -450,8 +468,8 @@ export const BackOfficeReportsWorkspace: React.FC<BackOfficeReportsWorkspaceProp
   }, [filterOptions.months, filters.year]);
 
   const analytics = useMemo(
-    () => computeBackOfficeAnalytics(sales, filters),
-    [sales, filters]
+    () => computeBackOfficeAnalytics(scopedSales, filters),
+    [scopedSales, filters]
   );
 
   const hasActiveFilters =

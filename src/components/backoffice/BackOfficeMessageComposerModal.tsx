@@ -91,6 +91,8 @@ const SELLER_PRIORITY_ROLES = new Set([
   'venditore_usato',
   'resp_nuovo',
   'resp_usato',
+  'resp_nuovo_nuova4m',
+  'resp_usato_nuova4m',
 ]);
 
 export const BackOfficeMessageComposerModal: React.FC<BackOfficeMessageComposerModalProps> = ({

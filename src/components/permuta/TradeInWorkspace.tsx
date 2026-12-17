@@ -21,8 +21,12 @@ import {
   PALMUCCI_TRADEIN_PRIMARY_CERTIFIER_EMAIL,
   SUITE_ROLE_META,
   TRADE_IN_COMPANIES,
+  getScopedTradeInCompanies,
   isNuova4mCertifierEmail,
+  isNuova4mOnlyProfile,
+  isPalmucciOnlyProfile,
   isPalmucciTradeInCertifierEmail,
+  isRespUsatoNuova4mRole,
 } from '../../constants/packages';
 import { isBootstrappedAdminEmail } from '../../services/firestoreService';
 import {
@@ -129,16 +133,25 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
     !isDirettoreAmministrativo &&
     userProfile.role !== 'referente_bdc' &&
     !isAnyBackOffice;
-  const isRespUsato = userProfile.role === 'resp_usato';
+  const isNuova4mUser = isNuova4mOnlyProfile(userProfile);
+  const scopedCompanies = useMemo(() => {
+    const allowed = new Set(getScopedTradeInCompanies(userProfile));
+    return TRADE_IN_COMPANIES.filter((c) => allowed.has(c.value));
+  }, [userProfile]);
+  const isRespUsato = userProfile.role === 'resp_usato' && !isNuova4mUser;
   const isPalmucciCertifier =
     !isDirettoreAmministrativo && isPalmucciTradeInCertifierEmail(userProfile.email);
-  const isNuova4mCertifier = !isDirettoreAmministrativo && isNuova4mCertifierEmail(userProfile.email);
+  const isNuova4mCertifier =
+    !isDirettoreAmministrativo &&
+    (isNuova4mCertifierEmail(userProfile.email) || isRespUsatoNuova4mRole(userProfile.role));
   const canFreeze = userProfile.role === 'titolare';
   const canManageWhatsApp =
     !isDirettoreAmministrativo &&
     (isRespUsato || isPalmucciCertifier || userProfile.role === 'admin' || isNuova4mCertifier);
   const canDeleteTestRows = isBootstrappedAdminEmail(userProfile.email);
   const canViewAllTradeIns = canUserViewAllTradeIns(userProfile);
+  const canToggleOnlyMine =
+    canCreate && (canViewAllTradeIns || isNuova4mUser || isPalmucciOnlyProfile(userProfile));
 
   const roleCapabilityNote = useMemo(() => {
     if (isDirAmmNuova4m) {
@@ -418,7 +431,7 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
               ))}
             </div>
 
-            {canCreate && canViewAllTradeIns && (
+            {canToggleOnlyMine && (
               <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 cursor-pointer px-2">
                 <input
                   type="checkbox"
@@ -433,9 +446,9 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
 
           {/* Search & Company Dropdown */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-            {isDirAmmNuova4m ? (
+            {scopedCompanies.length === 1 ? (
               <div className="px-3 py-2 text-xs font-bold bg-blue-50 border border-blue-200 rounded-lg text-[#0B1F42]">
-                Nuova 4M S.r.l. (esclusivo)
+                {scopedCompanies[0].label} (esclusivo)
               </div>
             ) : (
               <select
@@ -443,8 +456,8 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
                 onChange={(e) => setCompanyFilter(e.target.value as 'ALL' | TradeInCompany)}
                 className="px-3 py-2 text-xs font-semibold bg-[#F8FAFC] border border-slate-300 rounded-lg text-slate-700"
               >
-                <option value="ALL">Tutte le aziende</option>
-                {TRADE_IN_COMPANIES.map((c) => (
+                <option value="ALL">Tutte le aziende ({scopedCompanies.length})</option>
+                {scopedCompanies.map((c) => (
                   <option key={c.value} value={c.value}>
                     {c.shortLabel}
                   </option>

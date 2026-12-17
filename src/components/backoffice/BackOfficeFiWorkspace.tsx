@@ -121,6 +121,8 @@ function saleDocToDraft(sale: BackOfficeSaleDoc): BackOfficeSaleDraft {
     tipoCliente: sale.tipoCliente || 'PRIVATO',
     codiceCliente: sale.codiceCliente || '',
     clienteNome: sale.clienteNome,
+    clienteCodiceFiscale: sale.clienteCodiceFiscale || '',
+    clientePartitaIva: sale.clientePartitaIva || '',
     comuneResidenza: sale.comuneResidenza || '',
     provinciaResidenza: sale.provinciaResidenza || '',
     clienteTelefono: sale.clienteTelefono || '',
@@ -419,13 +421,16 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
         if (liqStatusFilter === 'DA_LIQUIDARE' && s.fiLiquidazioneRegistrata) return false;
       }
       if (!q) return true;
-      return [
+      const tokens = q.split(/\s+/).filter(Boolean);
+      const haystack = [
         s.numeroContratto,
         s.fiProtocolloLiquidazione,
         s.fiNumeroContrattoFinanziamento,
         s.fiDataLiquidazione,
         s.codiceCliente,
         s.clienteNome,
+        s.clienteCodiceFiscale,
+        s.clientePartitaIva,
         s.comuneResidenza,
         s.provinciaResidenza,
         s.clienteTelefono,
@@ -434,6 +439,7 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
         s.marca,
         s.modello,
         s.targa,
+        s.permutaTarga,
         s.telaio,
         s.fiFinanziaria,
         s.fiProdotto,
@@ -443,8 +449,8 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
       ]
         .filter(Boolean)
         .join(' ')
-        .toLowerCase()
-        .includes(q);
+        .toLowerCase();
+      return tokens.every((t) => haystack.includes(t));
     });
   }, [modeScopedSales, monthFilter, paymentFilter, liqStatusFilter, searchQuery, mode]);
 
@@ -600,7 +606,7 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
   };
 
   return (
-    <div className="max-w-[1640px] mx-auto space-y-5">
+    <div className="w-full max-w-none space-y-5">
       {/* Header */}
       <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-sm">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -981,8 +987,8 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={
                 mode === 'fatturato'
-                  ? 'Cerca protocollo, contr. fin., cliente, targa, telaio...'
-                  : 'Cerca contratto, cliente, finanziaria...'
+                  ? 'Cerca contratto, protocollo, cliente, targa, telaio, CF o P.IVA...'
+                  : 'Cerca n° contratto, cognome/nome, telaio, targa, CF o P.IVA...'
               }
               className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-[#0B1F42]"
             />

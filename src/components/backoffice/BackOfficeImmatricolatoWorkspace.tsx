@@ -32,6 +32,7 @@ import {
   createManualImmatricolazione,
   deleteBackOfficeSale,
   exportBackOfficeSalesToExcel,
+  getAllowedBackOfficeSaleChannels,
   getAllowedBackOfficeSaleCompanies,
   getAutoImmatricolazioneLabel,
   isAutoImmatricolazione,
@@ -42,6 +43,7 @@ import {
   isManualImmatricolazione,
   isSoldKm0Contract,
   isStornoContract,
+  matchesBackOfficeSaleSearch,
   subscribeBackOfficeSales,
   subscribeBackOfficeSalesCatalog,
   updateBackOfficeSale,
@@ -111,6 +113,8 @@ function saleDocToDraft(sale: BackOfficeSaleDoc): BackOfficeSaleDraft {
     tipoCliente: sale.tipoCliente || 'PRIVATO',
     codiceCliente: sale.codiceCliente || '',
     clienteNome: sale.clienteNome,
+    clienteCodiceFiscale: sale.clienteCodiceFiscale || '',
+    clientePartitaIva: sale.clientePartitaIva || '',
     comuneResidenza: sale.comuneResidenza || '',
     provinciaResidenza: sale.provinciaResidenza || '',
     clienteTelefono: sale.clienteTelefono || '',
@@ -187,6 +191,8 @@ function createInitialManualImmatricolatoDraft(
     tipoCliente: 'PRIVATO',
     codiceCliente: '',
     clienteNome: '',
+    clienteCodiceFiscale: '',
+    clientePartitaIva: '',
     comuneResidenza: '',
     provinciaResidenza: '',
     clienteTelefono: '',
@@ -250,6 +256,10 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
     () => getAllowedBackOfficeSaleCompanies(userProfile),
     [userProfile]
   );
+  const allowedChannels = useMemo(
+    () => getAllowedBackOfficeSaleChannels(userProfile),
+    [userProfile]
+  );
   const [activeCompany, setActiveCompany] = useState<BackOfficeSaleCompany>(
     allowedCompanies[0] || 'PALMUCCI SPA'
   );
@@ -302,6 +312,13 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
   }, [allowedCompanies, activeCompany]);
 
   useEffect(() => {
+    if (!allowedCompanies.includes(activeCompany)) {
+      setSales([]);
+      setCatalog(createEmptySalesCatalog(activeCompany));
+      setMonthClosures([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setLoadError(null);
     setSelectedSaleId(null);
@@ -335,7 +352,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
       unsubCatalog();
       unsubClosures();
     };
-  }, [activeCompany]);
+  }, [activeCompany, allowedCompanies]);
 
   useEffect(() => {
     const unsub = subscribeActiveStaffDirectory(
@@ -467,8 +484,13 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
   // Exclude storni negativi, cancelled/superseded contracts, AND sold KM0 contracts
   // (sold KM0 vehicles were already registered previously; only manual KM0/Demo auto-registrations and Nuovo/Manual Immatricolazioni count here)
   const activeSales = useMemo(
-    () => sales.filter((s) => isEligibleForImmatricolatoStats(s)),
-    [sales]
+    () =>
+      sales.filter(
+        (s) =>
+          isEligibleForImmatricolatoStats(s) &&
+          (!allowedChannels || allowedChannels.includes(s.canaleVendita))
+      ),
+    [sales, allowedChannels]
   );
 
   const closedMonthsSet = useMemo(() => {
@@ -510,16 +532,9 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
 
   // Instant suggestions for contract recall input
   const recallSuggestions = useMemo(() => {
-    const q = recallInput.trim().toUpperCase();
-    if (!q) return [];
+    if (!recallInput.trim()) return [];
     return activeSales
-      .filter(
-        (s) =>
-          s.numeroContratto.toUpperCase().includes(q) ||
-          s.clienteNome.toUpperCase().includes(q) ||
-          (s.targa || '').toUpperCase().includes(q) ||
-          (s.telaio || '').toUpperCase().includes(q)
-      )
+      .filter((s) => matchesBackOfficeSaleSearch(s, recallInput))
       .slice(0, 8);
   }, [activeSales, recallInput]);
 
@@ -551,11 +566,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
       return;
     }
 
-    const partialMatches = activeSales.filter(
-      (s) =>
-        s.numeroContratto.toUpperCase().includes(needle) ||
-        s.clienteNome.toUpperCase().includes(needle)
-    );
+    const partialMatches = activeSales.filter((s) => matchesBackOfficeSaleSearch(s, recallInput));
     if (partialMatches.length === 1) {
       handleSelectSaleForRecall(partialMatches[0], false);
       return;
@@ -684,7 +695,6 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
   }, [activeSales, monthClosures]);
 
   const filteredRows = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
     return activeSales
       .filter((s) => {
         const imm = isSaleImmatricolata(s);
@@ -701,26 +711,12 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
           if (refMonth !== monthFilter) return false;
         }
 
-        if (!q) return true;
-        return [
-          s.numeroContratto,
-          s.codiceCliente,
-          s.clienteNome,
-          s.marca,
-          s.codiceMvs,
-          s.modello,
-          s.targa,
-          s.telaio,
-          s.numeroCcf,
-          s.dataCcf,
-          s.venditoreNome,
-          getAutoImmatricolazioneLabel(s),
-          manualImm ? 'Immatricolato Manuale Fuori Venduto' : '',
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase()
-          .includes(q);
+        if (!searchQuery.trim()) return true;
+        return (
+          matchesBackOfficeSaleSearch(s, searchQuery) ||
+          getAutoImmatricolazioneLabel(s).toLowerCase().includes(searchQuery.trim().toLowerCase()) ||
+          (manualImm && 'immatricolato manuale fuori venduto'.includes(searchQuery.trim().toLowerCase()))
+        );
       })
       .sort((a, b) => {
         const da = a.dataCcf || a.dataImmatricolazione || a.dataContratto || '';
@@ -931,7 +927,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                     setRecallInput(e.target.value.toUpperCase());
                     setRecallError(null);
                   }}
-                  placeholder="Digita il numero contratto (es. 2026VNFI0001, 2026KMFI0001, 2026DMFI0001) oppure nome cliente..."
+                  placeholder="Cerca n° contratto, cognome/nome, telaio, targa, cod. fiscale o P.IVA..."
                   className="w-full pl-10 pr-9 py-2.5 rounded-xl border border-slate-300 bg-white font-mono text-sm font-bold uppercase text-[#0B1F42] placeholder:font-sans placeholder:normal-case placeholder:font-normal focus:outline-none focus:border-[#0B1F42]"
                 />
                 {recallInput && (
@@ -1485,7 +1481,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filtra per contratto, CCF, targa, telaio..."
+                placeholder="Cerca n° contratto, cognome/nome, telaio, targa, CF o P.IVA..."
                 className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-[#0B1F42]"
               />
             </div>

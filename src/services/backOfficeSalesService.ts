@@ -16,7 +16,17 @@ import {
 import * as XLSX from 'xlsx';
 import {
   isAnyBackOfficeRole,
-  isBackOfficePalmucciContractsEmail,
+  isGlobalCrossCompanyProfile,
+  isNuova4mCertifierEmail,
+  isNuova4mOnlyProfile,
+  isNuova4mPrimaryCertifierEmail,
+  isPalmucciOnlyProfile,
+  isPalmucciTradeInCertifierEmail,
+  isRespNuovoNuova4mRole,
+  isRespNuovoPalmucciRole,
+  isRespUsatoNuova4mRole,
+  isRespUsatoPalmucciRole,
+  isRiepilogoPalmucciCertifierEmail,
 } from '../constants/packages';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { isBootstrappedAdminEmail } from './firestoreService';
@@ -133,6 +143,31 @@ export const BO_DEFAULT_ACCESSORY_SERVICES: BackOfficeDefaultAccessoryPreset[] =
 
 export const BO_SALE_COMPANIES: BackOfficeSaleCompany[] = ['PALMUCCI SPA', 'NUOVA 4M SRL'];
 
+export const BO_PALMUCCI_NEW_BRANDS: string[] = [
+  'FIAT',
+  'FIAT PROFESSIONAL',
+  'JEEP',
+  'ALFA ROMEO',
+  'ABARTH',
+  'LANCIA',
+  'PEUGEOT',
+  'PEUGEOT PROFESSIONAL',
+  'LEAPMOTOR',
+  'CITROEN',
+  'OPEL',
+  'MITSUBISHI',
+  'DFSK',
+  'FAWCAR',
+];
+
+export const BO_NUOVA_4M_OWN_BRANDS: string[] = ['VOLVO', 'MAZDA', 'DR', 'EVO'];
+
+export function isPalmucciBrandForNuova4m(marca?: string | null): boolean {
+  const norm = (marca || '').trim().toUpperCase();
+  if (!norm) return false;
+  return BO_PALMUCCI_NEW_BRANDS.includes(norm) || norm === 'CITROËN';
+}
+
 export const BO_SALE_COMPANY_META: Record<
   BackOfficeSaleCompany,
   {
@@ -147,29 +182,14 @@ export const BO_SALE_COMPANY_META: Record<
     company: 'PALMUCCI SPA',
     societa: 'Dott. M. Palmucci S.p.A.',
     shortLabel: 'Palmucci S.p.A.',
-    brands: [
-      'FIAT',
-      'FIAT PROFESSIONAL',
-      'JEEP',
-      'ALFA ROMEO',
-      'ABARTH',
-      'LANCIA',
-      'PEUGEOT',
-      'PEUGEOT PROFESSIONAL',
-      'LEAPMOTOR',
-      'CITROEN',
-      'OPEL',
-      'MITSUBISHI',
-      'DFSK',
-      'FAWCAR',
-    ],
+    brands: [...BO_PALMUCCI_NEW_BRANDS],
     defaultSede: 'Sede Centrale · Prato',
   },
   'NUOVA 4M SRL': {
     company: 'NUOVA 4M SRL',
     societa: 'Nuova 4M S.r.l.',
     shortLabel: 'Nuova 4M S.r.l.',
-    brands: ['VOLVO', 'MAZDA', 'DR', 'EVO'],
+    brands: [...BO_NUOVA_4M_OWN_BRANDS, ...BO_PALMUCCI_NEW_BRANDS],
     defaultSede: 'Sede Nuova 4M · Prato',
   },
 };
@@ -1329,18 +1349,20 @@ export function canAccessBackOfficeSales(
     userProfile.role === 'referente_bdc' ||
     userProfile.role === 'resp_nuovo' ||
     userProfile.role === 'resp_usato' ||
-    isAnyBackOfficeRole(userProfile.role)
+    userProfile.role === 'resp_nuovo_nuova4m' ||
+    userProfile.role === 'resp_usato_nuova4m' ||
+    isAnyBackOfficeRole(userProfile.role) ||
+    isNuova4mCertifierEmail(userProfile.email) ||
+    isRiepilogoPalmucciCertifierEmail(userProfile.email) ||
+    isPalmucciTradeInCertifierEmail(userProfile.email)
   );
 }
 
 /**
  * STRICT PLATFORM 1 RULE (mirrors firestore.rules 1-to-1):
  * 1° Gestione Contratti Back Office can be managed/modified EXCLUSIVELY by:
- * - PALMUCCI SPA: role === 'back_office_palmucci' AND email in
- *   ['matteo.pacini@palmucci.it', 'giuseppe.ciruolo@palmucci.it', 'daniel.moschetti@palmucci.it']
+ * - PALMUCCI SPA: role === 'back_office_palmucci' (non vincolato Nuova 4M)
  * - NUOVA 4M SRL: role === 'back_office_nuova4m'
- * Nobody else (not admin, not generic back_office, not other back_office_palmucci users,
- * not titolare, not direttore_amministrativo, not referente_bdc) can manage Platform 1.
  */
 export function canManageBackOfficeContractsPlatform(
   userProfile?: Pick<UserProfileDoc, 'role' | 'email' | 'active'> | null,
@@ -1348,8 +1370,7 @@ export function canManageBackOfficeContractsPlatform(
 ): boolean {
   if (!userProfile || !userProfile.active) return false;
   const isPalmucciAllowed =
-    userProfile.role === 'back_office_palmucci' &&
-    isBackOfficePalmucciContractsEmail(userProfile.email);
+    userProfile.role === 'back_office_palmucci' && !isNuova4mOnlyProfile(userProfile);
   const isNuova4mAllowed = userProfile.role === 'back_office_nuova4m';
 
   if (company === 'PALMUCCI SPA') return isPalmucciAllowed;
@@ -1368,27 +1389,118 @@ export function getAllowedBackOfficeSaleCompanies(
 ): BackOfficeSaleCompany[] {
   if (!userProfile || !userProfile.active) return [];
   if (
-    isBootstrappedAdminEmail(userProfile.email) ||
-    userProfile.role === 'admin' ||
-    userProfile.role === 'titolare' ||
-    userProfile.role === 'direttore_amministrativo' ||
+    isGlobalCrossCompanyProfile(userProfile) ||
     userProfile.role === 'referente_bdc' ||
-    userProfile.role === 'resp_nuovo' ||
-    userProfile.role === 'resp_usato' ||
     userProfile.role === 'back_office'
   ) {
     return ['PALMUCCI SPA', 'NUOVA 4M SRL'];
   }
-  if (userProfile.role === 'back_office_palmucci') {
-    return ['PALMUCCI SPA'];
-  }
-  if (
-    userProfile.role === 'back_office_nuova4m' ||
-    userProfile.role === 'direttore_amministrativo_nuova4m'
-  ) {
+  if (isNuova4mOnlyProfile(userProfile)) {
     return ['NUOVA 4M SRL'];
   }
+  if (isPalmucciOnlyProfile(userProfile)) {
+    return ['PALMUCCI SPA'];
+  }
   return [];
+}
+
+/**
+ * Restituisce i canali vendita visibili nel Back Office per il profilo utente,
+ * oppure null se l'utente può vedere tutti i canali della società consentita.
+ */
+export function getAllowedBackOfficeSaleChannels(
+  userProfile?: Pick<UserProfileDoc, 'role' | 'email' | 'active'> | null
+): BackOfficeSaleChannel[] | null {
+  if (!userProfile || !userProfile.active) return [];
+  if (
+    isGlobalCrossCompanyProfile(userProfile) ||
+    userProfile.role === 'referente_bdc' ||
+    isAnyBackOfficeRole(userProfile.role) ||
+    userProfile.role === 'direttore_amministrativo_nuova4m'
+  ) {
+    return null;
+  }
+  if (
+    isRespUsatoNuova4mRole(userProfile.role) ||
+    isNuova4mPrimaryCertifierEmail(userProfile.email)
+  ) {
+    return ['USATO'];
+  }
+  if (
+    isRespNuovoNuova4mRole(userProfile.role) ||
+    isNuova4mCertifierEmail(userProfile.email)
+  ) {
+    return ['NUOVO', 'KM0'];
+  }
+  if (
+    isRespUsatoPalmucciRole(userProfile.role) ||
+    isPalmucciTradeInCertifierEmail(userProfile.email)
+  ) {
+    return ['USATO'];
+  }
+  if (
+    isRespNuovoPalmucciRole(userProfile.role) ||
+    isRiepilogoPalmucciCertifierEmail(userProfile.email)
+  ) {
+    return ['NUOVO', 'KM0'];
+  }
+  return null;
+}
+
+/**
+ * Ricerca multi-token sui contratti Back Office (Venduto, Immatricolato, Campagne, F&I):
+ * numero contratto, cognome/nome cliente, codice fiscale, partita IVA, telaio, targa (e targa permuta),
+ * modello/brand, venditore, OCF, CCF, finanziaria e campagne.
+ */
+export function matchesBackOfficeSaleSearch(
+  sale: BackOfficeSaleDoc,
+  rawQuery: string
+): boolean {
+  const tokens = rawQuery
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (tokens.length === 0) return true;
+
+  const haystack = [
+    sale.numeroContratto,
+    sale.contrattoOrigineNumero,
+    sale.stornoNumeroContratto,
+    sale.nuovoContrattoNumero,
+    sale.clienteNome,
+    sale.clienteCodiceFiscale,
+    sale.clientePartitaIva,
+    sale.codiceCliente,
+    sale.telaio,
+    sale.targa,
+    sale.permutaTarga,
+    sale.permutaMarca,
+    sale.permutaModello,
+    sale.marca,
+    sale.modello,
+    sale.allestimento,
+    sale.codiceMvs,
+    sale.venditoreNome,
+    sale.salonistaNome,
+    sale.numeroOcf,
+    sale.numeroCcf,
+    sale.finanziaria,
+    sale.fiFinanziaria,
+    sale.fiNumeroContrattoFinanziamento,
+    sale.fiProtocolloLiquidazione,
+    ...(sale.campagne || []).flatMap((c) => [
+      c.codiceCampagna,
+      c.descrizione,
+      c.riferimentoNotaCredito,
+    ]),
+    ...(sale.serviziAccessori || []).map((srv) => srv.nome),
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  return tokens.every((token) => haystack.includes(token));
 }
 
 export function canEditBackOfficeSaleForCompany(
@@ -3511,15 +3623,19 @@ function buildValidatedPayload(
 
   let tipoVendita: BackOfficeNuova4mSaleType | '' = '';
   if (draft.company === 'NUOVA 4M SRL' && !options?.allowKm0Campaigns) {
-    if (
-      draft.tipoVendita !== 'VENDITA_DIRETTA' &&
-      draft.tipoVendita !== 'DOTT_M_PALMUCCI_SPA'
-    ) {
-      throw new Error(
-        'Per i contratti Nuova 4M S.r.l. seleziona il Tipo Vendita: Vendita Diretta oppure Dott. M. Palmucci S.p.A.'
-      );
+    if (draft.canaleVendita === 'NUOVO' && isPalmucciBrandForNuova4m(marca)) {
+      tipoVendita = 'DOTT_M_PALMUCCI_SPA';
+    } else {
+      if (
+        draft.tipoVendita !== 'VENDITA_DIRETTA' &&
+        draft.tipoVendita !== 'DOTT_M_PALMUCCI_SPA'
+      ) {
+        throw new Error(
+          'Per i contratti Nuova 4M S.r.l. seleziona il Tipo Vendita: Vendita Diretta oppure Dott. M. Palmucci S.p.A.'
+        );
+      }
+      tipoVendita = draft.tipoVendita;
     }
-    tipoVendita = draft.tipoVendita;
   }
 
   let tipoUsato: BackOfficeUsedType | '' = '';
@@ -3564,7 +3680,7 @@ function buildValidatedPayload(
 
   if (permutaIntestatarioDiverso && (!permutaGradoParentela || !permutaIntestatarioNome)) {
     throw new Error(
-      'Hai indicato intestatario reso diverso: inserisci grado di parentela e nome intestatario reso.'
+      'Hai indicato intestatario vettura in permuta diverso: inserisci grado di parentela e nome intestatario.'
     );
   }
 
@@ -3609,6 +3725,8 @@ function buildValidatedPayload(
         : 'PRIVATO',
     codiceCliente: draft.codiceCliente.trim().slice(0, 40),
     clienteNome,
+    clienteCodiceFiscale: (draft.clienteCodiceFiscale || '').trim().toUpperCase().slice(0, 32),
+    clientePartitaIva: (draft.clientePartitaIva || '').trim().toUpperCase().slice(0, 32),
     comuneResidenza: draft.comuneResidenza.trim().slice(0, 100),
     provinciaResidenza: draft.provinciaResidenza.trim().toUpperCase().slice(0, 4),
     clienteTelefono: draft.clienteTelefono.trim().slice(0, 32),
@@ -3872,6 +3990,8 @@ export async function createManualAutoImmatricolazione(
     statoPratica: 'IMMATRICOLATA',
     codiceCliente: '',
     clienteNome: intestatario,
+    clienteCodiceFiscale: '',
+    clientePartitaIva: '',
     comuneResidenza: '',
     provinciaResidenza: '',
     clienteTelefono: '',
@@ -4394,6 +4514,8 @@ function buildNegativeStornoPayload(
         : 'PRIVATO',
     codiceCliente: original.codiceCliente || '',
     clienteNome: original.clienteNome,
+    clienteCodiceFiscale: original.clienteCodiceFiscale || '',
+    clientePartitaIva: original.clientePartitaIva || '',
     comuneResidenza: original.comuneResidenza || '',
     provinciaResidenza: original.provinciaResidenza || '',
     clienteTelefono: original.clienteTelefono || '',
@@ -5305,6 +5427,8 @@ export async function createManualBackOfficeFiLiquidazione(
     statoPratica: 'FATTURATA' as const,
     codiceCliente: (input.codiceCliente || '').trim().slice(0, 40),
     clienteNome,
+    clienteCodiceFiscale: '',
+    clientePartitaIva: '',
     comuneResidenza: (input.comuneResidenza || '').trim().slice(0, 80),
     provinciaResidenza: (input.provinciaResidenza || '').trim().toUpperCase().slice(0, 10),
     clienteTelefono: (input.clienteTelefono || '').trim().slice(0, 40),
@@ -5692,6 +5816,8 @@ export function exportBackOfficeSalesToExcel(
     'Mese Competenza': s.meseCompetenza,
     'Codice Cliente Infinity': s.codiceCliente || '',
     Cliente: s.clienteNome,
+    'Codice Fiscale': s.clienteCodiceFiscale || '',
+    'Partita IVA': s.clientePartitaIva || '',
     Comune: s.comuneResidenza || '',
     Provincia: s.provinciaResidenza || '',
     Telefono: s.clienteTelefono || '',
@@ -5717,9 +5843,9 @@ export function exportBackOfficeSalesToExcel(
     Brand: s.marca,
     'Codice MVS': s.codiceMvs || '',
     Modello: s.modello,
-    'Codice Modello': s.codiceModello || '',
+    ...(company === 'NUOVA 4M SRL' ? {} : { 'Codice Modello': s.codiceModello || '' }),
     Allestimento: s.allestimento || '',
-    'Codice Allestimento': s.codiceAllestimento || '',
+    ...(company === 'NUOVA 4M SRL' ? {} : { 'Codice Allestimento': s.codiceAllestimento || '' }),
     Disponibilità:
       s.disponibilitaVeicolo && s.disponibilitaVeicolo in BO_VEHICLE_AVAILABILITY_LABELS
         ? BO_VEHICLE_AVAILABILITY_LABELS[s.disponibilitaVeicolo]
@@ -5739,17 +5865,17 @@ export function exportBackOfficeSalesToExcel(
     'Delta (€)': s.delta ?? 0,
     Permuta: s.hasPermuta ? 'SI' : 'NO',
     'Valore Permuta (€)': s.valorePermuta,
-    'Brand Reso': s.permutaMarca || '',
-    'Modello Reso': s.permutaModello || '',
-    'Targa Reso': s.permutaTarga || '',
-    'Data Imm. Reso': s.permutaDataImmatricolazione || '',
-    'Destinazione Reso':
+    'Brand Vettura in Permuta': s.permutaMarca || '',
+    'Modello Vettura in Permuta': s.permutaModello || '',
+    'Targa Vettura in Permuta': s.permutaTarga || '',
+    'Data Imm. Vettura in Permuta': s.permutaDataImmatricolazione || '',
+    'Destinazione Vettura in Permuta':
       s.permutaDestinazione && s.permutaDestinazione in BO_TRADEIN_DESTINATION_LABELS
         ? BO_TRADEIN_DESTINATION_LABELS[s.permutaDestinazione]
         : '',
-    'Intestatario Reso Diverso': s.permutaIntestatarioDiverso ? 'SI' : 'NO',
+    'Intestatario Vettura in Permuta Diverso': s.permutaIntestatarioDiverso ? 'SI' : 'NO',
     'Grado Parentela': s.permutaGradoParentela || '',
-    'Intestatario Reso': s.permutaIntestatarioNome || '',
+    'Intestatario Vettura in Permuta': s.permutaIntestatarioNome || '',
     'Data OCF': s.dataOcf || '',
     'Numero OCF': s.numeroOcf || '',
     'Fattura Acquisto (€)': s.importoFatturaAcquisto ?? 0,

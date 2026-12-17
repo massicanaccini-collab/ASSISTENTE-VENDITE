@@ -130,17 +130,37 @@ export const SUITE_ROLE_META: Record<
   },
   resp_nuovo: {
     role: 'resp_nuovo',
-    label: 'Responsabile Nuovo',
-    shortLabel: 'Resp. Nuovo',
-    description: 'Gestione reparto Nuovi/Km0, firma VGF lato Nuovo e inserimento schede permuta.',
+    label: 'Resp. Vendite Nuovo Palmucci',
+    shortLabel: 'Resp. Nuovo Palmucci',
+    description:
+      'Gestione reparto Nuovi/Km0 esclusivamente per Palmucci S.p.A. / S.r.l., firma VGF lato Nuovo Palmucci e Riepiloghi Sconti Nuovo/Km0 Palmucci.',
     defaultApps: ['assistente_nuovo', 'certificazione_vgf', 'certificazione_permuta'],
     defaultCanManageExcel: false,
   },
   resp_usato: {
     role: 'resp_usato',
-    label: 'Responsabile Usato',
-    shortLabel: 'Resp. Usato',
-    description: 'Gestione reparto Usato, firma VGF lato Usato e rilascio certificato ufficiale Permuta.',
+    label: 'Resp. Vendite Usato Palmucci',
+    shortLabel: 'Resp. Usato Palmucci',
+    description:
+      'Gestione reparto Usato esclusivamente per Palmucci S.p.A. / S.r.l., firma VGF lato Usato Palmucci, certificazione Permute e Riepiloghi Sconti Usato Palmucci.',
+    defaultApps: ['assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
+    defaultCanManageExcel: false,
+  },
+  resp_nuovo_nuova4m: {
+    role: 'resp_nuovo_nuova4m',
+    label: 'Resp. Vendite Nuovo Nuova 4M',
+    shortLabel: 'Resp. Nuovo Nuova 4M',
+    description:
+      'Gestione reparto Nuovi/Km0 esclusivamente per Nuova 4M S.r.l., firma VGF lato Nuovo Nuova 4M e certificazione Riepiloghi Sconti Nuova 4M.',
+    defaultApps: ['assistente_nuovo', 'certificazione_vgf', 'certificazione_permuta'],
+    defaultCanManageExcel: false,
+  },
+  resp_usato_nuova4m: {
+    role: 'resp_usato_nuova4m',
+    label: 'Resp. Vendite Usato Nuova 4M',
+    shortLabel: 'Resp. Usato Nuova 4M',
+    description:
+      'Gestione reparto Usato esclusivamente per Nuova 4M S.r.l., firma VGF lato Usato Nuova 4M, certificazione Permute e Riepiloghi Sconti Usato Nuova 4M.',
     defaultApps: ['assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
     defaultCanManageExcel: false,
   },
@@ -173,7 +193,7 @@ export const SUITE_ROLE_META: Record<
     label: 'Back Office Palmucci',
     shortLabel: 'BO Palmucci',
     description:
-      'Verifica, modifica, invio al Resp. Vendite Nuovo e stampa PDF certificati per Dott. M. Palmucci S.p.A. e Palmucci S.r.l. Gestione Contratti Back Office riservata agli operatori abilitati.',
+      'Verifica, modifica, invio al Resp. Vendite Nuovo e stampa PDF certificati per Dott. M. Palmucci S.p.A. e Palmucci S.r.l., valutazione e gestione pratiche Finanziamenti Palmucci (come Enrico Gori). Gestione Contratti Back Office riservata agli operatori abilitati.',
     defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
     defaultCanManageExcel: false,
   },
@@ -182,7 +202,7 @@ export const SUITE_ROLE_META: Record<
     label: 'Back Office Nuova 4M',
     shortLabel: 'BO Nuova 4M',
     description:
-      'Verifica, modifica, invio al Resp. Vendite Nuovo e stampa PDF certificati per Nuova 4M S.r.l. e gestione esclusiva 1° Gestione Contratti Back Office Nuova 4M.',
+      'Verifica, modifica, invio al Resp. Vendite Nuovo e stampa PDF certificati per Nuova 4M S.r.l., valutazione e gestione pratiche Finanziamenti Nuova 4M e gestione esclusiva 1° Gestione Contratti Back Office Nuova 4M.',
     defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
     defaultCanManageExcel: false,
   },
@@ -203,6 +223,8 @@ export const SUITE_ROLE_ORDER: SuiteRole[] = [
   'venditore',
   'resp_nuovo',
   'resp_usato',
+  'resp_nuovo_nuova4m',
+  'resp_usato_nuova4m',
   'back_office_palmucci',
   'back_office_nuova4m',
   'back_office',
@@ -260,6 +282,31 @@ export function canBackOfficeRoleHandleCompany(
     return company === 'NUOVA 4M SRL';
   }
   return false;
+}
+
+export function isRespNuovoPalmucciRole(role?: SuiteRole | null): boolean {
+  return role === 'resp_nuovo';
+}
+
+export function isRespUsatoPalmucciRole(role?: SuiteRole | null): boolean {
+  return role === 'resp_usato';
+}
+
+export function isRespNuovoNuova4mRole(role?: SuiteRole | null): boolean {
+  return role === 'resp_nuovo_nuova4m';
+}
+
+export function isRespUsatoNuova4mRole(role?: SuiteRole | null): boolean {
+  return role === 'resp_usato_nuova4m';
+}
+
+export function isAnySalesManagerRole(role?: SuiteRole | null): boolean {
+  return (
+    role === 'resp_nuovo' ||
+    role === 'resp_usato' ||
+    role === 'resp_nuovo_nuova4m' ||
+    role === 'resp_usato_nuova4m'
+  );
 }
 
 export const VGF_TYPE_META: Record<
@@ -1046,9 +1093,111 @@ export function getFinancingEvaluatorEmailsForCompany(company: TradeInCompany): 
 
 export function getFinancingEvaluatorLabelsForCompany(company: TradeInCompany): string {
   if (company === 'NUOVA 4M SRL') {
-    return 'Silvia Bondi (silvia.bondi@nuova4m.it) e Eleonora Bacarelli (eleonora.bacarelli@palmucci.it)';
+    return 'Silvia Bondi (silvia.bondi@nuova4m.it), Eleonora Bacarelli (eleonora.bacarelli@palmucci.it) · Referenti Back Office Nuova 4M';
   }
-  return 'Enrico Gori (enrico.gori@palmucci.it)';
+  return 'Enrico Gori (enrico.gori@palmucci.it) · Referenti Back Office Palmucci';
+}
+
+// ============================================================================
+// Isolamento Aziendale Centralizzato (Palmucci S.p.A./S.r.l. vs Nuova 4M S.r.l.)
+// ============================================================================
+
+export function isGlobalCrossCompanyProfile(
+  profile?: { role?: SuiteRole | null; email?: string | null } | null
+): boolean {
+  if (!profile) return false;
+  const email = (profile.email ?? '').trim().toLowerCase();
+  if (email === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) return true;
+  if (
+    profile.role === 'admin' ||
+    profile.role === 'titolare' ||
+    profile.role === 'direttore_amministrativo'
+  ) {
+    return true;
+  }
+  if (profile.role === 'back_office') {
+    if (
+      isFinancingPalmucciEvaluatorEmail(email) ||
+      isFinancingNuova4mEvaluatorEmail(email)
+    ) {
+      return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Ritorna true se l'utente è vincolato ESCLUSIVAMENTE a Nuova 4M S.r.l.:
+ * - Ruoli dedicati Nuova 4M (back_office_nuova4m, direttore_amministrativo_nuova4m, resp_nuovo_nuova4m, resp_usato_nuova4m)
+ * - Certificatori Nuova 4M (Massimiliano Parenti, Maurizio Muffi) anche con eventuale ruolo legacy resp_nuovo/resp_usato
+ * - Referenti finanziamenti Nuova 4M (Silvia Bondi, Eleonora Bacarelli)
+ */
+export function isNuova4mOnlyProfile(
+  profile?: { role?: SuiteRole | null; email?: string | null } | null
+): boolean {
+  if (!profile || isGlobalCrossCompanyProfile(profile)) return false;
+  if (
+    profile.role === 'direttore_amministrativo_nuova4m' ||
+    profile.role === 'back_office_nuova4m' ||
+    profile.role === 'resp_nuovo_nuova4m' ||
+    profile.role === 'resp_usato_nuova4m'
+  ) {
+    return true;
+  }
+  return (
+    isNuova4mCertifierEmail(profile.email) ||
+    isFinancingNuova4mEvaluatorEmail(profile.email)
+  );
+}
+
+/**
+ * Ritorna true se l'utente è vincolato ESCLUSIVAMENTE a Palmucci S.p.A. / Palmucci S.r.l.:
+ * - Ruoli dedicati Palmucci (back_office_palmucci, resp_nuovo, resp_usato se non email certificatore Nuova 4M)
+ * - Certificatori Palmucci (Petroni, Meoni, Stefano Palmucci, Christian Mendola)
+ * - Referente finanziamenti Palmucci (Enrico Gori)
+ */
+export function isPalmucciOnlyProfile(
+  profile?: { role?: SuiteRole | null; email?: string | null } | null
+): boolean {
+  if (!profile || isGlobalCrossCompanyProfile(profile) || isNuova4mOnlyProfile(profile)) {
+    return false;
+  }
+  if (
+    profile.role === 'back_office_palmucci' ||
+    profile.role === 'resp_nuovo' ||
+    profile.role === 'resp_usato'
+  ) {
+    return true;
+  }
+  return (
+    isPalmucciTradeInCertifierEmail(profile.email) ||
+    isRiepilogoPalmucciCertifierEmail(profile.email) ||
+    isFinancingPalmucciEvaluatorEmail(profile.email)
+  );
+}
+
+/**
+ * Restituisce il DealershipCompanyId bloccato per l'utente ('palmucci' | 'nuova-4m'),
+ * oppure null per utenti cross-company o venditori liberi.
+ */
+export function getLockedDealershipCompanyId(
+  profile?: { role?: SuiteRole | null; email?: string | null } | null
+): DealershipCompanyId | null {
+  if (isNuova4mOnlyProfile(profile)) return 'nuova-4m';
+  if (isPalmucciOnlyProfile(profile)) return 'palmucci';
+  return null;
+}
+
+/**
+ * Restituisce l'elenco di TradeInCompany autorizzate per filtri/selettori aziendali.
+ */
+export function getScopedTradeInCompanies(
+  profile?: { role?: SuiteRole | null; email?: string | null } | null
+): TradeInCompany[] {
+  if (isNuova4mOnlyProfile(profile)) return ['NUOVA 4M SRL'];
+  if (isPalmucciOnlyProfile(profile)) return ['PALMUCCI SPA', 'PALMUCCI SRL'];
+  return ['PALMUCCI SPA', 'NUOVA 4M SRL', 'PALMUCCI SRL'];
 }
 
 export const TRADE_IN_PURCHASE_TYPES: TradeInPurchaseType[] = ['Nuovo', 'Km Zero', 'Usato'];

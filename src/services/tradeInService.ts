@@ -15,13 +15,19 @@ import {
 import {
   TRADE_IN_PHOTO_SLOTS,
   getSuiteCompanyMeta,
+  isGlobalCrossCompanyProfile,
   isNuova4mCertifierEmail,
+  isNuova4mOnlyProfile,
   isNuova4mPrimaryCertifierEmail,
+  isPalmucciOnlyProfile,
   isPalmucciTradeInCertifierEmail,
   isPalmucciTradeInPrimaryCertifierEmail,
+  isRespNuovoNuova4mRole,
+  isRespNuovoPalmucciRole,
+  isRespUsatoNuova4mRole,
+  isRespUsatoPalmucciRole,
 } from '../constants/packages';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
-import { isBootstrappedAdminEmail } from './firestoreService';
 import type {
   ClientEntityType,
   TradeInCompany,
@@ -62,13 +68,20 @@ export function canUserCertifyTradeIn(
     return false;
   }
   if (company === 'NUOVA 4M SRL') {
-    return isNuova4mCertifierEmail(userProfile.email);
+    return (
+      isNuova4mCertifierEmail(userProfile.email) ||
+      isRespUsatoNuova4mRole(userProfile.role)
+    );
   }
   if (company === 'PALMUCCI SPA') {
-    return userProfile.role === 'resp_usato' || isPalmucciTradeInCertifierEmail(userProfile.email);
+    return (
+      (isRespUsatoPalmucciRole(userProfile.role) && !isNuova4mCertifierEmail(userProfile.email)) ||
+      isPalmucciTradeInCertifierEmail(userProfile.email)
+    );
   }
   return (
-    userProfile.role === 'resp_usato' || isPalmucciTradeInPrimaryCertifierEmail(userProfile.email)
+    (isRespUsatoPalmucciRole(userProfile.role) && !isNuova4mCertifierEmail(userProfile.email)) ||
+    isPalmucciTradeInPrimaryCertifierEmail(userProfile.email)
   );
 }
 
@@ -96,30 +109,15 @@ export function canUserReopenTradeIn(
 
 /**
  * Mirrors Firestore security rules 1-to-1:
- * - Supervisors (admin, titolare, direttore_amministrativo, resp_nuovo, resp_usato, back_office*)
- *   and designated company certifiers can view all trade-in requests.
- * - Pure sellers (venditore, venditore_nuovo, venditore_usato) can ONLY view their own trade-ins.
+ * - Global cross-company profiles (admin, titolare, direttore_amministrativo Palmucci S.p.A., generic back_office)
+ *   can view trade-in requests across all companies.
+ * - Company-scoped Back Office, Dir. Amm. Nuova 4M, sales managers, and certifiers are restricted to their company.
+ * - Pure sellers can ONLY view their own trade-ins.
  */
 export function canUserViewAllTradeIns(
   userProfile: Pick<UserProfileDoc, 'role' | 'email'>
 ): boolean {
-  if (isBootstrappedAdminEmail(userProfile.email)) return true;
-  if (
-    userProfile.role === 'admin' ||
-    userProfile.role === 'titolare' ||
-    userProfile.role === 'direttore_amministrativo' ||
-    userProfile.role === 'resp_nuovo' ||
-    userProfile.role === 'resp_usato' ||
-    userProfile.role === 'back_office' ||
-    userProfile.role === 'back_office_palmucci' ||
-    userProfile.role === 'back_office_nuova4m'
-  ) {
-    return true;
-  }
-  return (
-    isPalmucciTradeInCertifierEmail(userProfile.email) ||
-    isNuova4mCertifierEmail(userProfile.email)
-  );
+  return isGlobalCrossCompanyProfile(userProfile) || userProfile.role === 'back_office';
 }
 
 const ALLOWED_PHOTO_SLOTS = new Set<TradeInPhotoSlotKey>(
@@ -223,48 +221,134 @@ export function subscribeTradeIns(
   onError?: (err: Error) => void
 ): Unsubscribe {
   const colRef = collection(db, 'tradeIns');
-  const isDirAmmNuova4m = userProfile.role === 'direttore_amministrativo_nuova4m';
-  const canViewAll = !isDirAmmNuova4m && canUserViewAllTradeIns(userProfile);
+  const isGlobal = canUserViewAllTradeIns(userProfile);
+  const isNuova4mScoped = !isGlobal && isNuova4mOnlyProfile(userProfile);
+  const isPalmucciScoped = !isGlobal && !isNuova4mScoped && isPalmucciOnlyProfile(userProfile);
   const currentUid = auth.currentUser?.uid || userProfile.uid;
-  const q = isDirAmmNuova4m
-    ? query(colRef, where('company', '==', 'NUOVA 4M SRL'))
-    : canViewAll
-      ? query(colRef, where('status', 'in', TRADE_IN_STATUS_LIST))
-      : query(colRef, where('sellerUid', '==', currentUid));
-  return onSnapshot(
-    q,
-    (snap) => {
-      const items: TradeInDoc[] = snap.docs
-        .map((d) => {
-          const raw = d.data() as TradeInDoc;
-          return {
-            ...raw,
-            id: raw.id || d.id,
-            damageMarkers: Array.isArray(raw.damageMarkers) ? raw.damageMarkers : [],
-            photoSlots: Array.isArray(raw.photoSlots) ? raw.photoSlots : [],
-            isFrozen: Boolean(raw.isFrozen),
-            frozenNote: typeof raw.frozenNote === 'string' ? raw.frozenNote : '',
-          };
-        })
-        .filter((item) => {
-          if (item.status !== 'IN ATTESA' && item.status !== 'CERTIFICATO') return false;
-          if (isDirAmmNuova4m) return item.company === 'NUOVA 4M SRL';
-          if (!canViewAll && item.sellerUid !== currentUid) return false;
-          return true;
-        })
-        .sort((a, b) => tradeInTimestampToMillis(b.createdAt) - tradeInTimestampToMillis(a.createdAt));
-      onData(items);
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, 'tradeIns');
-      } catch (wrapped) {
-        if (onError && wrapped instanceof Error) {
-          onError(wrapped);
-        }
+  const isCompanyOnlyNoOwn =
+    userProfile.role === 'direttore_amministrativo_nuova4m' ||
+    userProfile.role === 'back_office_nuova4m' ||
+    userProfile.role === 'back_office_palmucci';
+  const isPureRespNuovoPalmucci =
+    isRespNuovoPalmucciRole(userProfile.role) &&
+    !isPalmucciTradeInCertifierEmail(userProfile.email) &&
+    !isNuova4mCertifierEmail(userProfile.email);
+  const isPureRespNuovoNuova4m =
+    isRespNuovoNuova4mRole(userProfile.role) && !isNuova4mCertifierEmail(userProfile.email);
+
+  const normalizeDoc = (id: string, raw: TradeInDoc): TradeInDoc => ({
+    ...raw,
+    id: raw.id || id,
+    damageMarkers: Array.isArray(raw.damageMarkers) ? raw.damageMarkers : [],
+    photoSlots: Array.isArray(raw.photoSlots) ? raw.photoSlots : [],
+    isFrozen: Boolean(raw.isFrozen),
+    frozenNote: typeof raw.frozenNote === 'string' ? raw.frozenNote : '',
+  });
+
+  const handleErr = (error: unknown) => {
+    try {
+      handleFirestoreError(error, OperationType.LIST, 'tradeIns');
+    } catch (wrapped) {
+      if (onError && wrapped instanceof Error) {
+        onError(wrapped);
       }
     }
+  };
+
+  if (isGlobal) {
+    const q = query(colRef, where('status', 'in', TRADE_IN_STATUS_LIST));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const items = snap.docs
+          .map((d) => normalizeDoc(d.id, d.data() as TradeInDoc))
+          .filter((item) => item.status === 'IN ATTESA' || item.status === 'CERTIFICATO')
+          .sort((a, b) => tradeInTimestampToMillis(b.createdAt) - tradeInTimestampToMillis(a.createdAt));
+        onData(items);
+      },
+      handleErr
+    );
+  }
+
+  if (!isNuova4mScoped && !isPalmucciScoped) {
+    const qOwn = query(colRef, where('sellerUid', '==', currentUid));
+    return onSnapshot(
+      qOwn,
+      (snap) => {
+        const items = snap.docs
+          .map((d) => normalizeDoc(d.id, d.data() as TradeInDoc))
+          .filter(
+            (item) =>
+              (item.status === 'IN ATTESA' || item.status === 'CERTIFICATO') &&
+              item.sellerUid === currentUid
+          )
+          .sort((a, b) => tradeInTimestampToMillis(b.createdAt) - tradeInTimestampToMillis(a.createdAt));
+        onData(items);
+      },
+      handleErr
+    );
+  }
+
+  let companyDocs = new Map<string, TradeInDoc>();
+  let ownDocs = new Map<string, TradeInDoc>();
+
+  const emitMerged = () => {
+    const merged = new Map<string, TradeInDoc>();
+    companyDocs.forEach((v, k) => merged.set(k, v));
+    if (!isCompanyOnlyNoOwn) {
+      ownDocs.forEach((v, k) => merged.set(k, v));
+    }
+    const items = Array.from(merged.values())
+      .filter((item) => {
+        if (item.status !== 'IN ATTESA' && item.status !== 'CERTIFICATO') return false;
+        const isOwn = item.sellerUid === currentUid;
+        if (isNuova4mScoped) {
+          if (item.company !== 'NUOVA 4M SRL' && !isOwn) return false;
+          if (isPureRespNuovoNuova4m && !isOwn && item.purchaseType === 'Usato') return false;
+          return true;
+        }
+        if (isPalmucciScoped) {
+          if (item.company !== 'PALMUCCI SPA' && item.company !== 'PALMUCCI SRL' && !isOwn) {
+            return false;
+          }
+          if (isPureRespNuovoPalmucci && !isOwn && item.purchaseType === 'Usato') return false;
+          return true;
+        }
+        return isOwn;
+      })
+      .sort((a, b) => tradeInTimestampToMillis(b.createdAt) - tradeInTimestampToMillis(a.createdAt));
+    onData(items);
+  };
+
+  const qCompany = isNuova4mScoped
+    ? query(colRef, where('company', '==', 'NUOVA 4M SRL'))
+    : query(colRef, where('company', 'in', ['PALMUCCI SPA', 'PALMUCCI SRL']));
+
+  const unsubCompany = onSnapshot(
+    qCompany,
+    (snap) => {
+      companyDocs = new Map(snap.docs.map((d) => [d.id, normalizeDoc(d.id, d.data() as TradeInDoc)]));
+      emitMerged();
+    },
+    handleErr
   );
+
+  let unsubOwn: Unsubscribe | null = null;
+  if (!isCompanyOnlyNoOwn) {
+    unsubOwn = onSnapshot(
+      query(colRef, where('sellerUid', '==', currentUid)),
+      (snap) => {
+        ownDocs = new Map(snap.docs.map((d) => [d.id, normalizeDoc(d.id, d.data() as TradeInDoc)]));
+        emitMerged();
+      },
+      handleErr
+    );
+  }
+
+  return () => {
+    unsubCompany();
+    if (unsubOwn) unsubOwn();
+  };
 }
 
 export async function loadTradeInPhotos(

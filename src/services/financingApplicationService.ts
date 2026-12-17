@@ -17,6 +17,13 @@ import {
   getFinancingEvaluatorEmailsForCompany,
   isFinancingNuova4mEvaluatorEmail,
   isFinancingPalmucciEvaluatorEmail,
+  isGlobalCrossCompanyProfile,
+  isNuova4mOnlyProfile,
+  isPalmucciOnlyProfile,
+  isRespNuovoNuova4mRole,
+  isRespNuovoPalmucciRole,
+  isRespUsatoNuova4mRole,
+  isRespUsatoPalmucciRole,
 } from '../constants/packages';
 import { auth, db } from '../firebase';
 import { isBootstrappedAdminEmail } from './firestoreService';
@@ -25,9 +32,13 @@ import type {
   FinancingApplicationDoc,
   FinancingApplicationDocumentDoc,
   FinancingApplicationStatus,
+  FinancingCommunicationDoc,
+  FinancingCommunicationStatus,
   FinancingDocumentCategory,
   FinancingDocumentCounts,
   FinancingIstruttoriaData,
+  FinancingStepCode,
+  FinancingTimelineEventDoc,
   TradeInCompany,
   UserProfileDoc,
 } from '../types';
@@ -42,6 +53,7 @@ import {
 } from './gcsClientService';
 
 const FINANCING_APPS_COLLECTION = 'financing_applications';
+const FINANCING_COMMS_COLLECTION = 'financing_communications';
 const ALL_STATUSES: FinancingApplicationStatus[] = [
   'BOZZA',
   'IN_VALUTAZIONE',
@@ -49,7 +61,9 @@ const ALL_STATUSES: FinancingApplicationStatus[] = [
   'APPROVATA',
   'INTEGRAZIONE_RICHIESTA',
   'RESPINTA',
+  'ANNULLATA',
 ];
+const ALL_COMM_STATUSES: FinancingCommunicationStatus[] = ['NON_LETTA', 'LETTA', 'RISPOSTO'];
 
 export const FINANCING_DOCUMENT_CATEGORIES: Array<{
   key: FinancingDocumentCategory;
@@ -147,9 +161,117 @@ export const FINANCING_STATUS_META: Record<
   RESPINTA: {
     label: 'Respinta',
     badgeCls: 'bg-red-100 text-[#B00014] border-red-300',
-    description: 'Pratica non approvata.',
+    description: 'Pratica non approvata dalla finanziaria.',
+  },
+  ANNULLATA: {
+    label: 'Annullata',
+    badgeCls: 'bg-rose-100 text-rose-900 border-rose-300',
+    description: 'Pratica annullata su richiesta cliente o concessionaria.',
   },
 };
+
+export interface FinancingWorkflowStepDefinition {
+  code: FinancingStepCode;
+  label: string;
+  shortLabel: string;
+  targetStatus: Exclude<FinancingApplicationStatus, 'BOZZA'> | 'KEEP_CURRENT';
+  description: string;
+  requireComment?: boolean;
+  tone: 'sky' | 'amber' | 'emerald' | 'red' | 'slate';
+}
+
+export const FINANCING_WORKFLOW_STEPS: FinancingWorkflowStepDefinition[] = [
+  {
+    code: 'PRESA_IN_CARICO',
+    label: 'Presa in Carico Back Office',
+    shortLabel: 'Presa in carico',
+    targetStatus: 'IN_LAVORAZIONE',
+    description: 'La pratica è stata presa in carico dal reparto finanziamenti.',
+    tone: 'sky',
+  },
+  {
+    code: 'IN_ISTRUTTORIA_FINANZIARIA',
+    label: 'Inoltrata alla Finanziaria / In Istruttoria',
+    shortLabel: 'In istruttoria finanziaria',
+    targetStatus: 'IN_LAVORAZIONE',
+    description: 'Richiesta caricata sul portale della società finanziaria in attesa di esito.',
+    tone: 'sky',
+  },
+  {
+    code: 'INTEGRAZIONE_DOCUMENTI',
+    label: 'Richiesta Integrazione Documenti / Dati',
+    shortLabel: 'Integrazione richiesta',
+    targetStatus: 'INTEGRAZIONE_RICHIESTA',
+    description: 'Servono documenti aggiuntivi o chiarimenti dal venditore / cliente.',
+    requireComment: true,
+    tone: 'amber',
+  },
+  {
+    code: 'APPROVATA_DELIBERATA',
+    label: 'Deliberata / Approvata',
+    shortLabel: 'Deliberata / Approvata',
+    targetStatus: 'APPROVATA',
+    description: 'Esito positivo dalla finanziaria: pratica deliberata.',
+    tone: 'emerald',
+  },
+  {
+    code: 'CONTRATTO_INVIATO_FIRMA',
+    label: 'Contratto Emesso / In Firma Cliente',
+    shortLabel: 'Contratto in firma',
+    targetStatus: 'APPROVATA',
+    description: 'Contratto di finanziamento generato e pronto/inviato per la firma.',
+    tone: 'emerald',
+  },
+  {
+    code: 'LIQUIDATA',
+    label: 'Pratica Liquidata',
+    shortLabel: 'Liquidata',
+    targetStatus: 'APPROVATA',
+    description: 'Finanziamento perfezionato e liquidato dalla finanziaria.',
+    tone: 'emerald',
+  },
+  {
+    code: 'RESPINTA',
+    label: 'Pratica Respinta dalla Finanziaria',
+    shortLabel: 'Respinta',
+    targetStatus: 'RESPINTA',
+    description: 'La richiesta di finanziamento non è stata approvata.',
+    requireComment: true,
+    tone: 'red',
+  },
+  {
+    code: 'ANNULLATA',
+    label: 'Pratica Annullata',
+    shortLabel: 'Annullata',
+    targetStatus: 'ANNULLATA',
+    description: 'Pratica annullata (rinuncia cliente, cambio formula o sostituzione).',
+    requireComment: true,
+    tone: 'red',
+  },
+  {
+    code: 'CONTRATTO_AGGIORNATO',
+    label: 'Inserimento / Aggiornamento N° Contratto',
+    shortLabel: 'N° Contratto aggiornato',
+    targetStatus: 'KEEP_CURRENT',
+    description: 'Registra o aggiorna il numero di contratto del finanziamento mantenendo lo stato.',
+    tone: 'slate',
+  },
+  {
+    code: 'NOTA_AGGIORNAMENTO',
+    label: 'Aggiornamento / Nota Operativa',
+    shortLabel: 'Nota operativa',
+    targetStatus: 'KEEP_CURRENT',
+    description: 'Invia un aggiornamento o nota al venditore senza cambiare lo stato.',
+    requireComment: true,
+    tone: 'slate',
+  },
+];
+
+export function getFinancingWorkflowStepDefinition(
+  stepCode?: FinancingStepCode | string
+): FinancingWorkflowStepDefinition | undefined {
+  return FINANCING_WORKFLOW_STEPS.find((s) => s.code === stepCode);
+}
 
 function resolveActor(userProfile: UserProfileDoc): {
   uid: string;
@@ -210,6 +332,16 @@ export function canUserEvaluateFinancingApplication(
     return false;
   }
   if (isBootstrappedAdminEmail(userProfile.email)) return true;
+  if (
+    userProfile.role === 'back_office_palmucci' &&
+    !isNuova4mOnlyProfile(userProfile) &&
+    (company === 'PALMUCCI SPA' || company === 'PALMUCCI SRL')
+  ) {
+    return true;
+  }
+  if (userProfile.role === 'back_office_nuova4m' && company === 'NUOVA 4M SRL') {
+    return true;
+  }
   return canEmailEvaluateFinancingCompany(userProfile.email, company);
 }
 
@@ -230,8 +362,10 @@ export function canUserEditFinancingApplication(
 }
 
 /**
- * Only Enrico Gori (enrico.gori@palmucci.it, for Palmucci companies) or Bootstrapped Admin (massi.canaccini@gmail.com)
- * can reopen a financing practice from a locked status back to IN_VALUTAZIONE so it can be modified again.
+ * Enrico Gori & Referenti Back Office Palmucci (for Palmucci companies),
+ * Silvia Bondi, Eleonora Bacarelli & Referenti Back Office Nuova 4M (for Nuova 4M),
+ * or Bootstrapped Admin (massi.canaccini@gmail.com) can reopen a locked financing practice
+ * back to IN_VALUTAZIONE so it can be modified again.
  */
 export function canUserReopenFinancingApplication(
   userProfile: UserProfileDoc | null | undefined,
@@ -247,13 +381,20 @@ export function canUserReopenFinancingApplication(
   }
   if (app.status === 'BOZZA' || app.status === 'IN_VALUTAZIONE') return false;
   if (isBootstrappedAdminEmail(userProfile.email)) return true;
+  if (app.company === 'NUOVA 4M SRL') {
+    return (
+      isFinancingNuova4mEvaluatorEmail(userProfile.email) ||
+      userProfile.role === 'back_office_nuova4m'
+    );
+  }
+  if (isNuova4mOnlyProfile(userProfile)) return false;
   return (
-    isFinancingPalmucciEvaluatorEmail(userProfile.email) &&
-    (app.company === 'PALMUCCI SPA' || app.company === 'PALMUCCI SRL')
+    isFinancingPalmucciEvaluatorEmail(userProfile.email) ||
+    userProfile.role === 'back_office_palmucci'
   );
 }
 
-function generateId(prefix: 'fin' | 'fdoc'): string {
+function generateId(prefix: 'fin' | 'fdoc' | 'ftim' | 'fcom'): string {
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');
   const stamp =
@@ -261,6 +402,25 @@ function generateId(prefix: 'fin' | 'fdoc'): string {
     `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
   const rand = Math.random().toString(36).slice(2, 8).padEnd(6, '0');
   return `${prefix}_${stamp}_${rand}`;
+}
+
+export function getBackOfficeTargetForCompany(company: TradeInCompany): {
+  code: 'PALMUCCI' | 'NUOVA_4M';
+  label: string;
+  shortLabel: string;
+} {
+  if (company === 'NUOVA 4M SRL') {
+    return {
+      code: 'NUOVA_4M',
+      label: 'Referenti Back Office Nuova 4M S.r.l.',
+      shortLabel: 'Back Office Nuova 4M',
+    };
+  }
+  return {
+    code: 'PALMUCCI',
+    label: 'Referenti Back Office Palmucci S.p.A. / S.r.l.',
+    shortLabel: 'Back Office Palmucci',
+  };
 }
 
 function generateProtocollo(): string {
@@ -300,12 +460,21 @@ function buildFinanziariaLabel(data: FinancingIstruttoriaData): string {
   return (data.societaFinanziaria.trim() || '').slice(0, 120);
 }
 
+function buildClienteEmail(data: FinancingIstruttoriaData): string {
+  const raw =
+    data.tipologiaCliente === 'Società'
+      ? data.societa?.email || data.firmatario?.email || ''
+      : data.richiedente?.email || '';
+  return raw.trim().toLowerCase().slice(0, 120);
+}
+
 function buildSummaryMetadata(data: FinancingIstruttoriaData) {
   const company = mapConcessionariaToCompany(data.concessionaria);
   return {
     company,
     societa: data.concessionaria,
     clienteLabel: buildClienteLabel(data),
+    clienteEmail: buildClienteEmail(data),
     tipologiaCliente: data.tipologiaCliente,
     veicoloLabel: buildVeicoloLabel(data),
     societaFinanziaria: buildFinanziariaLabel(data),
@@ -328,9 +497,9 @@ function appTimestampMs(item: FinancingApplicationDoc): number {
 
 /**
  * Real-time subscription scoped strictly to Firestore security rules:
- * - Bootstrapped Admin: all financing applications
- * - Enrico Gori: PALMUCCI SPA & PALMUCCI SRL + own applications
- * - Silvia Bondi / Eleonora Bacarelli: NUOVA 4M SRL + own applications
+ * - Bootstrapped Admin / Global Cross-Company roles: all financing applications
+ * - Enrico Gori & Referenti Back Office Palmucci: strictly PALMUCCI SPA & PALMUCCI SRL (never Nuova 4M)
+ * - Back Office Nuova 4M & Silvia Bondi / Eleonora Bacarelli: strictly NUOVA 4M SRL (never Palmucci)
  * - Sellers / other users: strictly own applications (sellerUid == uid)
  */
 export function subscribeFinancingApplications(
@@ -339,35 +508,24 @@ export function subscribeFinancingApplications(
   onError?: (err: Error) => void
 ): Unsubscribe {
   const colRef = collection(db, FINANCING_APPS_COLLECTION);
-  const isOwnerAdmin = isBootstrappedAdminEmail(userProfile.email);
-  const isDirAmmNuova4m = !isOwnerAdmin && userProfile.role === 'direttore_amministrativo_nuova4m';
-  const isGlobalReader =
-    isOwnerAdmin ||
-    userProfile.role === 'admin' ||
-    userProfile.role === 'titolare' ||
-    userProfile.role === 'direttore_amministrativo' ||
-    userProfile.role === 'resp_nuovo' ||
-    userProfile.role === 'resp_usato' ||
-    userProfile.role === 'back_office' ||
-    userProfile.role === 'back_office_palmucci' ||
+  const isPalmucciEval =
+    !isNuova4mOnlyProfile(userProfile) &&
+    (isFinancingPalmucciEvaluatorEmail(userProfile.email) ||
+      userProfile.role === 'back_office_palmucci');
+  const isNuova4mEval =
+    isFinancingNuova4mEvaluatorEmail(userProfile.email) ||
     userProfile.role === 'back_office_nuova4m';
-  const isPalmucciEval = isFinancingPalmucciEvaluatorEmail(userProfile.email);
-  const isNuova4mEval = isFinancingNuova4mEvaluatorEmail(userProfile.email);
-
-  if (isDirAmmNuova4m) {
-    const qNuova4mOnly = query(colRef, where('company', '==', 'NUOVA 4M SRL'));
-    return onSnapshot(
-      qNuova4mOnly,
-      (snap) => {
-        const items = snap.docs
-          .map((d) => d.data() as FinancingApplicationDoc)
-          .filter((item) => item.company === 'NUOVA 4M SRL')
-          .sort((a, b) => appTimestampMs(b) - appTimestampMs(a));
-        onUpdate(items);
-      },
-      (err) => onError?.(err)
-    );
-  }
+  const isGlobalReader =
+    isGlobalCrossCompanyProfile(userProfile) && !isPalmucciEval && !isNuova4mEval;
+  const isNuova4mScoped = !isGlobalReader && (isNuova4mOnlyProfile(userProfile) || isNuova4mEval);
+  const isPalmucciScoped =
+    !isGlobalReader && !isNuova4mScoped && (isPalmucciOnlyProfile(userProfile) || isPalmucciEval);
+  const isCompanyOnlyNoOwn =
+    userProfile.role === 'direttore_amministrativo_nuova4m' ||
+    userProfile.role === 'back_office_nuova4m' ||
+    userProfile.role === 'back_office_palmucci' ||
+    isPalmucciEval ||
+    isNuova4mEval;
 
   if (isGlobalReader) {
     const q = query(colRef, where('status', 'in', ALL_STATUSES));
@@ -383,38 +541,57 @@ export function subscribeFinancingApplications(
     );
   }
 
+  const actor = resolveActor(userProfile);
+  const isPureNuovoManager =
+    !isPalmucciEval &&
+    !isNuova4mEval &&
+    (isRespNuovoPalmucciRole(userProfile.role) || isRespNuovoNuova4mRole(userProfile.role));
+  const isPureUsatoManager =
+    !isPalmucciEval &&
+    !isNuova4mEval &&
+    (isRespUsatoPalmucciRole(userProfile.role) || isRespUsatoNuova4mRole(userProfile.role));
+
   const buckets = new Map<string, FinancingApplicationDoc[]>();
   const emitMerged = () => {
     const dedup = new Map<string, FinancingApplicationDoc>();
     buckets.forEach((list) => {
       list.forEach((item) => dedup.set(item.id, item));
     });
-    const merged = Array.from(dedup.values()).sort(
-      (a, b) => appTimestampMs(b) - appTimestampMs(a)
-    );
+    const merged = Array.from(dedup.values())
+      .filter((item) => {
+        if (isNuova4mScoped && item.company !== 'NUOVA 4M SRL') return false;
+        if (isPalmucciScoped && item.company === 'NUOVA 4M SRL') return false;
+        const isOwn = item.sellerUid === actor.uid;
+        if (isOwn) return true;
+        const isUsedVehicle = (item.payload?.veicoloTipo || '').toUpperCase().includes('USAT');
+        if (isPureNuovoManager && isUsedVehicle) return false;
+        if (isPureUsatoManager && !isUsedVehicle) return false;
+        return true;
+      })
+      .sort((a, b) => appTimestampMs(b) - appTimestampMs(a));
     onUpdate(merged);
   };
 
   const unsubs: Unsubscribe[] = [];
 
-  // Always subscribe to own seller applications
-  const actor = resolveActor(userProfile);
-  const qOwn = query(colRef, where('sellerUid', '==', actor.uid));
-  unsubs.push(
-    onSnapshot(
-      qOwn,
-      (snap) => {
-        buckets.set(
-          'own',
-          snap.docs.map((d) => d.data() as FinancingApplicationDoc)
-        );
-        emitMerged();
-      },
-      (err) => onError?.(err)
-    )
-  );
+  if (!isCompanyOnlyNoOwn) {
+    const qOwn = query(colRef, where('sellerUid', '==', actor.uid));
+    unsubs.push(
+      onSnapshot(
+        qOwn,
+        (snap) => {
+          buckets.set(
+            'own',
+            snap.docs.map((d) => d.data() as FinancingApplicationDoc)
+          );
+          emitMerged();
+        },
+        (err) => onError?.(err)
+      )
+    );
+  }
 
-  if (isPalmucciEval) {
+  if (isPalmucciScoped) {
     const qPalmucci = query(colRef, where('company', 'in', ['PALMUCCI SPA', 'PALMUCCI SRL']));
     unsubs.push(
       onSnapshot(
@@ -431,7 +608,7 @@ export function subscribeFinancingApplications(
     );
   }
 
-  if (isNuova4mEval) {
+  if (isNuova4mScoped) {
     const qNuova4m = query(colRef, where('company', '==', 'NUOVA 4M SRL'));
     unsubs.push(
       onSnapshot(
@@ -471,8 +648,108 @@ export function subscribeFinancingApplicationDocuments(
   );
 }
 
+export function subscribeFinancingApplicationTimeline(
+  applicationId: string,
+  onUpdate: (events: FinancingTimelineEventDoc[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const timelineCol = collection(db, FINANCING_APPS_COLLECTION, applicationId, 'timeline');
+  return onSnapshot(
+    timelineCol,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => d.data() as FinancingTimelineEventDoc)
+        .sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt));
+      onUpdate(items);
+    },
+    (err) => onError?.(err)
+  );
+}
+
 /**
- * Saves a new financing practice (BOZZA) or updates an existing editable one (BOZZA / INTEGRAZIONE_RICHIESTA).
+ * Merges real Firestore timeline events with synthesized legacy milestones for practices created
+ * before the timeline subcollection was introduced, sorted newest-first.
+ */
+export function buildDisplayTimelineEvents(
+  application: FinancingApplicationDoc,
+  rawEvents: FinancingTimelineEventDoc[]
+): FinancingTimelineEventDoc[] {
+  const combined: FinancingTimelineEventDoc[] = [...rawEvents];
+  const hasCreated = combined.some((e) => e.stepCode === 'PRATICA_CREATA');
+  const hasSubmitted = combined.some((e) => e.stepCode === 'INVIATA_VALUTAZIONE');
+  const hasAnyEvaluatorEvent = combined.some(
+    (e) => e.stepCode !== 'PRATICA_CREATA' && e.stepCode !== 'INVIATA_VALUTAZIONE'
+  );
+
+  if (!hasCreated && application.createdAt) {
+    combined.push({
+      id: `legacy_created_${application.id}`,
+      applicationId: application.id,
+      stepCode: 'PRATICA_CREATA',
+      stepLabel: 'Pratica creata dal venditore',
+      previousStatus: '',
+      newStatus: 'BOZZA',
+      comment: '',
+      actorUid: application.sellerUid,
+      actorName: application.sellerName,
+      actorEmail: application.sellerEmail || '',
+      emailRecipient: '',
+      emailDeliveryMode: 'NONE',
+      createdAt: application.createdAt,
+    });
+  }
+
+  if (!hasSubmitted && application.submittedAt) {
+    combined.push({
+      id: `legacy_submitted_${application.id}`,
+      applicationId: application.id,
+      stepCode: 'INVIATA_VALUTAZIONE',
+      stepLabel: 'Inviata per Valutazione al Back Office',
+      previousStatus: 'BOZZA',
+      newStatus: 'IN_VALUTAZIONE',
+      comment: '',
+      actorUid: application.sellerUid,
+      actorName: application.sellerName,
+      actorEmail: application.sellerEmail || '',
+      emailRecipient: '',
+      emailDeliveryMode: 'NONE',
+      createdAt: application.submittedAt,
+    });
+  }
+
+  if (!hasAnyEvaluatorEvent && application.evaluatedAt) {
+    combined.push({
+      id: `legacy_evaluated_${application.id}`,
+      applicationId: application.id,
+      stepCode:
+        application.status === 'APPROVATA'
+          ? 'APPROVATA_DELIBERATA'
+          : application.status === 'RESPINTA'
+            ? 'RESPINTA'
+            : application.status === 'ANNULLATA'
+              ? 'ANNULLATA'
+              : application.status === 'INTEGRAZIONE_RICHIESTA'
+                ? 'INTEGRAZIONE_DOCUMENTI'
+                : 'PRESA_IN_CARICO',
+      stepLabel: FINANCING_STATUS_META[application.status]?.label || application.status,
+      previousStatus: 'IN_VALUTAZIONE',
+      newStatus: application.status,
+      comment: application.evaluatorNotes || '',
+      numeroContrattoFinanziamento: application.numeroContrattoFinanziamento || '',
+      actorUid: application.evaluatedByUid || '',
+      actorName: application.evaluatedByName || 'Reparto Finanziamenti',
+      actorEmail: application.evaluatedByEmail || '',
+      emailRecipient: '',
+      emailDeliveryMode: 'NONE',
+      createdAt: application.evaluatedAt,
+    });
+  }
+
+  return combined.sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt));
+}
+
+/**
+ * Saves a new financing practice (BOZZA) or updates an existing editable one (BOZZA).
  */
 export async function saveFinancingApplicationDraft(
   existingApp: FinancingApplicationDoc | null,
@@ -480,9 +757,11 @@ export async function saveFinancingApplicationDraft(
   userProfile: UserProfileDoc
 ): Promise<FinancingApplicationDoc> {
   const meta = buildSummaryMetadata(data);
+  const actor = resolveActor(userProfile);
 
   if (!existingApp) {
     const id = generateId('fin');
+    const eventId = generateId('ftim');
     const protocollo = generateProtocollo();
     const initialDocCounts: FinancingDocumentCounts = {
       DOCUMENTI_ANAGRAFICI: 0,
@@ -491,7 +770,6 @@ export async function saveFinancingApplicationDraft(
       PRIVACY: 0,
       ALTRI_DOCUMENTI: 0,
     };
-    const actor = resolveActor(userProfile);
     const newRecord: FinancingApplicationDoc = {
       id,
       protocollo,
@@ -501,6 +779,8 @@ export async function saveFinancingApplicationDraft(
       ...meta,
       sellerUid: actor.uid,
       sellerName: actor.name,
+      sellerEmail: actor.email,
+      numeroContrattoFinanziamento: '',
       docCounts: initialDocCounts,
       totalDocsCount: 0,
       submittedAt: null,
@@ -509,13 +789,39 @@ export async function saveFinancingApplicationDraft(
       evaluatedByName: null,
       evaluatedByEmail: null,
       evaluatorNotes: '',
+      lastStepCode: 'PRATICA_CREATA',
+      lastStepLabel: 'Pratica salvata in bozza',
+      lastStepAt: serverTimestamp(),
+      lastStepComment: '',
     };
 
-    await setDoc(doc(db, FINANCING_APPS_COLLECTION, id), newRecord);
+    const initialEvent: FinancingTimelineEventDoc = {
+      id: eventId,
+      applicationId: id,
+      stepCode: 'PRATICA_CREATA',
+      stepLabel: 'Pratica salvata in bozza',
+      previousStatus: '',
+      newStatus: 'BOZZA',
+      comment: '',
+      numeroContrattoFinanziamento: '',
+      actorUid: actor.uid,
+      actorName: actor.name,
+      actorEmail: actor.email,
+      emailRecipient: '',
+      emailDeliveryMode: 'NONE',
+      createdAt: serverTimestamp(),
+    };
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, FINANCING_APPS_COLLECTION, id), newRecord);
+    batch.set(doc(db, FINANCING_APPS_COLLECTION, id, 'timeline', eventId), initialEvent);
+    await batch.commit();
+
     return {
       ...newRecord,
       createdAt: new Date(),
       updatedAt: new Date(),
+      lastStepAt: new Date(),
     };
   }
 
@@ -534,8 +840,11 @@ export async function saveFinancingApplicationDraft(
     currentCounts.PRIVACY +
     currentCounts.ALTRI_DOCUMENTI;
 
+  const sellerEmail = (existingApp.sellerEmail || actor.email).trim().toLowerCase().slice(0, 254);
+
   await updateDoc(appRef, {
     ...meta,
+    sellerEmail,
     docCounts: currentCounts,
     totalDocsCount,
     updatedAt: serverTimestamp(),
@@ -544,6 +853,7 @@ export async function saveFinancingApplicationDraft(
   return {
     ...existingApp,
     ...meta,
+    sellerEmail,
     docCounts: currentCounts,
     totalDocsCount,
     updatedAt: new Date(),
@@ -808,7 +1118,8 @@ export async function deleteFinancingApplicationDocument(
 export async function submitFinancingApplicationForEvaluation(
   application: FinancingApplicationDoc,
   data: FinancingIstruttoriaData,
-  currentDocsCount: FinancingDocumentCounts
+  currentDocsCount: FinancingDocumentCounts,
+  userProfile?: UserProfileDoc
 ): Promise<FinancingApplicationDoc> {
   const safeCounts = currentCountsSafe(currentDocsCount);
   const totalDocsCount =
@@ -847,23 +1158,69 @@ export async function submitFinancingApplicationForEvaluation(
 
   const meta = buildSummaryMetadata(data);
   const appRef = doc(db, FINANCING_APPS_COLLECTION, application.id);
+  const actor = userProfile
+    ? resolveActor(userProfile)
+    : {
+        uid: (auth.currentUser?.uid || application.sellerUid).trim(),
+        name: (auth.currentUser?.displayName || application.sellerName || 'Venditore').trim().slice(0, 120),
+        email: (auth.currentUser?.email || application.sellerEmail || 'utente@palmucci.it')
+          .trim()
+          .toLowerCase()
+          .slice(0, 254),
+      };
+  const sellerEmail = (application.sellerEmail || actor.email).trim().toLowerCase().slice(0, 254);
+  const stepLabel =
+    application.status === 'IN_VALUTAZIONE'
+      ? 'Modifiche salvate e reinviata per valutazione'
+      : 'Inviata per Valutazione al Back Office';
+  const eventId = generateId('ftim');
 
-  await updateDoc(appRef, {
+  const timelineEvent: FinancingTimelineEventDoc = {
+    id: eventId,
+    applicationId: application.id,
+    stepCode: 'INVIATA_VALUTAZIONE',
+    stepLabel,
+    previousStatus: application.status,
+    newStatus: 'IN_VALUTAZIONE',
+    comment: '',
+    numeroContrattoFinanziamento: application.numeroContrattoFinanziamento || '',
+    actorUid: actor.uid,
+    actorName: actor.name,
+    actorEmail: actor.email,
+    emailRecipient: '',
+    emailDeliveryMode: 'NONE',
+    createdAt: serverTimestamp(),
+  };
+
+  const batch = writeBatch(db);
+  batch.update(appRef, {
     ...meta,
+    sellerEmail,
     status: 'IN_VALUTAZIONE',
     docCounts: safeCounts,
     totalDocsCount,
     submittedAt: serverTimestamp(),
+    lastStepCode: 'INVIATA_VALUTAZIONE',
+    lastStepLabel: stepLabel,
+    lastStepAt: serverTimestamp(),
+    lastStepComment: '',
     updatedAt: serverTimestamp(),
   });
+  batch.set(doc(db, FINANCING_APPS_COLLECTION, application.id, 'timeline', eventId), timelineEvent);
+  await batch.commit();
 
   return {
     ...application,
     ...meta,
+    sellerEmail,
     status: 'IN_VALUTAZIONE',
     docCounts: safeCounts,
     totalDocsCount,
     submittedAt: new Date(),
+    lastStepCode: 'INVIATA_VALUTAZIONE',
+    lastStepLabel: stepLabel,
+    lastStepAt: new Date(),
+    lastStepComment: '',
     updatedAt: new Date(),
   };
 }
@@ -878,9 +1235,429 @@ function currentCountsSafe(c: FinancingDocumentCounts): FinancingDocumentCounts 
   };
 }
 
+export interface UpdateFinancingStepInput {
+  stepCode: FinancingStepCode;
+  comment: string;
+  numeroContrattoFinanziamento?: string;
+  notifyBackOffice?: boolean;
+}
+
+export interface UpdateFinancingStepResult {
+  updatedApplication: FinancingApplicationDoc;
+  timelineEvent: FinancingTimelineEventDoc;
+  communication: FinancingCommunicationDoc;
+  summaryMessage: string;
+}
+
+export function formatStepDateTimeIt(date: Date = new Date()): string {
+  return new Intl.DateTimeFormat('it-IT', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date);
+}
+
 /**
- * Evaluator (Enrico Gori for Palmucci S.p.A./S.r.l.; Silvia Bondi / Eleonora Bacarelli for Nuova 4M)
- * or Admin updates evaluation outcome and notes.
+ * Updates a financing practice's step, status, contract number (Back Office only), and comment,
+ * atomically writes the immutable timeline event AND creates the automatic in-app communication
+ * in Comunicazione Finanziamenti addressed to the seller (and optionally to the company's Back Office referents).
+ */
+export async function updateFinancingApplicationStep(
+  application: FinancingApplicationDoc,
+  input: UpdateFinancingStepInput,
+  userProfile: UserProfileDoc
+): Promise<UpdateFinancingStepResult> {
+  if (!canUserEvaluateFinancingApplication(userProfile, application.company)) {
+    throw new Error(
+      'Non sei abilitato ad aggiornare gli step o il numero contratto per le pratiche di questa società.'
+    );
+  }
+  if (application.status === 'BOZZA') {
+    throw new Error(
+      'La pratica è ancora in bozza presso il venditore e deve prima essere inviata per valutazione.'
+    );
+  }
+
+  const stepDef = getFinancingWorkflowStepDefinition(input.stepCode);
+  if (!stepDef) {
+    throw new Error('Step di avanzamento non riconosciuto.');
+  }
+
+  const trimmedComment = (input.comment || '').trim().slice(0, 1500);
+  if (stepDef.requireComment && !trimmedComment) {
+    throw new Error(`Inserisci un commento operativo per lo step "${stepDef.label}".`);
+  }
+
+  const nextStatus: FinancingApplicationStatus =
+    stepDef.targetStatus === 'KEEP_CURRENT' ? application.status : stepDef.targetStatus;
+
+  const nextContractNum =
+    input.numeroContrattoFinanziamento !== undefined
+      ? input.numeroContrattoFinanziamento.trim().toUpperCase().slice(0, 80)
+      : (application.numeroContrattoFinanziamento || '').trim();
+
+  const notifyBackOffice = Boolean(input.notifyBackOffice);
+  const boTarget = getBackOfficeTargetForCompany(application.company);
+  const backOfficeTargetCompany: '' | 'PALMUCCI' | 'NUOVA_4M' = notifyBackOffice
+    ? boTarget.code
+    : '';
+
+  const actor = resolveActor(userProfile);
+  const eventId = generateId('ftim');
+  const commId = generateId('fcom');
+  const nowDate = new Date();
+  const appRef = doc(db, FINANCING_APPS_COLLECTION, application.id);
+
+  const recipientSummary = (
+    notifyBackOffice
+      ? `${application.sellerName} + ${boTarget.shortLabel}`
+      : application.sellerName
+  ).slice(0, 254);
+
+  const timelineEvent: FinancingTimelineEventDoc = {
+    id: eventId,
+    applicationId: application.id,
+    stepCode: stepDef.code,
+    stepLabel: stepDef.label,
+    previousStatus: application.status,
+    newStatus: nextStatus,
+    comment: trimmedComment,
+    numeroContrattoFinanziamento: nextContractNum,
+    actorUid: actor.uid,
+    actorName: actor.name,
+    actorEmail: actor.email,
+    emailRecipient: recipientSummary,
+    emailDeliveryMode: 'NONE',
+    createdAt: serverTimestamp(),
+  };
+
+  const communicationDoc: FinancingCommunicationDoc = {
+    id: commId,
+    applicationId: application.id,
+    protocollo: application.protocollo,
+    company: application.company,
+    societa: application.societa,
+    clienteLabel: application.clienteLabel,
+    veicoloLabel: application.veicoloLabel,
+    societaFinanziaria: application.societaFinanziaria || '',
+    numeroContrattoFinanziamento: nextContractNum,
+    stepCode: stepDef.code,
+    stepLabel: stepDef.label,
+    previousStatus: application.status,
+    newStatus: nextStatus,
+    comment: trimmedComment,
+    sellerUid: application.sellerUid,
+    sellerName: application.sellerName,
+    sellerEmail: (application.sellerEmail || '').trim().toLowerCase().slice(0, 254),
+    notifyBackOffice,
+    backOfficeTargetCompany,
+    senderUid: actor.uid,
+    senderName: actor.name,
+    senderEmail: actor.email,
+    status: 'NON_LETTA',
+    readBySellerAt: null,
+    readByBackOfficeAt: null,
+    readByBackOfficeName: '',
+    sellerReply: '',
+    sellerRepliedAt: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  const parentUpdate: Record<string, unknown> = {
+    status: nextStatus,
+    evaluatedAt: serverTimestamp(),
+    evaluatedByUid: actor.uid,
+    evaluatedByName: actor.name,
+    evaluatedByEmail: actor.email,
+    evaluatorNotes: trimmedComment || application.evaluatorNotes || '',
+    numeroContrattoFinanziamento: nextContractNum,
+    lastStepCode: stepDef.code,
+    lastStepLabel: stepDef.label,
+    lastStepAt: serverTimestamp(),
+    lastStepComment: trimmedComment,
+    updatedAt: serverTimestamp(),
+  };
+
+  const batch = writeBatch(db);
+  batch.update(appRef, parentUpdate);
+  batch.set(doc(db, FINANCING_APPS_COLLECTION, application.id, 'timeline', eventId), timelineEvent);
+  batch.set(doc(db, FINANCING_COMMS_COLLECTION, commId), communicationDoc);
+  await batch.commit();
+
+  const updatedApplication: FinancingApplicationDoc = {
+    ...application,
+    status: nextStatus,
+    evaluatedAt: nowDate,
+    evaluatedByUid: actor.uid,
+    evaluatedByName: actor.name,
+    evaluatedByEmail: actor.email,
+    evaluatorNotes: trimmedComment || application.evaluatorNotes || '',
+    numeroContrattoFinanziamento: nextContractNum,
+    lastStepCode: stepDef.code,
+    lastStepLabel: stepDef.label,
+    lastStepAt: nowDate,
+    lastStepComment: trimmedComment,
+    updatedAt: nowDate,
+  };
+
+  const summaryMessage = notifyBackOffice
+    ? `Comunicazione inviata automaticamente al venditore ${application.sellerName} e ai ${boTarget.label}.`
+    : `Comunicazione inviata automaticamente al venditore ${application.sellerName} nella sezione Comunicazione Finanziamenti.`;
+
+  return {
+    updatedApplication,
+    timelineEvent: {
+      ...timelineEvent,
+      createdAt: nowDate,
+    },
+    communication: {
+      ...communicationDoc,
+      createdAt: nowDate,
+      updatedAt: nowDate,
+    },
+    summaryMessage,
+  };
+}
+
+// ============================================================================
+// Comunicazione Finanziamenti (In-App Real-Time Feed & Actions)
+// ============================================================================
+
+function commTimestampMs(item: FinancingCommunicationDoc): number {
+  return timestampToMillis(item.createdAt) || timestampToMillis(item.updatedAt) || 0;
+}
+
+export function subscribeFinancingCommunications(
+  userProfile: UserProfileDoc,
+  onUpdate: (items: FinancingCommunicationDoc[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const colRef = collection(db, FINANCING_COMMS_COLLECTION);
+  const isPalmucciEval =
+    !isNuova4mOnlyProfile(userProfile) &&
+    (isFinancingPalmucciEvaluatorEmail(userProfile.email) ||
+      userProfile.role === 'back_office_palmucci');
+  const isNuova4mEval =
+    isFinancingNuova4mEvaluatorEmail(userProfile.email) ||
+    userProfile.role === 'back_office_nuova4m';
+  const isGlobalReader =
+    isGlobalCrossCompanyProfile(userProfile) && !isPalmucciEval && !isNuova4mEval;
+  const isNuova4mScoped = !isGlobalReader && (isNuova4mOnlyProfile(userProfile) || isNuova4mEval);
+  const isPalmucciScoped =
+    !isGlobalReader && !isNuova4mScoped && (isPalmucciOnlyProfile(userProfile) || isPalmucciEval);
+  const isCompanyOnlyNoOwn =
+    userProfile.role === 'direttore_amministrativo_nuova4m' ||
+    userProfile.role === 'back_office_nuova4m' ||
+    userProfile.role === 'back_office_palmucci' ||
+    isPalmucciEval ||
+    isNuova4mEval;
+
+  if (isGlobalReader) {
+    const q = query(colRef, where('status', 'in', ALL_COMM_STATUSES));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const items = snap.docs
+          .map((d) => d.data() as FinancingCommunicationDoc)
+          .sort((a, b) => commTimestampMs(b) - commTimestampMs(a));
+        onUpdate(items);
+      },
+      (err) => onError?.(err)
+    );
+  }
+
+  const actor = resolveActor(userProfile);
+  const buckets = new Map<string, FinancingCommunicationDoc[]>();
+  const emitMerged = () => {
+    const dedup = new Map<string, FinancingCommunicationDoc>();
+    buckets.forEach((list) => {
+      list.forEach((item) => dedup.set(item.id, item));
+    });
+    const merged = Array.from(dedup.values())
+      .filter((item) => {
+        if (isNuova4mScoped && item.company !== 'NUOVA 4M SRL') return false;
+        if (isPalmucciScoped && item.company === 'NUOVA 4M SRL') return false;
+        return true;
+      })
+      .sort((a, b) => commTimestampMs(b) - commTimestampMs(a));
+    onUpdate(merged);
+  };
+
+  const unsubs: Unsubscribe[] = [];
+
+  if (!isCompanyOnlyNoOwn) {
+    const qSeller = query(colRef, where('sellerUid', '==', actor.uid));
+    unsubs.push(
+      onSnapshot(
+        qSeller,
+        (snap) => {
+          buckets.set(
+            'seller',
+            snap.docs.map((d) => d.data() as FinancingCommunicationDoc)
+          );
+          emitMerged();
+        },
+        (err) => onError?.(err)
+      )
+    );
+  }
+
+  if (isPalmucciScoped) {
+    const qPalmucci = query(colRef, where('company', 'in', ['PALMUCCI SPA', 'PALMUCCI SRL']));
+    unsubs.push(
+      onSnapshot(
+        qPalmucci,
+        (snap) => {
+          buckets.set(
+            'palmucci',
+            snap.docs.map((d) => d.data() as FinancingCommunicationDoc)
+          );
+          emitMerged();
+        },
+        (err) => onError?.(err)
+      )
+    );
+  }
+
+  if (isNuova4mScoped) {
+    const qNuova4m = query(colRef, where('company', '==', 'NUOVA 4M SRL'));
+    unsubs.push(
+      onSnapshot(
+        qNuova4m,
+        (snap) => {
+          buckets.set(
+            'nuova4m',
+            snap.docs.map((d) => d.data() as FinancingCommunicationDoc)
+          );
+          emitMerged();
+        },
+        (err) => onError?.(err)
+      )
+    );
+  }
+
+  return () => {
+    unsubs.forEach((fn) => fn());
+  };
+}
+
+export async function createManualFinancingCommunication(
+  application: FinancingApplicationDoc,
+  comment: string,
+  notifyBackOffice: boolean,
+  userProfile: UserProfileDoc
+): Promise<FinancingCommunicationDoc> {
+  if (!canUserEvaluateFinancingApplication(userProfile, application.company)) {
+    throw new Error(
+      'Non sei abilitato a inviare comunicazioni per le pratiche di questa società.'
+    );
+  }
+  const trimmed = comment.trim().slice(0, 1500);
+  if (!trimmed) {
+    throw new Error('Inserisci il testo della comunicazione prima di inviare.');
+  }
+
+  const actor = resolveActor(userProfile);
+  const commId = generateId('fcom');
+  const boTarget = getBackOfficeTargetForCompany(application.company);
+  const record: FinancingCommunicationDoc = {
+    id: commId,
+    applicationId: application.id,
+    protocollo: application.protocollo,
+    company: application.company,
+    societa: application.societa,
+    clienteLabel: application.clienteLabel,
+    veicoloLabel: application.veicoloLabel,
+    societaFinanziaria: application.societaFinanziaria || '',
+    numeroContrattoFinanziamento: (application.numeroContrattoFinanziamento || '').trim(),
+    stepCode: 'COMUNICAZIONE_MANUALE',
+    stepLabel: 'Comunicazione Operativa Finanziamento',
+    previousStatus: application.status,
+    newStatus: application.status,
+    comment: trimmed,
+    sellerUid: application.sellerUid,
+    sellerName: application.sellerName,
+    sellerEmail: (application.sellerEmail || '').trim().toLowerCase().slice(0, 254),
+    notifyBackOffice,
+    backOfficeTargetCompany: notifyBackOffice ? boTarget.code : '',
+    senderUid: actor.uid,
+    senderName: actor.name,
+    senderEmail: actor.email,
+    status: 'NON_LETTA',
+    readBySellerAt: null,
+    readByBackOfficeAt: null,
+    readByBackOfficeName: '',
+    sellerReply: '',
+    sellerRepliedAt: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  await setDoc(doc(db, FINANCING_COMMS_COLLECTION, commId), record);
+  return {
+    ...record,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+}
+
+export async function markFinancingCommunicationReadBySeller(
+  comm: FinancingCommunicationDoc,
+  userProfile: UserProfileDoc
+): Promise<void> {
+  const actor = resolveActor(userProfile);
+  if (comm.sellerUid !== actor.uid) return;
+  await updateDoc(doc(db, FINANCING_COMMS_COLLECTION, comm.id), {
+    status: comm.status === 'RISPOSTO' ? 'RISPOSTO' : 'LETTA',
+    readBySellerAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function replyToFinancingCommunicationAsSeller(
+  comm: FinancingCommunicationDoc,
+  replyText: string,
+  userProfile: UserProfileDoc
+): Promise<void> {
+  const actor = resolveActor(userProfile);
+  if (comm.sellerUid !== actor.uid) {
+    throw new Error('Solo il venditore titolare della pratica può rispondere a questa comunicazione.');
+  }
+  const cleanReply = replyText.trim().slice(0, 1000);
+  if (!cleanReply) {
+    throw new Error('Scrivi una risposta prima di inviare.');
+  }
+  await updateDoc(doc(db, FINANCING_COMMS_COLLECTION, comm.id), {
+    status: 'RISPOSTO',
+    readBySellerAt: comm.readBySellerAt || serverTimestamp(),
+    sellerReply: cleanReply,
+    sellerRepliedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function markFinancingCommunicationReadByBackOffice(
+  comm: FinancingCommunicationDoc,
+  userProfile: UserProfileDoc
+): Promise<void> {
+  if (!canUserEvaluateFinancingApplication(userProfile, comm.company)) return;
+  const actor = resolveActor(userProfile);
+  await updateDoc(doc(db, FINANCING_COMMS_COLLECTION, comm.id), {
+    readByBackOfficeAt: serverTimestamp(),
+    readByBackOfficeName: actor.name,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function deleteFinancingCommunicationAdmin(commId: string): Promise<void> {
+  await deleteDoc(doc(db, FINANCING_COMMS_COLLECTION, commId));
+}
+
+/**
+ * Legacy-compatible evaluator update wrapper.
  */
 export async function updateFinancingApplicationEvaluation(
   applicationId: string,
@@ -903,7 +1680,7 @@ export async function updateFinancingApplicationEvaluation(
 
 /**
  * Reopens a locked financing practice back to IN_VALUTAZIONE so the seller can modify & re-submit it.
- * Restricted strictly to Enrico Gori (Palmucci) and Bootstrapped Admin (massi.canaccini@gmail.com).
+ * Restricted to authorized company financing evaluators / Back Office referents and Bootstrapped Admin.
  */
 export async function reopenFinancingApplication(
   application: FinancingApplicationDoc,
@@ -911,36 +1688,68 @@ export async function reopenFinancingApplication(
 ): Promise<void> {
   if (!canUserReopenFinancingApplication(userProfile, application)) {
     throw new Error(
-      'Solo Enrico Gori o l’amministratore possono riaprire un’istruttoria bloccata.'
+      'Solo i referenti Finanziamenti / Back Office della società o l’amministratore possono riaprire un’istruttoria bloccata.'
     );
   }
   const actor = resolveActor(userProfile);
   const appRef = doc(db, FINANCING_APPS_COLLECTION, application.id);
-  await updateDoc(appRef, {
+  const eventId = generateId('ftim');
+  const note = `Istruttoria riaperta per modifica da ${actor.name}`.slice(0, 1500);
+
+  const timelineEvent: FinancingTimelineEventDoc = {
+    id: eventId,
+    applicationId: application.id,
+    stepCode: 'RIAPERTA',
+    stepLabel: 'Pratica riaperta per modifica',
+    previousStatus: application.status,
+    newStatus: 'IN_VALUTAZIONE',
+    comment: note,
+    numeroContrattoFinanziamento: application.numeroContrattoFinanziamento || '',
+    actorUid: actor.uid,
+    actorName: actor.name,
+    actorEmail: actor.email,
+    emailRecipient: '',
+    emailDeliveryMode: 'NONE',
+    createdAt: serverTimestamp(),
+  };
+
+  const batch = writeBatch(db);
+  batch.update(appRef, {
     status: 'IN_VALUTAZIONE',
     evaluatedAt: serverTimestamp(),
     evaluatedByUid: actor.uid,
     evaluatedByName: actor.name,
     evaluatedByEmail: actor.email,
-    evaluatorNotes: `Istruttoria riaperta per modifica da ${actor.name}`.slice(0, 1500),
+    evaluatorNotes: note,
+    lastStepCode: 'RIAPERTA',
+    lastStepLabel: 'Pratica riaperta per modifica',
+    lastStepAt: serverTimestamp(),
+    lastStepComment: note,
     updatedAt: serverTimestamp(),
   });
+  batch.set(doc(db, FINANCING_APPS_COLLECTION, application.id, 'timeline', eventId), timelineEvent);
+  await batch.commit();
 }
 
 /**
- * Deletes a practice and all its subcollection documents cleanly, removing GCS objects as well.
+ * Deletes a practice and all its subcollection documents (documents + timeline) cleanly, removing GCS objects as well.
  */
 export async function deleteFinancingApplication(applicationId: string): Promise<void> {
   const docsCol = collection(db, FINANCING_APPS_COLLECTION, applicationId, 'documents');
-  const snap = await getDocs(docsCol);
+  const timelineCol = collection(db, FINANCING_APPS_COLLECTION, applicationId, 'timeline');
+  const [docsSnap, timelineSnap] = await Promise.all([getDocs(docsCol), getDocs(timelineCol)]);
   const gcsPaths: string[] = [];
-  if (!snap.empty) {
+
+  if (!docsSnap.empty || !timelineSnap.empty) {
     const batch = writeBatch(db);
-    snap.docs.forEach((d) => {
+    docsSnap.docs.forEach((d) => {
       const data = d.data() as Partial<FinancingApplicationDocumentDoc>;
       if (typeof data.gcsPath === 'string' && data.gcsPath.trim()) {
         gcsPaths.push(data.gcsPath.trim());
       }
+      batch.delete(d.ref);
+    });
+    timelineSnap.docs.forEach((d) => {
       batch.delete(d.ref);
     });
     await batch.commit();

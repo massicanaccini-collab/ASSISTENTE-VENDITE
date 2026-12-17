@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -21,8 +21,10 @@ import {
   BO_DEFAULT_ACCESSORY_SERVICES,
   BO_FINANZIARIA_OPTIONS,
   BO_GRADO_PARENTELA_OPTIONS,
+  BO_NUOVA_4M_OWN_BRANDS,
   BO_NUOVA_4M_SALE_TYPE_LABELS,
   BO_NUOVA_4M_SALE_TYPE_ORDER,
+  BO_PALMUCCI_NEW_BRANDS,
   BO_PRIMARY_CHANNELS,
   BO_SALE_CHANNEL_LABELS,
   BO_SALE_COMPANY_META,
@@ -46,6 +48,7 @@ import {
   isBackOfficeOwnerAdmin,
   isFiManagerUser,
   isFiPaymentMethod,
+  isPalmucciBrandForNuova4m,
   saveBackOfficeSalesCatalog,
 } from '../../services/backOfficeSalesService';
 import type {
@@ -145,6 +148,19 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
   const showFiSection = formMode === 'fi' && isFiPaymentMethod(draft.modalitaPagamento);
   const isCrossMonthVariation = variationMode === 'cross_month';
   const isSameMonthVariation = variationMode === 'same_month';
+  const forcePalmucciSpaSaleType =
+    isNuova4m && isNew && isPalmucciBrandForNuova4m(draft.marca);
+
+  useEffect(() => {
+    if (!open) return;
+    if (forcePalmucciSpaSaleType && draft.tipoVendita !== 'DOTT_M_PALMUCCI_SPA') {
+      setDraft((prev) =>
+        prev.tipoVendita === 'DOTT_M_PALMUCCI_SPA'
+          ? prev
+          : { ...prev, tipoVendita: 'DOTT_M_PALMUCCI_SPA' }
+      );
+    }
+  }, [open, forcePalmucciSpaSaleType, draft.tipoVendita, setDraft]);
 
   const contractPreview = useMemo(
     () =>
@@ -443,12 +459,15 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
         prev.marca && companyMeta.brands.includes(prev.marca)
           ? prev.marca
           : companyMeta.brands[0] || prev.marca;
+      const shouldForcePalmucci =
+        prev.company === 'NUOVA 4M SRL' && ch === 'NUOVO' && isPalmucciBrandForNuova4m(nextMarca);
       return {
         ...prev,
         canaleVendita: ch,
         tipoUsato: '',
         usatoInCaricoA: '',
         marca: nextMarca,
+        tipoVendita: shouldForcePalmucci ? 'DOTT_M_PALMUCCI_SPA' : prev.tipoVendita,
         disponibilitaVeicolo: ch === 'NUOVO' ? prev.disponibilitaVeicolo || 'STOCK' : '',
         targa: ch === 'NUOVO' && !editingSaleId ? '' : prev.targa,
         campagne: ch === 'KM0' ? [] : prev.campagne,
@@ -749,7 +768,49 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              {/* Codice Fiscale */}
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  Codice Fiscale
+                </label>
+                <input
+                  type="text"
+                  maxLength={32}
+                  disabled={!canEdit}
+                  value={draft.clienteCodiceFiscale || ''}
+                  onChange={(e) =>
+                    setDraft((p) => ({
+                      ...p,
+                      clienteCodiceFiscale: e.target.value.toUpperCase(),
+                    }))
+                  }
+                  placeholder="es. RSSMRA80A01G999X"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs uppercase text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
+                />
+              </div>
+
+              {/* Partita IVA */}
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  Partita IVA
+                </label>
+                <input
+                  type="text"
+                  maxLength={32}
+                  disabled={!canEdit}
+                  value={draft.clientePartitaIva || ''}
+                  onChange={(e) =>
+                    setDraft((p) => ({
+                      ...p,
+                      clientePartitaIva: e.target.value.toUpperCase(),
+                    }))
+                  }
+                  placeholder="es. 01234567890"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs uppercase text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
+                />
+              </div>
+
               {/* Telefono editabile */}
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
@@ -883,20 +944,27 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                     {BO_NUOVA_4M_SALE_TYPE_ORDER.map((st: BackOfficeNuova4mSaleType) => {
                       const activeType = draft.tipoVendita === st;
                       const isPalmucciIntercompany = st === 'DOTT_M_PALMUCCI_SPA';
+                      const blockedByPalmucciBrand =
+                        forcePalmucciSpaSaleType && st === 'VENDITA_DIRETTA';
                       return (
                         <button
                           key={st}
                           type="button"
-                          disabled={!canEdit}
-                          onClick={() => setDraft((p) => ({ ...p, tipoVendita: st }))}
-                          className={`px-3.5 py-2.5 rounded-xl border text-xs font-extrabold tracking-wide transition-all cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2 whitespace-nowrap ${
-                            activeType
-                              ? isPalmucciIntercompany
-                                ? 'bg-[#B00014] text-white border-[#B00014] shadow-xs'
-                                : 'bg-[#0B1F42] text-white border-[#0B1F42] shadow-xs'
-                              : isPalmucciIntercompany
-                                ? 'bg-white text-[#B00014] border-red-200 hover:bg-red-50'
-                                : 'bg-white text-[#0B1F42] border-slate-300 hover:border-[#0B1F42]'
+                          disabled={!canEdit || blockedByPalmucciBrand}
+                          onClick={() => {
+                            if (blockedByPalmucciBrand) return;
+                            setDraft((p) => ({ ...p, tipoVendita: st }));
+                          }}
+                          className={`px-3.5 py-2.5 rounded-xl border text-xs font-extrabold tracking-wide transition-all flex items-center justify-center gap-2 whitespace-nowrap ${
+                            blockedByPalmucciBrand
+                              ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed line-through opacity-70'
+                              : activeType
+                                ? isPalmucciIntercompany
+                                  ? 'bg-[#B00014] text-white border-[#B00014] shadow-xs cursor-pointer disabled:opacity-60'
+                                  : 'bg-[#0B1F42] text-white border-[#0B1F42] shadow-xs cursor-pointer disabled:opacity-60'
+                                : isPalmucciIntercompany
+                                  ? 'bg-white text-[#B00014] border-red-200 hover:bg-red-50 cursor-pointer disabled:opacity-60'
+                                  : 'bg-white text-[#0B1F42] border-slate-300 hover:border-[#0B1F42] cursor-pointer disabled:opacity-60'
                           }`}
                         >
                           <span>{BO_NUOVA_4M_SALE_TYPE_LABELS[st]}</span>
@@ -904,6 +972,13 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                       );
                     })}
                   </div>
+                  {forcePalmucciSpaSaleType && (
+                    <p className="mt-1.5 text-[11px] font-semibold text-[#B00014]">
+                      Brand Nuovo Palmucci S.p.A. ({draft.marca}): attiva automaticamente e in via
+                      esclusiva <strong>Dott. M. Palmucci S.p.A.</strong> (Vendita Diretta non
+                      attivabile).
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -1156,14 +1231,45 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                         required
                         disabled={!canEdit}
                         value={draft.marca}
-                        onChange={(e) => setDraft((p) => ({ ...p, marca: e.target.value }))}
+                        onChange={(e) => {
+                          const nextMarca = e.target.value;
+                          setDraft((p) => ({
+                            ...p,
+                            marca: nextMarca,
+                            tipoVendita:
+                              p.company === 'NUOVA 4M SRL' &&
+                              p.canaleVendita === 'NUOVO' &&
+                              isPalmucciBrandForNuova4m(nextMarca)
+                                ? 'DOTT_M_PALMUCCI_SPA'
+                                : p.tipoVendita,
+                          }));
+                        }}
                         className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
                       >
-                        {companyMeta.brands.map((b) => (
-                          <option key={b} value={b}>
-                            {b} ({getBrandContractCode(b)})
-                          </option>
-                        ))}
+                        {isNuova4m ? (
+                          <>
+                            <optgroup label="Marchi Nuova 4M S.r.l.">
+                              {BO_NUOVA_4M_OWN_BRANDS.map((b) => (
+                                <option key={b} value={b}>
+                                  {b} ({getBrandContractCode(b)})
+                                </option>
+                              ))}
+                            </optgroup>
+                            <optgroup label="Marchi Nuovo Palmucci S.p.A. (solo Dott. M. Palmucci S.p.A.)">
+                              {BO_PALMUCCI_NEW_BRANDS.map((b) => (
+                                <option key={b} value={b}>
+                                  {b} ({getBrandContractCode(b)})
+                                </option>
+                              ))}
+                            </optgroup>
+                          </>
+                        ) : (
+                          companyMeta.brands.map((b) => (
+                            <option key={b} value={b}>
+                              {b} ({getBrandContractCode(b)})
+                            </option>
+                          ))
+                        )}
                         {draft.marca && !companyMeta.brands.includes(draft.marca) && (
                           <option value={draft.marca}>{draft.marca}</option>
                         )}
@@ -1263,8 +1369,12 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                     )}
                   </div>
 
-                  {/* Codice MVS (prima di Modello), Modello, Codice Modello, Allestimento, Codice Allestimento */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                  {/* Codice MVS, Modello, Allestimento (+ Codice Modello / Allestimento solo Palmucci S.p.A.) */}
+                  <div
+                    className={`grid grid-cols-1 sm:grid-cols-2 ${
+                      isNuova4m ? 'lg:grid-cols-3' : 'lg:grid-cols-5'
+                    } gap-3`}
+                  >
                     <div>
                       <label className="block text-[11px] font-bold text-[#0B1F42] mb-1">
                         Codice MVS
@@ -1310,40 +1420,42 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                       />
                     </div>
 
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        Codice Modello
-                      </label>
-                      <input
-                        type="text"
-                        disabled={!canEdit}
-                        list="bo-catalog-model-codes-datalist"
-                        value={draft.codiceModello}
-                        onChange={(e) => {
-                          const val = e.target.value.toUpperCase();
-                          const match = matchingCatalogModels.find(
-                            (m) => (m.codiceModello || '').toUpperCase() === val && val.length > 0
-                          );
-                          if (match) {
-                            setDraft((p) => ({
-                              ...p,
-                              codiceModello: val,
-                              modello: p.modello || match.modello,
-                              codiceMvs: p.codiceMvs || match.codiceMvs || '',
-                            }));
-                          } else {
-                            setDraft((p) => ({ ...p, codiceModello: val }));
-                          }
-                        }}
-                        placeholder="es. 319"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs uppercase text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
-                      />
-                      <datalist id="bo-catalog-model-codes-datalist">
-                        {uniqueCatalogModelCodes.map((code) => (
-                          <option key={code} value={code} />
-                        ))}
-                      </datalist>
-                    </div>
+                    {!isNuova4m && (
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          Codice Modello
+                        </label>
+                        <input
+                          type="text"
+                          disabled={!canEdit}
+                          list="bo-catalog-model-codes-datalist"
+                          value={draft.codiceModello}
+                          onChange={(e) => {
+                            const val = e.target.value.toUpperCase();
+                            const match = matchingCatalogModels.find(
+                              (m) => (m.codiceModello || '').toUpperCase() === val && val.length > 0
+                            );
+                            if (match) {
+                              setDraft((p) => ({
+                                ...p,
+                                codiceModello: val,
+                                modello: p.modello || match.modello,
+                                codiceMvs: p.codiceMvs || match.codiceMvs || '',
+                              }));
+                            } else {
+                              setDraft((p) => ({ ...p, codiceModello: val }));
+                            }
+                          }}
+                          placeholder="es. 319"
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs uppercase text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
+                        />
+                        <datalist id="bo-catalog-model-codes-datalist">
+                          {uniqueCatalogModelCodes.map((code) => (
+                            <option key={code} value={code} />
+                          ))}
+                        </datalist>
+                      </div>
+                    )}
 
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">
@@ -1359,40 +1471,42 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                       />
                     </div>
 
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        Codice Allestimento
-                      </label>
-                      <input
-                        type="text"
-                        disabled={!canEdit}
-                        list="bo-catalog-trim-codes-datalist"
-                        value={draft.codiceAllestimento}
-                        onChange={(e) => {
-                          const val = e.target.value.toUpperCase();
-                          const match = matchingCatalogModels.find(
-                            (m) =>
-                              (m.codiceAllestimento || '').toUpperCase() === val && val.length > 0
-                          );
-                          if (match) {
-                            setDraft((p) => ({
-                              ...p,
-                              codiceAllestimento: val,
-                              allestimento: p.allestimento || match.allestimento,
-                            }));
-                          } else {
-                            setDraft((p) => ({ ...p, codiceAllestimento: val }));
-                          }
-                        }}
-                        placeholder="es. 1.0H-PND"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs uppercase text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
-                      />
-                      <datalist id="bo-catalog-trim-codes-datalist">
-                        {uniqueCatalogTrimCodes.map((code) => (
-                          <option key={code} value={code} />
-                        ))}
-                      </datalist>
-                    </div>
+                    {!isNuova4m && (
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          Codice Allestimento
+                        </label>
+                        <input
+                          type="text"
+                          disabled={!canEdit}
+                          list="bo-catalog-trim-codes-datalist"
+                          value={draft.codiceAllestimento}
+                          onChange={(e) => {
+                            const val = e.target.value.toUpperCase();
+                            const match = matchingCatalogModels.find(
+                              (m) =>
+                                (m.codiceAllestimento || '').toUpperCase() === val && val.length > 0
+                            );
+                            if (match) {
+                              setDraft((p) => ({
+                                ...p,
+                                codiceAllestimento: val,
+                                allestimento: p.allestimento || match.allestimento,
+                              }));
+                            } else {
+                              setDraft((p) => ({ ...p, codiceAllestimento: val }));
+                            }
+                          }}
+                          placeholder="es. 1.0H-PND"
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs uppercase text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none disabled:bg-slate-50"
+                        />
+                        <datalist id="bo-catalog-trim-codes-datalist">
+                          {uniqueCatalogTrimCodes.map((code) => (
+                            <option key={code} value={code} />
+                          ))}
+                        </datalist>
+                      </div>
+                    )}
                   </div>
 
                   {/* Telaio (e Targa solo se NON Nuovo, senza alcun collegamento a CCF) */}
@@ -1937,17 +2051,17 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
             <div className="pt-3 border-t border-slate-100 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="text-xs font-bold text-[#0B1F42]">Esiste Permuta / Reso?</div>
+                  <div className="text-xs font-bold text-[#0B1F42]">Esiste Vettura in Permuta?</div>
                   <div className="text-[11px] text-slate-500">
                     Attiva per inserire brand, modello, targa, data immatricolazione, destinazione
-                    e intestatario reso.
+                    e intestatario della vettura in permuta.
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
                   {(
                     [
                       [false, 'NO'],
-                      [true, 'SÌ — Inserisci Permuta'],
+                      [true, 'SÌ — Inserisci Vettura in Permuta'],
                     ] as const
                   ).map(([val, label]) => (
                     <button
@@ -1981,7 +2095,7 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        Brand Reso
+                        Brand Vettura in Permuta
                       </label>
                       <input
                         type="text"
@@ -1997,7 +2111,7 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
 
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        Modello Reso
+                        Modello Vettura in Permuta
                       </label>
                       <input
                         type="text"
@@ -2013,7 +2127,7 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
 
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        Targa Reso
+                        Targa Vettura in Permuta
                       </label>
                       <input
                         type="text"
@@ -2029,7 +2143,7 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
 
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        Data Imm. Reso
+                        Data Imm. Vettura in Permuta
                       </label>
                       <input
                         type="date"
@@ -2049,7 +2163,7 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 items-end">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        Destinazione Reso
+                        Destinazione Vettura in Permuta
                       </label>
                       <div className="grid grid-cols-2 gap-2">
                         {(['VENDITA', 'ROTTAMAZIONE'] as BackOfficeTradeInDestination[]).map(
@@ -2103,7 +2217,7 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
 
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        Intestatario reso diverso da nuovo?
+                        Intestatario vettura in permuta diverso?
                       </label>
                       <div className="grid grid-cols-2 gap-2">
                         {(
@@ -2164,7 +2278,7 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
 
                       <div>
                         <label className="block text-[11px] font-bold text-[#B00014] mb-1">
-                          Nome e Cognome Intestatario Reso *
+                          Nome e Cognome Intestatario Vettura in Permuta *
                         </label>
                         <input
                           type="text"

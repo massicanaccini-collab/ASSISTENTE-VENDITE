@@ -75,6 +75,8 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
       isDirettoreAmministrativo ||
       userProfile.role === 'resp_nuovo' ||
       userProfile.role === 'resp_usato' ||
+      userProfile.role === 'resp_nuovo_nuova4m' ||
+      userProfile.role === 'resp_usato_nuova4m' ||
       userProfile.role === 'titolare' ||
       userProfile.role === 'back_office' ||
       userProfile.role === 'back_office_palmucci' ||

@@ -388,18 +388,20 @@ export const BackOfficeManualAutoRegModal: React.FC<BackOfficeManualAutoRegModal
                   />
                 </div>
 
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Codice Modello
-                  </label>
-                  <input
-                    type="text"
-                    value={codiceModello}
-                    onChange={(e) => setCodiceModello(e.target.value.toUpperCase())}
-                    placeholder="es. 319"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs uppercase text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none"
-                  />
-                </div>
+                {company !== 'NUOVA 4M SRL' && (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Codice Modello
+                    </label>
+                    <input
+                      type="text"
+                      value={codiceModello}
+                      onChange={(e) => setCodiceModello(e.target.value.toUpperCase())}
+                      placeholder="es. 319"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs uppercase text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none"
+                    />
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
@@ -414,18 +416,20 @@ export const BackOfficeManualAutoRegModal: React.FC<BackOfficeManualAutoRegModal
                   />
                 </div>
 
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Codice Allestimento
-                  </label>
-                  <input
-                    type="text"
-                    value={codiceAllestimento}
-                    onChange={(e) => setCodiceAllestimento(e.target.value.toUpperCase())}
-                    placeholder="es. 1A2"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs uppercase text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none"
-                  />
-                </div>
+                {company !== 'NUOVA 4M SRL' && (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Codice Allestimento
+                    </label>
+                    <input
+                      type="text"
+                      value={codiceAllestimento}
+                      onChange={(e) => setCodiceAllestimento(e.target.value.toUpperCase())}
+                      placeholder="es. 1A2"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs uppercase text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none"
+                    />
+                  </div>
+                )}
               </div>
             </div>
 

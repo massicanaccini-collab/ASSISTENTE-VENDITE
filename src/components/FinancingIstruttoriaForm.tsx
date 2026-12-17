@@ -19,7 +19,10 @@ import {
   User,
   UserPlus,
 } from 'lucide-react';
-import { getFinancingEvaluatorLabelsForCompany } from '../constants/packages';
+import {
+  getFinancingEvaluatorLabelsForCompany,
+  getScopedTradeInCompanies,
+} from '../constants/packages';
 import {
   FINANCING_STATUS_META,
   deleteFinancingApplicationDocument,
@@ -291,6 +294,7 @@ function createEmptyPerson(): IstruttoriaPersonData {
     partitaIva: '',
     telefonoResidenza: '',
     cellulare: '',
+    email: '',
     tipoDocumento: 'PATENTE DI GUIDA',
     numeroDocumento: '',
     documentoRilasciatoIl: '',
@@ -323,6 +327,7 @@ function createEmptyCompany(): IstruttoriaCompanyData {
     numeroRea: '',
     codiceAteco: '',
     telefonoAziendale: '',
+    email: '',
   };
 }
 
@@ -339,6 +344,7 @@ function createEmptySignatory(): IstruttoriaSignatoryData {
     residenzaProv: 'PO',
     residenzaCap: '',
     cellulare: '',
+    email: '',
     cittadinanza: 'Italiana',
     cittadinanzaAltro: '',
     tipoDocumento: 'PATENTE DI GUIDA',
@@ -350,16 +356,32 @@ function createEmptySignatory(): IstruttoriaSignatoryData {
   };
 }
 
+function getScopedDealershipOptions(
+  userProfile: UserProfileDoc
+): Array<FinancingIstruttoriaData['concessionaria']> {
+  const allowedCompanies = new Set(getScopedTradeInCompanies(userProfile));
+  const scoped = DEALERSHIP_OPTIONS.filter((opt) =>
+    allowedCompanies.has(mapConcessionariaToCompany(opt))
+  );
+  return scoped.length > 0 ? scoped : DEALERSHIP_OPTIONS;
+}
+
 function createInitialData(
   userProfile: UserProfileDoc,
   initialConcessionaria?: FinancingIstruttoriaData['concessionaria'],
   initialVehicleType: IstruttoriaVehicleType = 'NUOVO'
 ): FinancingIstruttoriaData {
-  const defaultDealership: FinancingIstruttoriaData['concessionaria'] =
+  const allowedOptions = getScopedDealershipOptions(userProfile);
+  const preferredDefault: FinancingIstruttoriaData['concessionaria'] =
     initialConcessionaria ??
     (userProfile.sede?.toLowerCase().includes('pistoia')
       ? 'Palmucci S.r.l.'
       : 'Dott. M. Palmucci S.p.A.');
+  const defaultDealership: FinancingIstruttoriaData['concessionaria'] = allowedOptions.includes(
+    preferredDefault
+  )
+    ? preferredDefault
+    : allowedOptions[0];
   const defaultBrand = getAllowedIstruttoriaBrands(defaultDealership, initialVehicleType)[0];
 
   return {
@@ -568,7 +590,7 @@ const PersonFieldsSection: React.FC<PersonFieldsSectionProps> = ({
             className={fieldCls(!person.natoIl.trim())}
           />
         </div>
-        <div className="lg:col-span-3">
+        <div className="lg:col-span-2">
           <label className={labelCls}>
             Cellulare <span className="text-[#B00014]">*</span>
           </label>
@@ -580,9 +602,26 @@ const PersonFieldsSection: React.FC<PersonFieldsSectionProps> = ({
             className={fieldCls(!person.cellulare.trim(), 'font-mono')}
           />
         </div>
-        <div className="lg:col-span-2">
+        <div className="lg:col-span-3">
           <label className={labelCls}>
-            Tel. Fisso <span className="text-slate-400 font-normal">(opz.)</span>
+            E-mail {title.toLowerCase().includes('garante') ? <span className="text-slate-400 font-normal">(opz.)</span> : 'Cliente'}
+          </label>
+          <input
+            type="email"
+            value={person.email ?? ''}
+            onChange={(e) => onChange('email', e.target.value.slice(0, 120))}
+            placeholder="nome.cognome@email.it"
+            maxLength={120}
+            className={fieldCls(false)}
+          />
+        </div>
+      </div>
+
+      {/* Row 2b: Telefono Fisso (opzionale) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3.5">
+        <div className="lg:col-span-3">
+          <label className={labelCls}>
+            Tel. Fisso <span className="text-slate-400 font-normal">(opzionale)</span>
           </label>
           <input
             type="tel"
@@ -1008,8 +1047,30 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
   initialConcessionaria,
   initialVehicleType = 'NUOVO',
 }) => {
-  const initialPayload = existingApplication?.payload
-    ? existingApplication.payload
+  const initialPayload: FinancingIstruttoriaData = existingApplication?.payload
+    ? {
+        ...existingApplication.payload,
+        richiedente: {
+          ...createEmptyPerson(),
+          ...existingApplication.payload.richiedente,
+          email: existingApplication.payload.richiedente?.email ?? '',
+        },
+        societa: {
+          ...createEmptyCompany(),
+          ...existingApplication.payload.societa,
+          email: existingApplication.payload.societa?.email ?? '',
+        },
+        firmatario: {
+          ...createEmptySignatory(),
+          ...existingApplication.payload.firmatario,
+          email: existingApplication.payload.firmatario?.email ?? '',
+        },
+        garante: {
+          ...createEmptyPerson(),
+          ...existingApplication.payload.garante,
+          email: existingApplication.payload.garante?.email ?? '',
+        },
+      }
     : createInitialData(userProfile, initialConcessionaria, initialVehicleType);
 
   const initialRateIsPreset = RATE_PLAN_OPTIONS.includes(initialPayload.numeroRate);
@@ -1147,6 +1208,10 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
   const cleanIban = useMemo(() => form.iban.replace(/\s+/g, '').toUpperCase(), [form.iban]);
   const effectiveRate = rateSelect === 'ALTRO' ? customRate.trim() : rateSelect;
   const loggedSellerName = (userProfile.displayName || userProfile.email || '').trim();
+  const visibleDealershipOptions = useMemo(
+    () => getScopedDealershipOptions(userProfile),
+    [userProfile]
+  );
   const visibleBrandOptions = useMemo(
     () => getAllowedIstruttoriaBrands(form.concessionaria, form.veicoloTipo),
     [form.concessionaria, form.veicoloTipo]
@@ -1402,7 +1467,8 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
       const updated = await submitFinancingApplicationForEvaluation(
         savedApp,
         payload,
-        liveDocCounts
+        liveDocCounts,
+        userProfile
       );
       setSavedApp(updated);
       setStatusNotice(
@@ -1485,7 +1551,12 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
             {savedApp && (
               <button
                 type="button"
-                onClick={() => downloadFinancingIstruttoriaPdf(buildCurrentPayload())}
+                onClick={() =>
+                  downloadFinancingIstruttoriaPdf(buildCurrentPayload(), {
+                    protocollo: savedApp.protocollo,
+                    numeroContrattoFinanziamento: savedApp.numeroContrattoFinanziamento,
+                  })
+                }
                 className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-white border border-slate-300 hover:border-[#0B1F42] text-[#0B1F42] text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Printer className="w-4 h-4" />
@@ -1691,7 +1762,7 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
               }}
               className={fieldCls(false)}
             >
-              {DEALERSHIP_OPTIONS.map((opt) => (
+              {visibleDealershipOptions.map((opt) => (
                 <option key={opt} value={opt}>
                   {opt}
                 </option>
@@ -1840,7 +1911,7 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
                   className={fieldCls(!form.societa.codiceFiscale.trim(), 'font-mono uppercase')}
                 />
               </div>
-              <div className="lg:col-span-4">
+              <div className="lg:col-span-2">
                 <label className={labelCls}>
                   Telefono Azienda <span className="text-[#B00014]">*</span>
                 </label>
@@ -1850,6 +1921,19 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
                   onChange={(e) => updateSocieta('telefonoAziendale', e.target.value)}
                   placeholder="0574..."
                   className={fieldCls(!form.societa.telefonoAziendale.trim(), 'font-mono')}
+                />
+              </div>
+              <div className="lg:col-span-2">
+                <label className={labelCls}>
+                  E-mail Aziendale / PEC
+                </label>
+                <input
+                  type="email"
+                  value={form.societa.email ?? ''}
+                  onChange={(e) => updateSocieta('email', e.target.value.slice(0, 120))}
+                  placeholder="info@azienda.it"
+                  maxLength={120}
+                  className={fieldCls(false)}
                 />
               </div>
             </div>
@@ -2045,6 +2129,19 @@ export const FinancingIstruttoriaForm: React.FC<FinancingIstruttoriaFormProps> =
                   />
                 </div>
               )}
+              <div className="lg:col-span-3">
+                <label className={labelCls}>
+                  E-mail Firmatario <span className="text-slate-400 font-normal">(opz.)</span>
+                </label>
+                <input
+                  type="email"
+                  value={form.firmatario.email ?? ''}
+                  onChange={(e) => updateFirmatario('email', e.target.value.slice(0, 120))}
+                  placeholder="firmatario@email.it"
+                  maxLength={120}
+                  className={fieldCls(false)}
+                />
+              </div>
             </div>
 
             {/* Residenza Firmatario */}

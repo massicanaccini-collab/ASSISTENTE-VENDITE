@@ -16,11 +16,11 @@ import {
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
-  isNuova4mCertifierEmail,
-  isPalmucciTradeInPrimaryCertifierEmail,
+  isGlobalCrossCompanyProfile,
+  isNuova4mOnlyProfile,
+  isPalmucciOnlyProfile,
 } from '../constants/packages';
 import { formatEuro } from '../utils/currency';
-import { isBootstrappedAdminEmail } from './firestoreService';
 import type {
   ApprovalSignatureDoc,
   ApproverWhatsAppContactDoc,
@@ -48,6 +48,8 @@ const REVIEWER_ROLES: SuiteRole[] = [
   'titolare',
   'resp_nuovo',
   'resp_usato',
+  'resp_nuovo_nuova4m',
+  'resp_usato_nuova4m',
   'back_office',
   'back_office_palmucci',
   'back_office_nuova4m',
@@ -182,15 +184,7 @@ export function subscribeVgfRequests(
 ): Unsubscribe {
   const path = 'vgf_requests';
   const canReadAllVgf =
-    isBootstrappedAdminEmail(userProfile.email) ||
-    userProfile.role === 'admin' ||
-    userProfile.role === 'titolare' ||
-    userProfile.role === 'direttore_amministrativo' ||
-    userProfile.role === 'resp_nuovo' ||
-    userProfile.role === 'resp_usato' ||
-    userProfile.role === 'back_office' ||
-    userProfile.role === 'back_office_palmucci' ||
-    userProfile.role === 'back_office_nuova4m';
+    isGlobalCrossCompanyProfile(userProfile) || userProfile.role === 'back_office';
 
   if (canReadAllVgf) {
     return onSnapshot(
@@ -215,18 +209,24 @@ export function subscribeVgfRequests(
   let palmucciDocs = new Map<string, VgfRequestDoc>();
   let nuova4mDocs = new Map<string, VgfRequestDoc>();
 
-  const isDirAmmNuova4m = userProfile.role === 'direttore_amministrativo_nuova4m';
-  const isPalmucciScopeRole =
-    !isDirAmmNuova4m && isPalmucciTradeInPrimaryCertifierEmail(userProfile.email);
-  const isNuova4mScopeRole = isDirAmmNuova4m || isNuova4mCertifierEmail(userProfile.email);
+  const isCompanyOnlyNoOwn =
+    userProfile.role === 'direttore_amministrativo_nuova4m' ||
+    userProfile.role === 'back_office_nuova4m' ||
+    userProfile.role === 'back_office_palmucci';
+  const isNuova4mScopeRole = isNuova4mOnlyProfile(userProfile);
+  const isPalmucciScopeRole = !isNuova4mScopeRole && isPalmucciOnlyProfile(userProfile);
 
   const emitMerged = () => {
     const merged = new Map<string, VgfRequestDoc>();
-    if (!isDirAmmNuova4m) {
+    if (!isCompanyOnlyNoOwn) {
       ownDocs.forEach((v, k) => merged.set(k, v));
+    }
+    if (isPalmucciScopeRole) {
       palmucciDocs.forEach((v, k) => merged.set(k, v));
     }
-    nuova4mDocs.forEach((v, k) => merged.set(k, v));
+    if (isNuova4mScopeRole) {
+      nuova4mDocs.forEach((v, k) => merged.set(k, v));
+    }
     const sorted = Array.from(merged.values()).sort(
       (a, b) => timestampToMillis(b.updatedAt) - timestampToMillis(a.updatedAt)
     );
@@ -234,7 +234,7 @@ export function subscribeVgfRequests(
   };
 
   let unsubOwn: Unsubscribe | null = null;
-  if (!isDirAmmNuova4m) {
+  if (!isCompanyOnlyNoOwn) {
     const currentUid = auth.currentUser?.uid || userProfile.uid;
     const qOwn = query(collection(db, 'vgf_requests'), where('venditoreUid', '==', currentUid));
 
@@ -308,15 +308,7 @@ export function subscribeVgfAuditLogs(
   onData: (logs: VgfAuditLogDoc[]) => void
 ): Unsubscribe {
   const canReadAllAudit =
-    isBootstrappedAdminEmail(userProfile.email) ||
-    userProfile.role === 'admin' ||
-    userProfile.role === 'titolare' ||
-    userProfile.role === 'direttore_amministrativo' ||
-    userProfile.role === 'resp_nuovo' ||
-    userProfile.role === 'resp_usato' ||
-    userProfile.role === 'back_office' ||
-    userProfile.role === 'back_office_palmucci' ||
-    userProfile.role === 'back_office_nuova4m';
+    isGlobalCrossCompanyProfile(userProfile) || userProfile.role === 'back_office';
   const colRef = collection(db, 'vgf_requests', requestId, 'audit_log');
 
   if (canReadAllAudit) {
@@ -334,10 +326,8 @@ export function subscribeVgfAuditLogs(
     );
   }
 
-  const isDirAmmNuova4m = userProfile.role === 'direttore_amministrativo_nuova4m';
-  const isPalmucciScopeRole =
-    !isDirAmmNuova4m && isPalmucciTradeInPrimaryCertifierEmail(userProfile.email);
-  const isNuova4mScopeRole = isDirAmmNuova4m || isNuova4mCertifierEmail(userProfile.email);
+  const isNuova4mScopeRole = isNuova4mOnlyProfile(userProfile);
+  const isPalmucciScopeRole = !isNuova4mScopeRole && isPalmucciOnlyProfile(userProfile);
 
   let visibleLogs = new Map<string, VgfAuditLogDoc>();
   let palmucciLogs = new Map<string, VgfAuditLogDoc>();

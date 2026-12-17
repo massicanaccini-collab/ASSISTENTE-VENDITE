@@ -223,12 +223,12 @@ export const OPERATIONAL_MANUAL_SECTIONS: ManualSection[] = [
         rows: [
           [
             'Dott. M. Palmucci S.p.A. / Palmucci S.r.l.',
-            'Enrico Gori (enrico.gori@palmucci.it)',
+            'Enrico Gori (enrico.gori@palmucci.it) · Referenti Back Office Palmucci',
             'Notifica live + badge in Scrivania Suite',
           ],
           [
             'Nuova 4M S.r.l.',
-            'Silvia Bondi (silvia.bondi@nuova4m.it) · Eleonora Bacarelli (eleonora.bacarelli@palmucci.it)',
+            'Silvia Bondi (silvia.bondi@nuova4m.it) · Eleonora Bacarelli (eleonora.bacarelli@palmucci.it) · Referenti Back Office Nuova 4M',
             'Notifica live + badge in Scrivania Suite',
           ],
         ],

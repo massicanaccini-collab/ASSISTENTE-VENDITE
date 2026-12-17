@@ -2,8 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   canBackOfficeRoleHandleCompany,
   isNuova4mBackupCertifierEmail,
+  isNuova4mOnlyProfile,
   isNuova4mPrimaryCertifierEmail,
   isPalmucciTradeInPrimaryCertifierEmail,
+  isRespNuovoNuova4mRole,
+  isRespUsatoNuova4mRole,
 } from '../constants/packages';
 import {
   BACKOFFICE_MESSAGE_DEPARTMENT_LABELS,
@@ -13,9 +16,12 @@ import {
 import {
   canUserEvaluateFinancingApplication,
   subscribeFinancingApplications,
+  subscribeFinancingCommunications,
 } from '../services/financingApplicationService';
+import { isBootstrappedAdminEmail } from '../services/firestoreService';
 import {
   canSellerEditReopenedDiscountSummary,
+  canUserApprovePrintableDiscountSummary,
   canUserCertifyDiscountSummary,
   canUserCertifyUsedDiscountSummary,
   canUserEditDiscountSummary,
@@ -29,6 +35,7 @@ import type {
   BackOfficeMessageDoc,
   DiscountSummaryDoc,
   FinancingApplicationDoc,
+  FinancingCommunicationDoc,
   SuiteModuleView,
   TradeInDoc,
   UserProfileDoc,
@@ -149,6 +156,7 @@ export function useSuiteNotifications({
   const [summaries, setSummaries] = useState<DiscountSummaryDoc[]>([]);
   const [boMessages, setBoMessages] = useState<BackOfficeMessageDoc[]>([]);
   const [financingApps, setFinancingApps] = useState<FinancingApplicationDoc[]>([]);
+  const [financingComms, setFinancingComms] = useState<FinancingCommunicationDoc[]>([]);
   const [vgfRequests, setVgfRequests] = useState<VgfRequestDoc[]>([]);
   const [tradeIns, setTradeIns] = useState<TradeInDoc[]>([]);
   const [readSignatures, setReadSignatures] = useState<Set<string>>(() => new Set());
@@ -175,10 +183,11 @@ export function useSuiteNotifications({
   }, [userProfile?.uid]);
 
   const isBdcOnlyRole = userProfile?.role === 'referente_bdc';
+  const isNotificationsMuted = isBootstrappedAdminEmail(userProfile?.email);
 
-  // Live subscription: Riepilogo Sconti (all active Suite users except Referente BDC)
+  // Live subscription: Riepilogo Sconti (all active Suite users except Referente BDC or muted profile)
   useEffect(() => {
-    if (!userProfile || !userProfile.active || isBdcOnlyRole) {
+    if (!userProfile || !userProfile.active || isBdcOnlyRole || isNotificationsMuted) {
       setSummaries([]);
       return;
     }
@@ -190,11 +199,11 @@ export function useSuiteNotifications({
       }
     );
     return () => unsub();
-  }, [userProfile, isBdcOnlyRole]);
+  }, [userProfile, isBdcOnlyRole, isNotificationsMuted]);
 
   // Live subscription: Certificazione VGF (only if user has VGF access)
   useEffect(() => {
-    if (!userProfile || !userProfile.active || !canUseVgf || isBdcOnlyRole) {
+    if (!userProfile || !userProfile.active || !canUseVgf || isBdcOnlyRole || isNotificationsMuted) {
       setVgfRequests([]);
       return;
     }
@@ -206,11 +215,11 @@ export function useSuiteNotifications({
       }
     );
     return () => unsub();
-  }, [userProfile, canUseVgf, isBdcOnlyRole]);
+  }, [userProfile, canUseVgf, isBdcOnlyRole, isNotificationsMuted]);
 
   // Live subscription: Certificazione Permuta (only if user has Permuta access)
   useEffect(() => {
-    if (!userProfile || !userProfile.active || !canUsePermuta || isBdcOnlyRole) {
+    if (!userProfile || !userProfile.active || !canUsePermuta || isBdcOnlyRole || isNotificationsMuted) {
       setTradeIns([]);
       return;
     }
@@ -222,11 +231,11 @@ export function useSuiteNotifications({
       }
     );
     return () => unsub();
-  }, [userProfile, canUsePermuta, isBdcOnlyRole]);
+  }, [userProfile, canUsePermuta, isBdcOnlyRole, isNotificationsMuted]);
 
-  // Live subscription: Comunicazioni Back Office (all active Suite users except Referente BDC)
+  // Live subscription: Comunicazioni Back Office
   useEffect(() => {
-    if (!userProfile || !userProfile.active || isBdcOnlyRole) {
+    if (!userProfile || !userProfile.active || isBdcOnlyRole || isNotificationsMuted) {
       setBoMessages([]);
       return;
     }
@@ -238,38 +247,49 @@ export function useSuiteNotifications({
       }
     );
     return () => unsub();
-  }, [userProfile, isBdcOnlyRole]);
+  }, [userProfile, isBdcOnlyRole, isNotificationsMuted]);
 
-  // Live subscription: Gestione Finanziamenti (all active Suite users except Referente BDC)
+  // Live subscription: Gestione Finanziamenti & Comunicazione Finanziamenti
   useEffect(() => {
-    if (!userProfile || !userProfile.active || isBdcOnlyRole) {
+    if (!userProfile || !userProfile.active || isBdcOnlyRole || isNotificationsMuted) {
       setFinancingApps([]);
+      setFinancingComms([]);
       return;
     }
-    const unsub = subscribeFinancingApplications(
+    const unsubApps = subscribeFinancingApplications(
       userProfile,
       (items) => setFinancingApps(items),
       () => {
         // Non-blocking in notification center
       }
     );
-    return () => unsub();
-  }, [userProfile, isBdcOnlyRole]);
+    const unsubComms = subscribeFinancingCommunications(
+      userProfile,
+      (items) => setFinancingComms(items),
+      () => {
+        // Non-blocking in notification center
+      }
+    );
+    return () => {
+      unsubApps();
+      unsubComms();
+    };
+  }, [userProfile, isBdcOnlyRole, isNotificationsMuted]);
 
   const reopenedSummaries = useMemo(() => {
-    if (!userProfile) return [];
+    if (!userProfile || isNotificationsMuted) return [];
     return summaries.filter((s) => canSellerEditReopenedDiscountSummary(userProfile, s));
-  }, [summaries, userProfile]);
+  }, [summaries, userProfile, isNotificationsMuted]);
 
   const unreadBackOfficeMessages = useMemo(() => {
-    if (!userProfile) return [];
+    if (!userProfile || isNotificationsMuted) return [];
     return boMessages.filter(
       (m) => m.recipientUid === userProfile.uid && m.status === 'APERTO'
     );
-  }, [boMessages, userProfile]);
+  }, [boMessages, userProfile, isNotificationsMuted]);
 
   const notifications = useMemo<SuiteNotificationItem[]>(() => {
-    if (!userProfile || !userProfile.active) return [];
+    if (!userProfile || !userProfile.active || isNotificationsMuted) return [];
     const nowMs = Date.now();
     const cutoffMs = nowMs - NEWS_WINDOW_MS;
     const items: SuiteNotificationItem[] = [];
@@ -368,13 +388,20 @@ export function useSuiteNotifications({
           timestampMs: ts,
           read: false,
         });
-      } else if (isRecent && isOwn && (f.status === 'APPROVATA' || f.status === 'RESPINTA' || f.status === 'IN_LAVORAZIONE')) {
-        const sig = `fin:status:${f.id}:${f.status}:${timestampToMillis(f.evaluatedAt) || ts}`;
+      } else if (
+        isRecent &&
+        isOwn &&
+        (f.status === 'APPROVATA' ||
+          f.status === 'RESPINTA' ||
+          f.status === 'ANNULLATA' ||
+          f.status === 'IN_LAVORAZIONE')
+      ) {
+        const sig = `fin:status:${f.id}:${f.status}:${timestampToMillis(f.lastStepAt || f.evaluatedAt) || ts}`;
         items.push({
           id: `fin-status-${f.id}`,
           signature: sig,
           kind: 'news',
-          priority: f.status === 'RESPINTA' ? 'urgent' : 'normal',
+          priority: f.status === 'RESPINTA' || f.status === 'ANNULLATA' ? 'urgent' : 'normal',
           module: 'gestione_finanziamenti',
           moduleLabel: 'Gestione Finanziamenti',
           title:
@@ -382,10 +409,65 @@ export function useSuiteNotifications({
               ? `Finanziamento approvato: ${f.protocollo}`
               : f.status === 'RESPINTA'
                 ? `Finanziamento respinto: ${f.protocollo}`
-                : `Finanziamento in lavorazione: ${f.protocollo}`,
-          subtitle: f.evaluatorNotes ? `${f.clienteLabel} · ${f.evaluatorNotes}` : summaryLine,
+                : f.status === 'ANNULLATA'
+                  ? `Finanziamento annullato: ${f.protocollo}`
+                  : `Finanziamento in lavorazione: ${f.protocollo}`,
+          subtitle:
+            f.lastStepComment || f.evaluatorNotes
+              ? `${f.clienteLabel} · ${f.lastStepComment || f.evaluatorNotes}`
+              : summaryLine,
           timestampMs: ts,
           read: readSignatures.has(sig),
+        });
+      }
+    });
+
+    // -----------------------------------------------------------------------
+    // 0.6 COMUNICAZIONE FINANZIAMENTI (Variazioni step & comunicazioni)
+    // -----------------------------------------------------------------------
+    financingComms.forEach((c) => {
+      const ts = timestampToMillis(c.updatedAt) || timestampToMillis(c.createdAt) || 0;
+      const isSellerRecipient = c.sellerUid === userProfile.uid;
+      const isBoRecipient =
+        c.notifyBackOffice &&
+        c.senderUid !== userProfile.uid &&
+        !c.readByBackOfficeAt &&
+        canUserEvaluateFinancingApplication(userProfile, c.company);
+
+      if (isSellerRecipient && c.status === 'NON_LETTA') {
+        items.push({
+          id: `fcom-seller-${c.id}`,
+          signature: `fcom:seller:${c.id}`,
+          kind: 'action',
+          priority:
+            c.newStatus === 'INTEGRAZIONE_RICHIESTA' ||
+            c.newStatus === 'RESPINTA' ||
+            c.newStatus === 'ANNULLATA'
+              ? 'urgent'
+              : 'normal',
+          module: 'gestione_finanziamenti',
+          moduleLabel: 'Comunicazione Finanziamenti',
+          title: `${c.stepLabel} · ${c.protocollo}`,
+          subtitle: c.comment
+            ? `${c.clienteLabel} — ${c.comment}`
+            : `${c.clienteLabel} · ${c.veicoloLabel}`,
+          timestampMs: ts,
+          read: false,
+        });
+      } else if (isBoRecipient) {
+        items.push({
+          id: `fcom-bo-${c.id}`,
+          signature: `fcom:bo:${c.id}`,
+          kind: 'action',
+          priority: 'normal',
+          module: 'gestione_finanziamenti',
+          moduleLabel: 'Comunicazione Finanziamenti',
+          title: `Comunicazione Finanziamento (${c.protocollo}): ${c.stepLabel}`,
+          subtitle: `${c.clienteLabel} · Venditore: ${c.sellerName}${
+            c.comment ? ` — ${c.comment}` : ''
+          }`,
+          timestampMs: ts,
+          read: false,
         });
       }
     });
@@ -509,6 +591,30 @@ export function useSuiteNotifications({
         emittedAction = true;
       }
 
+      // Nuova 4M Back Office print-approval action after certification
+      if (
+        !emittedAction &&
+        s.company === 'NUOVA 4M SRL' &&
+        s.status === 'CERTIFICATO' &&
+        !s.printableApprovedByBackOffice &&
+        !s.isFrozen &&
+        canUserApprovePrintableDiscountSummary(userProfile, s)
+      ) {
+        items.push({
+          id: `rs-n4m-print-${s.id}`,
+          signature: `rs:n4m_print:${s.id}:${s.certificateCode || s.revisionCount}`,
+          kind: 'action',
+          priority: 'urgent',
+          module: 'riepilogo_sconti',
+          moduleLabel: 'Riepiloghi Sconti',
+          title: `Abilita stampa PDF (Nuova 4M): ${s.protocollo}`,
+          subtitle: `${labelLine} · Certificato — pronto per sblocco stampa Back Office Nuova 4M`,
+          timestampMs: ts,
+          read: false,
+        });
+        emittedAction = true;
+      }
+
       // News updates for Riepiloghi Sconti (last 14 days, if no action already emitted for this doc)
       if (!emittedAction && isRecent) {
         const isOwn = s.sellerUid === userProfile.uid;
@@ -530,7 +636,11 @@ export function useSuiteNotifications({
             read: readSignatures.has(sig),
           });
         } else if (s.status === 'CERTIFICATO' && (isOwn || isRelevantBo || isExecutive)) {
-          const sig = `rs:cert:${s.id}:${s.certificateCode || ts}`;
+          const isNuova4mWaitingPrint =
+            s.company === 'NUOVA 4M SRL' && !s.printableApprovedByBackOffice;
+          const sig = `rs:cert:${s.id}:${s.certificateCode || ts}:${
+            s.printableApprovedByBackOffice ? 'print' : 'cert'
+          }`;
           items.push({
             id: `rs-cert-${s.id}`,
             signature: sig,
@@ -538,9 +648,11 @@ export function useSuiteNotifications({
             priority: 'normal',
             module: 'riepilogo_sconti',
             moduleLabel: 'Riepiloghi Sconti',
-            title: isRelevantBo
-              ? `Pronto per stampa PDF (${sectionTag}): ${s.protocollo}`
-              : `Riepilogo ${sectionTag} certificato: ${s.protocollo}`,
+            title: isNuova4mWaitingPrint
+              ? `Riepilogo ${sectionTag} certificato (in attesa stampa BO Nuova 4M): ${s.protocollo}`
+              : isRelevantBo
+                ? `Pronto per stampa PDF (${sectionTag}): ${s.protocollo}`
+                : `Riepilogo ${sectionTag} certificato e stampabile: ${s.protocollo}`,
             subtitle: `${labelLine}${s.certifiedByName ? ` · Firma: ${s.certifiedByName}` : ''}`,
             timestampMs: ts,
             read: readSignatures.has(sig),
@@ -561,7 +673,11 @@ export function useSuiteNotifications({
             timestampMs: ts,
             read: readSignatures.has(sig),
           });
-        } else if (s.status === 'IN_VERIFICA_BO' && isExecutive) {
+        } else if (
+          (s.status === 'IN_VERIFICA_BO' ||
+            (s.status === 'IN_ATTESA' && s.company === 'NUOVA 4M SRL')) &&
+          isExecutive
+        ) {
           const sig = `rs:new:${s.id}:${s.revisionCount}`;
           items.push({
             id: `rs-new-${s.id}`,
@@ -595,16 +711,18 @@ export function useSuiteNotifications({
         (v.stato === 'IN_ATTESA' || v.stato === 'PARZIALE' || v.stato === 'RETTIFICA_RICHIESTA') &&
         v.approvazioneNuovo?.stato === 'IN_ATTESA' &&
         (isNuova4m
-          ? isNuova4mBackupCertifierEmail(userProfile.email)
-          : userProfile.role === 'resp_nuovo');
+          ? isNuova4mBackupCertifierEmail(userProfile.email) ||
+            isRespNuovoNuova4mRole(userProfile.role)
+          : userProfile.role === 'resp_nuovo' && !isNuova4mOnlyProfile(userProfile));
 
       const needsMyUsatoSign =
         !v.congelato &&
         (v.stato === 'IN_ATTESA' || v.stato === 'PARZIALE' || v.stato === 'RETTIFICA_RICHIESTA') &&
         v.approvazioneUsato?.stato === 'IN_ATTESA' &&
         (isNuova4m
-          ? isNuova4mPrimaryCertifierEmail(userProfile.email)
-          : userProfile.role === 'resp_usato' ||
+          ? isNuova4mPrimaryCertifierEmail(userProfile.email) ||
+            isRespUsatoNuova4mRole(userProfile.role)
+          : (userProfile.role === 'resp_usato' && !isNuova4mOnlyProfile(userProfile)) ||
             isPalmucciTradeInPrimaryCertifierEmail(userProfile.email));
 
       let emittedAction = false;
@@ -653,7 +771,10 @@ export function useSuiteNotifications({
 
       if (!emittedAction && isRecent) {
         const isOwn = v.venditoreUid === userProfile.uid;
-        if (v.congelato && (isOwn || isBackOffice || isExecutive)) {
+        const isRelevantBo =
+          isBackOffice &&
+          canBackOfficeRoleHandleCompany(userProfile.role, v.azienda || 'PALMUCCI SPA');
+        if (v.congelato && (isOwn || isRelevantBo || isExecutive)) {
           const sig = `vgf:frozen:${v.id}:${timestampToMillis(v.congelatoIl)}`;
           items.push({
             id: `vgf-frozen-${v.id}`,
@@ -667,7 +788,7 @@ export function useSuiteNotifications({
             timestampMs: ts,
             read: readSignatures.has(sig),
           });
-        } else if (v.stato === 'CERTIFICATO' && (isOwn || isBackOffice || isExecutive)) {
+        } else if (v.stato === 'CERTIFICATO' && (isOwn || isRelevantBo || isExecutive)) {
           const sig = `vgf:cert:${v.id}:${timestampToMillis(v.dataCertificazioneFinale) || ts}`;
           items.push({
             id: `vgf-cert-${v.id}`,
@@ -681,7 +802,7 @@ export function useSuiteNotifications({
             timestampMs: ts,
             read: readSignatures.has(sig),
           });
-        } else if (v.stato === 'RESPINTO' && (isOwn || isBackOffice || isExecutive)) {
+        } else if (v.stato === 'RESPINTO' && (isOwn || isRelevantBo || isExecutive)) {
           const sig = `vgf:rej:${v.id}:${ts}`;
           items.push({
             id: `vgf-rej-${v.id}`,
@@ -697,7 +818,7 @@ export function useSuiteNotifications({
           });
         } else if (
           (v.stato === 'IN_ATTESA' || v.stato === 'PARZIALE') &&
-          (isBackOffice || isExecutive)
+          (isRelevantBo || isExecutive)
         ) {
           const sig = `vgf:pending:${v.id}:${v.stato}`;
           items.push({
@@ -750,7 +871,9 @@ export function useSuiteNotifications({
 
       if (!emittedAction && isRecent) {
         const isOwn = t.sellerUid === userProfile.uid;
-        if (t.isFrozen && (isOwn || isBackOffice || isExecutive)) {
+        const isRelevantBo =
+          isBackOffice && canBackOfficeRoleHandleCompany(userProfile.role, t.company);
+        if (t.isFrozen && (isOwn || isRelevantBo || isExecutive)) {
           const sig = `ti:frozen:${t.id}:${toMillisSafe(t.frozenAt)}`;
           items.push({
             id: `ti-frozen-${t.id}`,
@@ -764,7 +887,7 @@ export function useSuiteNotifications({
             timestampMs: ts,
             read: readSignatures.has(sig),
           });
-        } else if (t.status === 'CERTIFICATO' && (isOwn || isBackOffice || isExecutive)) {
+        } else if (t.status === 'CERTIFICATO' && (isOwn || isRelevantBo || isExecutive)) {
           const sig = `ti:cert:${t.id}:${t.certificateCode || ts}`;
           items.push({
             id: `ti-certified-${t.id}`,
@@ -780,7 +903,7 @@ export function useSuiteNotifications({
             timestampMs: ts,
             read: readSignatures.has(sig),
           });
-        } else if (t.status === 'IN ATTESA' && (isBackOffice || isExecutive)) {
+        } else if (t.status === 'IN ATTESA' && (isRelevantBo || isExecutive)) {
           const sig = `ti:new:${t.id}`;
           items.push({
             id: `ti-new-${t.id}`,
@@ -828,9 +951,11 @@ export function useSuiteNotifications({
     });
   }, [
     userProfile,
+    isNotificationsMuted,
     summaries,
     boMessages,
     financingApps,
+    financingComms,
     vgfRequests,
     tradeIns,
     isSuiteAdmin,
@@ -840,7 +965,10 @@ export function useSuiteNotifications({
 
   // Real-time live toast whenever a brand-new notification arrives AFTER initial hydration
   useEffect(() => {
-    if (!userProfile?.uid) return;
+    if (!userProfile?.uid || isNotificationsMuted) {
+      setLiveToast(null);
+      return;
+    }
     if (!hydratedRef.current) {
       notifications.forEach((n) => seenSignaturesRef.current.add(n.signature));
       return;
@@ -860,7 +988,7 @@ export function useSuiteNotifications({
         setLiveToast(null);
       }, 7500);
     }
-  }, [notifications, userProfile?.uid]);
+  }, [notifications, userProfile?.uid, isNotificationsMuted]);
 
   useEffect(() => {
     return () => {

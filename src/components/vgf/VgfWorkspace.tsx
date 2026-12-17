@@ -20,9 +20,11 @@ import {
   VGF_STATUS_META,
   VGF_TYPE_META,
   VGF_TYPE_ORDER,
+  getScopedTradeInCompanies,
   getSuiteCompanyMeta,
   getVgfFormulaAlert,
   isNuova4mBackupCertifierEmail,
+  isNuova4mOnlyProfile,
   isNuova4mPrimaryCertifierEmail,
   isPalmucciTradeInPrimaryCertifierEmail,
 } from '../../constants/packages';
@@ -104,6 +106,11 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
 
   const isAdmin = userProfile.role === 'admin';
   const isDirAmmNuova4m = userProfile.role === 'direttore_amministrativo_nuova4m';
+  const isNuova4mUser = isNuova4mOnlyProfile(userProfile);
+  const scopedCompanies = useMemo(() => {
+    const allowed = new Set(getScopedTradeInCompanies(userProfile));
+    return TRADE_IN_COMPANIES.filter((c) => allowed.has(c.value));
+  }, [userProfile]);
   const canDeleteTestRows = isBootstrappedAdminEmail(userProfile.email);
   const canCreate =
     userProfile.role !== 'titolare' &&
@@ -113,13 +120,19 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
     userProfile.role !== 'back_office' &&
     userProfile.role !== 'back_office_palmucci' &&
     userProfile.role !== 'back_office_nuova4m';
-  const canEditWaNuovo = isAdmin || userProfile.role === 'resp_nuovo';
+  const canEditWaNuovo = isAdmin || (userProfile.role === 'resp_nuovo' && !isNuova4mUser);
   const canEditWaUsato =
     isAdmin ||
-    userProfile.role === 'resp_usato' ||
+    (userProfile.role === 'resp_usato' && !isNuova4mUser) ||
     isPalmucciTradeInPrimaryCertifierEmail(userProfile.email);
-  const canEditWaMuffi = isAdmin || isNuova4mPrimaryCertifierEmail(userProfile.email);
-  const canEditWaParenti = isAdmin || isNuova4mBackupCertifierEmail(userProfile.email);
+  const canEditWaMuffi =
+    isAdmin ||
+    isNuova4mPrimaryCertifierEmail(userProfile.email) ||
+    userProfile.role === 'resp_usato_nuova4m';
+  const canEditWaParenti =
+    isAdmin ||
+    isNuova4mBackupCertifierEmail(userProfile.email) ||
+    userProfile.role === 'resp_nuovo_nuova4m';
   const canOpenWaModal = canEditWaNuovo || canEditWaUsato || canEditWaMuffi || canEditWaParenti;
 
   useEffect(() => {
@@ -407,9 +420,9 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
           </div>
 
           <div className="md:col-span-3">
-            {isDirAmmNuova4m ? (
+            {scopedCompanies.length === 1 ? (
               <div className="w-full px-3 py-2 text-xs font-bold bg-blue-50 border border-blue-200 rounded-lg text-[#0B1F42]">
-                Nuova 4M S.r.l. (esclusivo)
+                {scopedCompanies[0].label} (esclusivo)
               </div>
             ) : (
               <select
@@ -417,8 +430,8 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
                 onChange={(e) => setCompanyFilter(e.target.value as TradeInCompany | 'ALL')}
                 className="w-full px-3 py-2 text-xs font-semibold bg-[#F8FAFC] border border-slate-300 rounded-lg text-slate-700"
               >
-                <option value="ALL">Tutte le aziende (3)</option>
-                {TRADE_IN_COMPANIES.map((c) => (
+                <option value="ALL">Tutte le aziende ({scopedCompanies.length})</option>
+                {scopedCompanies.map((c) => (
                   <option key={c.value} value={c.value}>
                     {c.label}
                   </option>

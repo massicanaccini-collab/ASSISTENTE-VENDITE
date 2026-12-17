@@ -32,6 +32,7 @@ import {
   createEmptyCampaignItem,
   deleteBackOfficeSale,
   exportBackOfficeSalesToExcel,
+  getAllowedBackOfficeSaleChannels,
   getAllowedBackOfficeSaleCompanies,
   getAutoImmatricolazioneLabel,
   getCampaignIncassiList,
@@ -42,6 +43,7 @@ import {
   isManualImmatricolazione,
   isSoldKm0Contract,
   isStornoContract,
+  matchesBackOfficeSaleSearch,
   subscribeBackOfficeSales,
   updateBackOfficeSaleCampaigns,
 } from '../../services/backOfficeSalesService';
@@ -97,6 +99,10 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
     () => getAllowedBackOfficeSaleCompanies(userProfile),
     [userProfile]
   );
+  const allowedChannels = useMemo(
+    () => getAllowedBackOfficeSaleChannels(userProfile),
+    [userProfile]
+  );
   const [activeCompany, setActiveCompany] = useState<BackOfficeSaleCompany>(
     allowedCompanies[0] || 'PALMUCCI SPA'
   );
@@ -150,6 +156,11 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
   }, [allowedCompanies, activeCompany]);
 
   useEffect(() => {
+    if (!allowedCompanies.includes(activeCompany)) {
+      setSales([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setLoadError(null);
     setSelectedSaleId(null);
@@ -171,7 +182,7 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
       }
     );
     return () => unsub();
-  }, [activeCompany]);
+  }, [activeCompany, allowedCompanies]);
 
   const canEditActiveCompany = canEditBackOfficeSaleForCompany(userProfile, activeCompany);
   const isOwnerAdmin = useMemo(() => isBackOfficeOwnerAdmin(userProfile), [userProfile]);
@@ -206,8 +217,13 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
   // Exclude storni negativi, reversed contracts, Usato sales, and sold KM0 contracts
   // (keeps Nuovo contracts and KM0/Demo auto-registrations)
   const activeSales = useMemo(
-    () => sales.filter((s) => isEligibleForCampaignsCollection(s)),
-    [sales]
+    () =>
+      sales.filter(
+        (s) =>
+          isEligibleForCampaignsCollection(s) &&
+          (!allowedChannels || allowedChannels.includes(s.canaleVendita))
+      ),
+    [sales, allowedChannels]
   );
 
   const selectedSale = useMemo(
@@ -228,19 +244,9 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
   }, [selectedSale, hasUnsavedMetaChanges]);
 
   const recallSuggestions = useMemo(() => {
-    const q = recallInput.trim().toUpperCase();
-    if (!q) return [];
+    if (!recallInput.trim()) return [];
     return activeSales
-      .filter((s) => {
-        const cmpCodes = s.campagne.map((c) => c.codiceCampagna).join(' ').toUpperCase();
-        return (
-          s.numeroContratto.toUpperCase().includes(q) ||
-          s.clienteNome.toUpperCase().includes(q) ||
-          (s.targa || '').toUpperCase().includes(q) ||
-          (s.telaio || '').toUpperCase().includes(q) ||
-          cmpCodes.includes(q)
-        );
-      })
+      .filter((s) => matchesBackOfficeSaleSearch(s, recallInput))
       .slice(0, 8);
   }, [activeSales, recallInput]);
 
@@ -280,12 +286,7 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
       return;
     }
 
-    const partial = activeSales.filter(
-      (s) =>
-        s.numeroContratto.toUpperCase().includes(needle) ||
-        s.clienteNome.toUpperCase().includes(needle) ||
-        (s.targa || '').toUpperCase().includes(needle)
-    );
+    const partial = activeSales.filter((s) => matchesBackOfficeSaleSearch(s, recallInput));
     if (partial.length === 1) {
       handleSelectSale(partial[0], false);
       return;
@@ -595,6 +596,7 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
       if (monthFilter !== 'ALL' && s.meseCompetenza !== monthFilter) return false;
 
       if (!q) return true;
+      if (matchesBackOfficeSaleSearch(s, searchQuery)) return true;
       const cmpText = s.campagne
         .map((c) => {
           const trancheDocs = getCampaignIncassiList(c)
@@ -609,13 +611,6 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
         .join(' ');
 
       return [
-        s.numeroContratto,
-        s.clienteNome,
-        s.marca,
-        s.modello,
-        s.targa,
-        s.telaio,
-        s.venditoreNome,
         getAutoImmatricolazioneLabel(s),
         isManualImmatricolazione(s) ? 'Immatricolato Manuale Fuori Venduto' : '',
         cmpText,
@@ -759,7 +754,7 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
                     setRecallInput(e.target.value.toUpperCase());
                     setRecallError(null);
                   }}
-                  placeholder="Digita numero contratto (es. 2026VNFI0001), cliente, targa, telaio o codice campagna..."
+                  placeholder="Cerca n° contratto, cognome/nome, telaio, targa, cod. fiscale, P.IVA o codice campagna..."
                   className="w-full pl-10 pr-9 py-2.5 rounded-xl border border-slate-300 bg-white font-mono text-sm font-bold uppercase text-[#0B1F42] placeholder:font-sans placeholder:normal-case placeholder:font-normal focus:outline-none focus:border-[#0B1F42]"
                 />
                 {recallInput && (
@@ -1699,7 +1694,7 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filtra per contratto, cliente, codice, doc. fiscale..."
+                placeholder="Cerca n° contratto, cognome/nome, telaio, targa, CF o P.IVA..."
                 className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-[#0B1F42]"
               />
             </div>

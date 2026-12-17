@@ -35,10 +35,12 @@ import { canUserManageBackOfficeMessages } from '../../services/backOfficeMessag
 import { BackOfficeMessageComposerModal } from '../backoffice/BackOfficeMessageComposerModal';
 import { isBootstrappedAdminEmail } from '../../services/firestoreService';
 import {
+  approveDiscountSummaryPrintableByBackOffice,
   buildRiepilogoCertificationPdfMeta,
   buildRiepilogoNuova4mUsatoSollecitoUrl,
   buildRiepilogoPalmucciUsatoSollecitoUrls,
   buildRiepilogoWhatsAppUrl,
+  canUserApprovePrintableDiscountSummary,
   canUserCertifyDiscountSummary,
   canUserCertifyUsedDiscountSummary,
   canUserEditDiscountSummary,
@@ -142,10 +144,16 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
   const canEditBO = canUserEditDiscountSummary(userProfile, summary.company);
   const canReopenForSeller = canUserReopenDiscountSummaryForSeller(userProfile, summary);
   const canSendBoMessage = canUserManageBackOfficeMessages(userProfile);
+  const canApprovePrintable = canUserApprovePrintableDiscountSummary(userProfile, summary);
   const canPrintPdf = canUserPrintCertifiedDiscountSummary(userProfile, summary);
   const canFreeze = canUserFreezeDiscountSummary(userProfile);
   const isOwnerAdmin = isBootstrappedAdminEmail(userProfile.email);
   const isNuova4mCompany = summary.company === 'NUOVA 4M SRL';
+  const awaitingNuova4mBoPrintUnlock =
+    isNuova4mCompany &&
+    summary.status === 'CERTIFICATO' &&
+    !summary.isFrozen &&
+    summary.printableApprovedByBackOffice !== true;
   const boTeamLabel = getBackOfficeTeamLabel(summary.company);
   const certifierRoleLabel = isNuova4mCompany
     ? 'Resp. Vendite Nuova 4M (M. Parenti)'
@@ -209,7 +217,9 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
       const res = await certifyDiscountSummary(summary, userProfile, certifierNotes);
       setActionSuccess(
         res.completed
-          ? `Documento certificato con firma digitale (${res.certificateCode} · ${res.digitalSignatureCode}). Ora il Back Office può stampare il PDF ufficiale.`
+          ? isNuova4mCompany
+            ? `Documento certificato con firma digitale (${res.certificateCode} · ${res.digitalSignatureCode}). Ora il Back Office Nuova 4M può abilitarlo alla stampa PDF.`
+            : `Documento certificato con firma digitale (${res.certificateCode} · ${res.digitalSignatureCode}). Ora il Back Office può stampare il PDF ufficiale.`
           : `Firma digitale Resp. Vendite Nuovo apposta (${res.digitalSignatureCode}). In attesa della firma del Referente Usato (${usedCertifierFullLabel}) per completare la certificazione.`
       );
       setCertifierNotes('');
@@ -228,13 +238,33 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
       const res = await certifyDiscountSummaryUsed(summary, userProfile, usedCertNotes);
       setActionSuccess(
         res.completed
-          ? `Doppia certificazione completata con firma Referente Usato (${res.certificateCode} · ${res.digitalSignatureCode}). Ora il Back Office può stampare il PDF ufficiale.`
+          ? isNuova4mCompany
+            ? `Doppia certificazione completata con firma Referente Usato (${res.certificateCode} · ${res.digitalSignatureCode}). Ora il Back Office Nuova 4M può abilitarlo alla stampa PDF.`
+            : `Doppia certificazione completata con firma Referente Usato (${res.certificateCode} · ${res.digitalSignatureCode}). Ora il Back Office può stampare il PDF ufficiale.`
           : `Firma digitale Referente Usato apposta (${res.digitalSignatureCode}). In attesa della firma del Resp. Vendite Nuovo (${waRecipient.name}) per completare la certificazione.`
       );
       setUsedCertNotes('');
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : 'Errore durante la certificazione lato Usato.'
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleApprovePrintable = async () => {
+    setActionError(null);
+    setActionSuccess(null);
+    setBusyAction('approve_print');
+    try {
+      await approveDiscountSummaryPrintableByBackOffice(summary, userProfile);
+      setActionSuccess(
+        'Documento reso ufficialmente stampabile dal Back Office Nuova 4M. Ora è possibile scaricare e stampare il PDF certificato.'
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Errore durante l’abilitazione alla stampa.'
       );
     } finally {
       setBusyAction(null);
@@ -546,25 +576,45 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 </div>
               </div>
 
-              {canPrintPdf ? (
-                <button
-                  type="button"
-                  onClick={handleDownloadCertifiedPdf}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors cursor-pointer shrink-0 shadow-sm"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>Stampa / Scarica PDF Certificato</span>
-                </button>
-              ) : (
-                <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-emerald-200 text-[11px] font-semibold text-slate-600 shrink-0">
-                  <Lock className="w-3.5 h-3.5 text-slate-500" />
-                  <span>
-                    {summary.isFrozen
-                      ? 'Stampa bloccata (pratica congelata)'
-                      : 'Sola lettura · Stampa PDF riservata al Back Office'}
-                  </span>
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {canApprovePrintable && (
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={handleApprovePrintable}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0B1F42] hover:bg-[#16356B] text-white text-xs font-bold transition-colors cursor-pointer shadow-sm disabled:opacity-50"
+                  >
+                    {busyAction === 'approve_print' ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <FileCheck2 className="w-4 h-4" />
+                    )}
+                    <span>Rendi Stampabile PDF (BO Nuova 4M)</span>
+                  </button>
+                )}
+
+                {canPrintPdf ? (
+                  <button
+                    type="button"
+                    onClick={handleDownloadCertifiedPdf}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors cursor-pointer shadow-sm"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Stampa / Scarica PDF Certificato</span>
+                  </button>
+                ) : !canApprovePrintable ? (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-emerald-200 text-[11px] font-semibold text-slate-600">
+                    <Lock className="w-3.5 h-3.5 text-slate-500" />
+                    <span>
+                      {summary.isFrozen
+                        ? 'Stampa bloccata (pratica congelata)'
+                        : awaitingNuova4mBoPrintUnlock
+                          ? 'In attesa abilitazione stampa dal Back Office Nuova 4M'
+                          : 'Sola lettura · Stampa PDF riservata al Back Office'}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
             </div>
           )}
 
@@ -1945,13 +1995,14 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
               </div>
             )}
 
-          {/* 2. Back Office / Owner Operational Panel (Modify, Send to Certifiers, Independent Reopen, Independent Messaging, Print PDF) */}
-          {(canEditBO || canSendBoMessage) && (
+          {/* 2. Back Office / Owner / Nuova 4M Certifier Reopen Operational Panel */}
+          {(canEditBO || canSendBoMessage || canReopenForSeller || canApprovePrintable) && (
             <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <div className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
-                    Operazioni Riservate · {canEditBO ? boTeamLabel : 'Direzione / Admin'}
+                    Operazioni Riservate ·{' '}
+                    {canEditBO ? boTeamLabel : canReopenForSeller && isNuova4mCompany ? 'Controllo & Verifica Nuova 4M' : 'Direzione / Admin'}
                   </div>
                   <p className="text-xs text-slate-600 mt-0.5">
                     {canEditBO ? (
@@ -2057,6 +2108,22 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                   </button>
                 )}
 
+                {canApprovePrintable && (
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={handleApprovePrintable}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0B1F42] hover:bg-[#16356B] text-white text-xs font-bold transition-colors cursor-pointer shadow-sm disabled:opacity-50"
+                  >
+                    {busyAction === 'approve_print' ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <FileCheck2 className="w-4 h-4" />
+                    )}
+                    <span>Rendi Stampabile PDF (BO Nuova 4M)</span>
+                  </button>
+                )}
+
                 {canEditBO &&
                   (canPrintPdf ? (
                     <button
@@ -2067,16 +2134,18 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                       <Download className="w-4 h-4" />
                       <span>Stampa PDF Certificato</span>
                     </button>
-                  ) : (
+                  ) : !canApprovePrintable ? (
                     <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 text-[11px] font-semibold text-slate-500">
                       <Lock className="w-3.5 h-3.5" />
                       <span>
                         {summary.isFrozen
                           ? 'Stampa disabilitata: pratica congelata'
-                          : 'Stampa PDF abilitata solo dopo certificazione'}
+                          : awaitingNuova4mBoPrintUnlock
+                            ? 'In attesa abilitazione stampa BO Nuova 4M'
+                            : 'Stampa PDF abilitata solo dopo certificazione'}
                       </span>
                     </span>
-                  ))}
+                  ) : null)}
 
                 {canEditBO &&
                   summary.status === 'IN_ATTESA' &&

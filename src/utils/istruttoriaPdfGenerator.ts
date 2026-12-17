@@ -81,7 +81,17 @@ function clampToWidth(doc: jsPDF, text: string, maxWidth: number): string {
   return `${out.trim()}...`;
 }
 
-function drawExecutiveHeader(doc: jsPDF, data: FinancingIstruttoriaData, isContinuation: boolean): number {
+export interface FinancingIstruttoriaPdfMeta {
+  protocollo?: string;
+  numeroContrattoFinanziamento?: string;
+}
+
+function drawExecutiveHeader(
+  doc: jsPDF,
+  data: FinancingIstruttoriaData,
+  isContinuation: boolean,
+  meta?: FinancingIstruttoriaPdfMeta
+): number {
   if (!isContinuation) {
     // Full-bleed Navy Executive Banner
     doc.setFillColor(...NAVY);
@@ -123,12 +133,15 @@ function drawExecutiveHeader(doc: jsPDF, data: FinancingIstruttoriaData, isConti
         : data.tipologiaCliente === 'Ditta Individuale'
           ? 'PRATICA DITTA INDIVIDUALE'
           : 'PRATICA CLIENTE PRIVATO';
+    const badgeWithProto = meta?.protocollo
+      ? `${clientBadge}  |  ${safeText(meta.protocollo)}`
+      : clientBadge;
     doc.setTextColor(252, 165, 165);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.3);
-    doc.text(clientBadge, PAGE_W - MARGIN_X, 17.2, { align: 'right' });
+    doc.setFontSize(7.1);
+    doc.text(badgeWithProto, PAGE_W - MARGIN_X, 17.2, { align: 'right' });
 
-    // Metadata Info Strip (Azienda | Venditore | Tipologia | Data)
+    // Metadata Info Strip (Azienda | Venditore | Contratto Fin. / Tipologia | Data)
     const stripY = 26.5;
     const stripH = 10.5;
     doc.setFillColor(...SURFACE_STRIP);
@@ -150,9 +163,14 @@ function drawExecutiveHeader(doc: jsPDF, data: FinancingIstruttoriaData, isConti
       doc.text(valText, x, stripY + 8.3, { align });
     };
 
-    drawMetaCol(MARGIN_X, 'AZIENDA / CONCESSIONARIA', data.concessionaria, 58);
-    drawMetaCol(MARGIN_X + 64, 'CONSULENTE DI VENDITA', (data.venditore || '-').toUpperCase(), 62);
-    drawMetaCol(MARGIN_X + 130, 'TIPOLOGIA CLIENTE', data.tipologiaCliente.toUpperCase(), 30);
+    const contractNum = (meta?.numeroContrattoFinanziamento || '').trim();
+    drawMetaCol(MARGIN_X, 'AZIENDA / CONCESSIONARIA', data.concessionaria, 54);
+    drawMetaCol(MARGIN_X + 58, 'CONSULENTE DI VENDITA', (data.venditore || '-').toUpperCase(), 54);
+    if (contractNum) {
+      drawMetaCol(MARGIN_X + 116, 'N. CONTRATTO FINANZIAMENTO', contractNum.toUpperCase(), 44);
+    } else {
+      drawMetaCol(MARGIN_X + 116, 'TIPOLOGIA CLIENTE', data.tipologiaCliente.toUpperCase(), 44);
+    }
     drawMetaCol(PAGE_W - MARGIN_X, 'DATA PRATICA', formatDateIt(data.dataPratica), 24, 'right');
 
     return stripY + stripH + 4.5;
@@ -329,10 +347,22 @@ function drawPersonCard(
       ? safeText(p.cittadinanzaAltro || 'Altro').toUpperCase()
       : 'ITALIANA';
 
-  drawFieldCell(doc, padX, y, 68, 'Luogo e Data di Nascita', nascitaStr);
-  drawFieldCell(doc, padX + 72, y, 30, 'Cittadinanza', citStr);
-  drawFieldCell(doc, padX + 106, y, 36, 'Cellulare', p.cellulare, { mono: true });
-  drawFieldCell(doc, padX + 144, y, 32, 'Telefono Fisso', p.telefonoResidenza || '-', { mono: true });
+  drawFieldCell(doc, padX, y, 56, 'Luogo e Data di Nascita', nascitaStr, { size: 7.8 });
+  drawFieldCell(doc, padX + 59, y, 22, 'Cittadinanza', citStr, { size: 7.8 });
+  drawFieldCell(doc, padX + 83, y, 28, 'Cellulare', p.cellulare, { mono: true, size: 7.8 });
+  drawFieldCell(
+    doc,
+    padX + 113,
+    y,
+    40,
+    'E-mail Cliente',
+    (p.email || '').trim().toLowerCase() || '-',
+    { size: 7.6 }
+  );
+  drawFieldCell(doc, padX + 155, y, 21, 'Tel. Fisso', p.telefonoResidenza || '-', {
+    mono: true,
+    size: 7.6,
+  });
 
   y += rowH;
   drawSubDivider(doc, y - 3.3);
@@ -429,11 +459,23 @@ function drawCompanyCards(
   y += rowH;
   drawSubDivider(doc, y - 3.2);
 
-  drawFieldCell(doc, padX, y, 56, 'Partita IVA', company.partitaIva, { mono: true });
-  drawFieldCell(doc, padX + 60, y, 60, 'Codice Fiscale Societa', company.codiceFiscale.toUpperCase(), {
+  drawFieldCell(doc, padX, y, 38, 'Partita IVA', company.partitaIva, { mono: true });
+  drawFieldCell(doc, padX + 41, y, 42, 'Codice Fiscale Societa', company.codiceFiscale.toUpperCase(), {
     mono: true,
   });
-  drawFieldCell(doc, padX + 124, y, 52, 'Telefono Aziendale', company.telefonoAziendale, { mono: true });
+  drawFieldCell(doc, padX + 86, y, 34, 'Telefono Aziendale', company.telefonoAziendale, {
+    mono: true,
+    size: 7.8,
+  });
+  drawFieldCell(
+    doc,
+    padX + 123,
+    y,
+    53,
+    'E-mail Aziendale / PEC',
+    (company.email || '').trim().toLowerCase() || '-',
+    { size: 7.7 }
+  );
 
   if (hasOptionalChamber) {
     y += rowH;
@@ -493,9 +535,18 @@ function drawCompanyCards(
       ? safeText(signatory.cittadinanzaAltro || 'Altro').toUpperCase()
       : 'ITALIANA';
 
-  drawFieldCell(doc, padX, sy, 92, 'Luogo e Data di Nascita', sigNascita);
-  drawFieldCell(doc, padX + 96, sy, 38, 'Cittadinanza', sigCit);
-  drawFieldCell(doc, padX + 138, sy, 38, 'Qualifica / Carica', signatory.qualifica, { size: 7.8 });
+  drawFieldCell(doc, padX, sy, 68, 'Luogo e Data di Nascita', sigNascita, { size: 7.8 });
+  drawFieldCell(doc, padX + 71, sy, 26, 'Cittadinanza', sigCit, { size: 7.8 });
+  drawFieldCell(doc, padX + 100, sy, 32, 'Qualifica / Carica', signatory.qualifica, { size: 7.6 });
+  drawFieldCell(
+    doc,
+    padX + 135,
+    sy,
+    41,
+    'E-mail Firmatario',
+    (signatory.email || '').trim().toLowerCase() || '-',
+    { size: 7.6 }
+  );
 
   sy += rowH;
   drawSubDivider(doc, sy - 3.2);
@@ -907,7 +958,10 @@ function drawAllPageFooters(doc: jsPDF, data: FinancingIstruttoriaData) {
   }
 }
 
-export function downloadFinancingIstruttoriaPdf(data: FinancingIstruttoriaData): void {
+export function downloadFinancingIstruttoriaPdf(
+  data: FinancingIstruttoriaData,
+  meta?: FinancingIstruttoriaPdfMeta
+): void {
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -915,12 +969,12 @@ export function downloadFinancingIstruttoriaPdf(data: FinancingIstruttoriaData):
   });
 
   const isSocieta = data.tipologiaCliente === 'Società';
-  let cursorY = drawExecutiveHeader(doc, data, false);
+  let cursorY = drawExecutiveHeader(doc, data, false, meta);
 
   const ensureSpace = (requiredH: number) => {
     if (cursorY + requiredH > FOOTER_SAFE_Y) {
       doc.addPage();
-      cursorY = drawExecutiveHeader(doc, data, true);
+      cursorY = drawExecutiveHeader(doc, data, true, meta);
     }
   };
 

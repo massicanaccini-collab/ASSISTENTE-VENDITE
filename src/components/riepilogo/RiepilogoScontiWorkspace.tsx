@@ -36,6 +36,7 @@ import {
   RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL,
   RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL,
   TRADE_IN_COMPANIES,
+  getScopedTradeInCompanies,
   isRiepilogoNuova4mCertifierEmail,
   isRiepilogoPalmucciCertifierEmail,
   isRiepilogoUsatoNuova4mCertifierEmail,
@@ -320,7 +321,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
       return 'Profilo Back Office Palmucci: ricevi i Riepiloghi Sconti Nuovo/Km0 e Usato di Palmucci S.p.A. / S.r.l., puoi modificarli, riaprirli al venditore, inviarli alla certificazione e stampare il PDF certificato.';
     }
     if (userProfile.role === 'back_office_nuova4m') {
-      return 'Profilo Back Office Nuova 4M: ricevi i Riepiloghi Sconti Nuovo/Km0 e Usato di Nuova 4M S.r.l., puoi modificarli, riaprirli al venditore, inviarli alla certificazione e stampare il PDF certificato.';
+      return 'Profilo Back Office Nuova 4M: ricevi esclusivamente le pratiche di Nuova 4M S.r.l.; dopo la certificazione di Massimiliano Parenti (e Maurizio Muffi se usato) rendi il Riepilogo Sconti stampabile in PDF.';
     }
     if (isBackOffice) {
       return 'Profilo Back Office Generale: ricevi le pratiche Nuovo/Km0 e Usato dai venditori, puoi modificarle, riaprirle al venditore, inviare messaggi operativi ai venditori, trasmetterle alla certificazione e stampare il PDF certificato.';
@@ -833,27 +834,44 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
             </div>
             <div className="text-xs text-emerald-950 space-y-1">
               <div className="font-display font-extrabold text-sm text-emerald-900">
-                Riepilogo Sconti {justCreatedSummary.protocollo} salvato e inviato a{' '}
-                {getBackOfficeTeamLabel(justCreatedSummary.company)}!
+                {justCreatedSummary.company === 'NUOVA 4M SRL'
+                  ? `Riepilogo Sconti ${justCreatedSummary.protocollo} salvato e inviato a Massimiliano Parenti per controllo e verifica!`
+                  : `Riepilogo Sconti ${justCreatedSummary.protocollo} salvato e inviato a ${getBackOfficeTeamLabel(justCreatedSummary.company)}!`}
               </div>
               <p className="leading-relaxed">
-                La pratica per{' '}
-                <strong>
-                  {justCreatedSummary.marca} {justCreatedSummary.modello}
-                </strong>{' '}
-                ({justCreatedSummary.societa}) è ora in carico a{' '}
-                <strong>{getBackOfficeTeamLabel(justCreatedSummary.company)}</strong>, che provvederà
-                al controllo e all’invio alla certificazione
-                {justCreatedSummary.tipoVettura === 'USATO'
-                  ? justCreatedSummary.company === 'NUOVA 4M SRL'
-                    ? ` (Certificatore Usato: ${RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL} o ${RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL})`
-                    : ` (Certificatore Usato: ${RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL})`
-                  : doesSummaryRequireUsedCert(justCreatedSummary)
-                    ? ` (doppia firma: Resp. Vendite Nuovo + Referente Usato ${RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL} / alt. ${RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL})`
-                    : ' (Resp. Vendite Nuovo)'}
-                . Il documento salvato{' '}
-                <strong>non può più essere riaperto dal venditore</strong> (salvo eventuale
-                riapertura per correzione dal Back Office).
+                {justCreatedSummary.company === 'NUOVA 4M SRL' ? (
+                  <>
+                    La pratica per{' '}
+                    <strong>
+                      {justCreatedSummary.marca} {justCreatedSummary.modello}
+                    </strong>{' '}
+                    (Nuova 4M S.r.l.) è stata inviata direttamente in controllo e verifica a{' '}
+                    <strong>Massimiliano Parenti</strong>
+                    {doesSummaryRequireUsedCert(justCreatedSummary)
+                      ? ' (doppia certificazione con Maurizio Muffi per presenza usato)'
+                      : ''}
+                    . Dopo la certificazione potrà essere resa stampabile dal{' '}
+                    <strong>Back Office Nuova 4M</strong>.
+                  </>
+                ) : (
+                  <>
+                    La pratica per{' '}
+                    <strong>
+                      {justCreatedSummary.marca} {justCreatedSummary.modello}
+                    </strong>{' '}
+                    ({justCreatedSummary.societa}) è ora in carico a{' '}
+                    <strong>{getBackOfficeTeamLabel(justCreatedSummary.company)}</strong>, che
+                    provvederà al controllo e all’invio alla certificazione
+                    {justCreatedSummary.tipoVettura === 'USATO'
+                      ? ` (Certificatore Usato: ${RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL})`
+                      : doesSummaryRequireUsedCert(justCreatedSummary)
+                        ? ` (doppia firma: Resp. Vendite Nuovo + Referente Usato ${RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL} / alt. ${RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL})`
+                        : ' (Resp. Vendite Nuovo)'}
+                    . Il documento salvato{' '}
+                    <strong>non può più essere riaperto dal venditore</strong> (salvo eventuale
+                    riapertura per correzione dal Back Office).
+                  </>
+                )}
               </p>
             </div>
           </div>
@@ -890,25 +908,38 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {isDirAmmNuova4m ? (
-            <div className="px-3 py-2 rounded-xl border border-blue-200 bg-blue-50 text-xs font-bold text-[#0B1F42]">
-              Nuova 4M S.r.l. (esclusivo)
-            </div>
-          ) : (
-            <select
-              aria-label="Filtra per società"
-              value={companyFilter}
-              onChange={(e) => setCompanyFilter(e.target.value as 'ALL' | TradeInCompany)}
-              className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 outline-none focus:border-[#0B1F42] cursor-pointer"
-            >
-              <option value="ALL">Tutte le Aziende</option>
-              {TRADE_IN_COMPANIES.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
+          {(() => {
+            const scopedCompanies = getScopedTradeInCompanies(userProfile);
+            if (scopedCompanies.length === 1 && scopedCompanies[0] === 'NUOVA 4M SRL') {
+              return (
+                <div className="px-3 py-2 rounded-xl border border-blue-200 bg-blue-50 text-xs font-bold text-[#0B1F42]">
+                  Nuova 4M S.r.l. (esclusivo)
+                </div>
+              );
+            }
+            const allowedOptions = TRADE_IN_COMPANIES.filter((c) =>
+              scopedCompanies.includes(c.value)
+            );
+            return (
+              <select
+                aria-label="Filtra per società"
+                value={companyFilter}
+                onChange={(e) => setCompanyFilter(e.target.value as 'ALL' | TradeInCompany)}
+                className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 outline-none focus:border-[#0B1F42] cursor-pointer"
+              >
+                <option value="ALL">
+                  {allowedOptions.length === TRADE_IN_COMPANIES.length
+                    ? 'Tutte le Aziende'
+                    : 'Tutte le Aziende Palmucci'}
                 </option>
-              ))}
-            </select>
-          )}
+                {allowedOptions.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            );
+          })()}
 
           <select
             aria-label="Filtra per stato"
@@ -1152,15 +1183,29 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                             </>
                           )}
                           {item.status === 'CERTIFICATO' && (
-                            <span className="inline-flex items-center gap-1.5 text-emerald-700 font-bold">
-                              <Award className="w-3.5 h-3.5 shrink-0" />
-                              <span>
-                                Certificato · {item.certifiedByName}
-                                {item.usedCertification?.certifiedByName
-                                  ? ` + ${item.usedCertification.certifiedByName}`
-                                  : ''}
+                            <>
+                              <span className="inline-flex items-center gap-1.5 text-emerald-700 font-bold">
+                                <Award className="w-3.5 h-3.5 shrink-0" />
+                                <span>
+                                  Certificato · {item.certifiedByName}
+                                  {item.usedCertification?.certifiedByName
+                                    ? ` + ${item.usedCertification.certifiedByName}`
+                                    : ''}
+                                </span>
                               </span>
-                            </span>
+                              {isNuova4mRow && item.printableApprovedByBackOffice !== true && (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 w-fit">
+                                  <Clock className="w-3 h-3 shrink-0" />
+                                  <span>In attesa abilitazione stampa BO Nuova 4M</span>
+                                </span>
+                              )}
+                              {isNuova4mRow && item.printableApprovedByBackOffice === true && (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-2 py-0.5 w-fit">
+                                  <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                  <span>Stampabile (abilitato BO Nuova 4M)</span>
+                                </span>
+                              )}
+                            </>
                           )}
                           {item.status === 'IN_ATTESA' && (
                             <span className="inline-flex items-center gap-1.5 text-sky-700 font-bold">
@@ -1406,12 +1451,10 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
               <div>
                 <div className="font-bold text-[#0B1F42]">Usato Nuova 4M S.r.l.</div>
                 <p className="mt-0.5 leading-relaxed">
-                  Iter: Venditore → <strong>Back Office Nuova 4M</strong> (modifica/riapri/invia) →
-                  <strong> Doppia Certificazione</strong>:{' '}
-                  <strong>{RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}</strong> (Maurizio
-                  Muffi) +{' '}
-                  <strong>{RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL}</strong> (Massimiliano
-                  Parenti).
+                  Iter: Venditore → Controllo &amp; Verifica{' '}
+                  <strong>Massimiliano Parenti</strong> +{' '}
+                  <strong>Maurizio Muffi</strong> (doppia certificazione) →{' '}
+                  <strong>Back Office Nuova 4M</strong> abilita stampa PDF.
                 </p>
               </div>
             </div>
@@ -1420,8 +1463,8 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
               <div>
                 <div className="font-bold text-[#0B1F42]">Stampa &amp; Blocco Direzione</div>
                 <p className="mt-0.5 leading-relaxed">
-                  Stampa PDF certificato con firma digitale riservata al <strong>Back Office</strong>
-                  . I <strong>Titolari</strong> possono consultare e congelare le pratiche.
+                  Stampa PDF certificato abilitata dal <strong>Back Office</strong> competente. I{' '}
+                  <strong>Titolari</strong> possono consultare e congelare le pratiche.
                 </p>
               </div>
             </div>
@@ -1447,10 +1490,10 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
               <div>
                 <div className="font-bold text-[#0B1F42]">Nuova 4M S.r.l.</div>
                 <p className="mt-0.5 leading-relaxed">
-                  Iter: Venditore → <strong>Back Office Nuova 4M</strong> (modifica/riapri/invia) →
-                  Senza usato: solo <strong>{RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL}</strong>{' '}
-                  (Massimiliano Parenti). Con usato di valore: doppia firma{' '}
-                  <strong>Massimiliano Parenti + Maurizio Muffi</strong>.
+                  Iter: Venditore → Controllo &amp; Verifica{' '}
+                  <strong>{RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL}</strong> (Massimiliano Parenti; con
+                  usato doppia firma + <strong>Maurizio Muffi</strong>) →{' '}
+                  <strong>Back Office Nuova 4M</strong> abilita stampa PDF.
                 </p>
               </div>
             </div>

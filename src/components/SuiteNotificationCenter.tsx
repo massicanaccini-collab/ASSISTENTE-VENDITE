@@ -303,7 +303,7 @@ export const SuiteLiveToast: React.FC<SuiteLiveToastProps> = ({
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-4 right-4 z-50 w-[330px] sm:w-[375px] bg-white border-2 border-[#0B1F42] rounded-2xl shadow-[0_14px_34px_rgba(11,31,66,0.22)] p-3.5 flex items-start gap-3"
+      className="fixed bottom-4 left-4 z-50 w-[330px] sm:w-[375px] bg-white border-2 border-[#0B1F42] rounded-2xl shadow-[0_14px_34px_rgba(11,31,66,0.22)] p-3.5 flex items-start gap-3"
     >
       <div
         className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${

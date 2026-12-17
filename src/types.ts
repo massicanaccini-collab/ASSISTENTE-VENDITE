@@ -8,6 +8,8 @@ export type SuiteRole =
   | 'referente_bdc'
   | 'resp_nuovo'
   | 'resp_usato'
+  | 'resp_nuovo_nuova4m'
+  | 'resp_usato_nuova4m'
   | 'venditore_nuovo'
   | 'venditore_usato'
   | 'venditore'
@@ -487,6 +489,7 @@ export interface IstruttoriaPersonData {
   partitaIva: string;
   telefonoResidenza: string;
   cellulare: string;
+  email?: string;
   tipoDocumento: IstruttoriaDocumentType;
   numeroDocumento: string;
   documentoRilasciatoIl: string; // YYYY-MM-DD
@@ -517,6 +520,7 @@ export interface IstruttoriaCompanyData {
   numeroRea: string;
   codiceAteco: string;
   telefonoAziendale: string;
+  email?: string;
 }
 
 export interface IstruttoriaSignatoryData {
@@ -531,6 +535,7 @@ export interface IstruttoriaSignatoryData {
   residenzaProv: string;
   residenzaCap: string;
   cellulare: string;
+  email?: string;
   cittadinanza: IstruttoriaCitizenship;
   cittadinanzaAltro: string;
   tipoDocumento: IstruttoriaDocumentType;
@@ -908,6 +913,12 @@ export interface DiscountSummaryDoc {
   resubmittedByUid: string | null;
   resubmittedByName: string | null;
 
+  // Abilitazione Stampa PDF da Back Office (obbligatoria per Nuova 4M S.r.l. dopo certificazione Parenti)
+  printableApprovedByBackOffice?: boolean;
+  printableApprovedAt?: unknown | null;
+  printableApprovedByUid?: string | null;
+  printableApprovedByName?: string | null;
+
   // Blocco / Congelamento Direzione (solo Titolare)
   isFrozen: boolean;
   frozenNote: string;
@@ -1105,7 +1116,23 @@ export type FinancingApplicationStatus =
   | 'IN_LAVORAZIONE'
   | 'APPROVATA'
   | 'INTEGRAZIONE_RICHIESTA'
-  | 'RESPINTA';
+  | 'RESPINTA'
+  | 'ANNULLATA';
+
+export type FinancingStepCode =
+  | 'PRATICA_CREATA'
+  | 'INVIATA_VALUTAZIONE'
+  | 'PRESA_IN_CARICO'
+  | 'IN_ISTRUTTORIA_FINANZIARIA'
+  | 'INTEGRAZIONE_DOCUMENTI'
+  | 'APPROVATA_DELIBERATA'
+  | 'CONTRATTO_INVIATO_FIRMA'
+  | 'LIQUIDATA'
+  | 'RESPINTA'
+  | 'ANNULLATA'
+  | 'CONTRATTO_AGGIORNATO'
+  | 'RIAPERTA'
+  | 'NOTA_AGGIORNAMENTO';
 
 export type FinancingDocumentCategory =
   | 'DOCUMENTI_ANAGRAFICI'
@@ -1132,13 +1159,16 @@ export interface FinancingApplicationDoc {
   societa: FinancingIstruttoriaData['concessionaria'];
   sellerUid: string;
   sellerName: string;
+  sellerEmail?: string;
   clienteLabel: string;
+  clienteEmail?: string;
   tipologiaCliente: IstruttoriaClientType;
   veicoloLabel: string;
   societaFinanziaria: string;
   importoDaFinanziare: number;
   numeroRate: string;
   importoRata: number;
+  numeroContrattoFinanziamento?: string;
   payload: FinancingIstruttoriaData;
   docCounts: FinancingDocumentCounts;
   totalDocsCount: number;
@@ -1149,6 +1179,64 @@ export interface FinancingApplicationDoc {
   evaluatedByName: string | null;
   evaluatedByEmail: string | null;
   evaluatorNotes: string;
+  lastStepCode?: FinancingStepCode | '';
+  lastStepLabel?: string;
+  lastStepAt?: unknown | null;
+  lastStepComment?: string;
+}
+
+export interface FinancingTimelineEventDoc {
+  id: string;
+  applicationId: string;
+  stepCode: FinancingStepCode;
+  stepLabel: string;
+  previousStatus: FinancingApplicationStatus | '';
+  newStatus: FinancingApplicationStatus;
+  comment: string;
+  numeroContrattoFinanziamento?: string;
+  actorUid: string;
+  actorName: string;
+  actorEmail: string;
+  emailRecipient?: string;
+  emailDeliveryMode?: 'AUTO_SERVER' | 'MAILTO_CLIENT' | 'NONE';
+  createdAt?: unknown;
+}
+
+export type FinancingCommunicationStatus = 'NON_LETTA' | 'LETTA' | 'RISPOSTO';
+
+export type FinancingCommunicationStepCode = FinancingStepCode | 'COMUNICAZIONE_MANUALE';
+
+export interface FinancingCommunicationDoc {
+  id: string;
+  applicationId: string;
+  protocollo: string;
+  company: TradeInCompany;
+  societa: string;
+  clienteLabel: string;
+  veicoloLabel: string;
+  societaFinanziaria: string;
+  numeroContrattoFinanziamento: string;
+  stepCode: FinancingCommunicationStepCode;
+  stepLabel: string;
+  previousStatus: FinancingApplicationStatus | '';
+  newStatus: FinancingApplicationStatus;
+  comment: string;
+  sellerUid: string;
+  sellerName: string;
+  sellerEmail: string;
+  notifyBackOffice: boolean;
+  backOfficeTargetCompany: '' | 'PALMUCCI' | 'NUOVA_4M';
+  senderUid: string;
+  senderName: string;
+  senderEmail: string;
+  status: FinancingCommunicationStatus;
+  readBySellerAt: unknown | null;
+  readByBackOfficeAt: unknown | null;
+  readByBackOfficeName: string;
+  sellerReply: string;
+  sellerRepliedAt: unknown | null;
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export interface FinancingApplicationDocumentDoc {
@@ -1507,6 +1595,8 @@ export interface BackOfficeSaleDoc {
   tipoCliente?: ClientEntityType;
   codiceCliente?: string;
   clienteNome: string;
+  clienteCodiceFiscale?: string;
+  clientePartitaIva?: string;
   comuneResidenza?: string;
   provinciaResidenza?: string;
   clienteTelefono?: string;
@@ -1638,6 +1728,8 @@ export interface BackOfficeSaleDraft {
   tipoCliente?: ClientEntityType;
   codiceCliente: string;
   clienteNome: string;
+  clienteCodiceFiscale: string;
+  clientePartitaIva: string;
   comuneResidenza: string;
   provinciaResidenza: string;
   clienteTelefono: string;

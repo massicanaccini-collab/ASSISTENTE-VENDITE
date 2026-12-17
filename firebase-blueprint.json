@@ -30,6 +30,8 @@
             "venditore_usato",
             "resp_nuovo",
             "resp_usato",
+            "resp_nuovo_nuova4m",
+            "resp_usato_nuova4m",
             "back_office",
             "back_office_palmucci",
             "back_office_nuova4m",
@@ -114,6 +116,8 @@
             "venditore_usato",
             "resp_nuovo",
             "resp_usato",
+            "resp_nuovo_nuova4m",
+            "resp_usato_nuova4m",
             "back_office",
             "back_office_palmucci",
             "back_office_nuova4m",
@@ -177,6 +181,8 @@
             "venditore_usato",
             "resp_nuovo",
             "resp_usato",
+            "resp_nuovo_nuova4m",
+            "resp_usato_nuova4m",
             "back_office",
             "back_office_palmucci",
             "back_office_nuova4m",
@@ -754,6 +760,8 @@
             "venditore_usato",
             "resp_nuovo",
             "resp_usato",
+            "resp_nuovo_nuova4m",
+            "resp_usato_nuova4m",
             "back_office",
             "back_office_palmucci",
             "back_office_nuova4m",
@@ -1510,6 +1518,21 @@
           "type": "string",
           "maxLength": 120
         },
+        "printableApprovedByBackOffice": {
+          "type": "boolean"
+        },
+        "printableApprovedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "printableApprovedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "printableApprovedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
         "isFrozen": {
           "type": "boolean"
         },
@@ -1794,7 +1817,7 @@
         },
         "status": {
           "type": "string",
-          "enum": ["BOZZA", "IN_VALUTAZIONE", "IN_LAVORAZIONE", "APPROVATA", "INTEGRAZIONE_RICHIESTA", "RESPINTA"]
+          "enum": ["BOZZA", "IN_VALUTAZIONE", "IN_LAVORAZIONE", "APPROVATA", "INTEGRAZIONE_RICHIESTA", "RESPINTA", "ANNULLATA"]
         },
         "company": {
           "type": "string",
@@ -1813,9 +1836,17 @@
           "minLength": 1,
           "maxLength": 120
         },
+        "sellerEmail": {
+          "type": "string",
+          "maxLength": 254
+        },
         "clienteLabel": {
           "type": "string",
           "maxLength": 160
+        },
+        "clienteEmail": {
+          "type": "string",
+          "maxLength": 120
         },
         "tipologiaCliente": {
           "type": "string",
@@ -1838,6 +1869,10 @@
         },
         "importoRata": {
           "type": "number"
+        },
+        "numeroContrattoFinanziamento": {
+          "type": "string",
+          "maxLength": 80
         },
         "payload": {
           "type": "object"
@@ -1882,6 +1917,22 @@
         "evaluatorNotes": {
           "type": "string",
           "maxLength": 1500
+        },
+        "lastStepCode": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "lastStepLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "lastStepAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastStepComment": {
+          "type": "string",
+          "maxLength": 1500
         }
       },
       "required": [
@@ -1911,6 +1962,87 @@
         "evaluatedByName",
         "evaluatedByEmail",
         "evaluatorNotes"
+      ]
+    },
+    "FinancingTimelineEvent": {
+      "title": "FinancingTimelineEvent",
+      "description": "Evento cronologico di variazione step/stato, numero contratto e commento su una pratica di finanziamento.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^ftim_[0-9]{14}_[a-z0-9]{6}$"
+        },
+        "applicationId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^fin_[0-9]{14}_[a-z0-9]{6}$"
+        },
+        "stepCode": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "stepLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "previousStatus": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "newStatus": {
+          "type": "string",
+          "enum": ["BOZZA", "IN_VALUTAZIONE", "IN_LAVORAZIONE", "APPROVATA", "INTEGRAZIONE_RICHIESTA", "RESPINTA", "ANNULLATA"]
+        },
+        "comment": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "numeroContrattoFinanziamento": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "actorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "actorEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "emailRecipient": {
+          "type": "string",
+          "maxLength": 254
+        },
+        "emailDeliveryMode": {
+          "type": "string",
+          "enum": ["AUTO_SERVER", "MAILTO_CLIENT", "NONE"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "applicationId",
+        "stepCode",
+        "stepLabel",
+        "previousStatus",
+        "newStatus",
+        "comment",
+        "actorUid",
+        "actorName",
+        "actorEmail",
+        "createdAt"
       ]
     },
     "FinancingApplicationDocument": {
@@ -2167,6 +2299,14 @@
         "clienteEmail": {
           "type": "string",
           "maxLength": 120
+        },
+        "clienteCodiceFiscale": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "clientePartitaIva": {
+          "type": "string",
+          "maxLength": 32
         },
         "venditoreNome": {
           "type": "string",
@@ -2943,6 +3083,177 @@
         "updatedByName",
         "updatedAt"
       ]
+    },
+    "FinancingCommunication": {
+      "title": "FinancingCommunication",
+      "description": "Comunicazioni automatiche e manuali di variazione step finanziamenti inviate al venditore titolare della pratica e, opzionalmente, ai referenti Back Office Palmucci S.p.A./S.r.l. o Nuova 4M S.r.l.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^fcom_[0-9]{14}_[a-z0-9]{6}$"
+        },
+        "applicationId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^fin_[0-9]{14}_[a-z0-9]{6}$"
+        },
+        "protocollo": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32
+        },
+        "company": {
+          "type": "string",
+          "enum": ["PALMUCCI SPA", "NUOVA 4M SRL", "PALMUCCI SRL"]
+        },
+        "societa": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "clienteLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "veicoloLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "societaFinanziaria": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "numeroContrattoFinanziamento": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "stepCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "stepLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "previousStatus": {
+          "type": "string",
+          "enum": ["", "BOZZA", "IN_VALUTAZIONE", "IN_LAVORAZIONE", "APPROVATA", "INTEGRAZIONE_RICHIESTA", "RESPINTA", "ANNULLATA"]
+        },
+        "newStatus": {
+          "type": "string",
+          "enum": ["BOZZA", "IN_VALUTAZIONE", "IN_LAVORAZIONE", "APPROVATA", "INTEGRAZIONE_RICHIESTA", "RESPINTA", "ANNULLATA"]
+        },
+        "comment": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "sellerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "sellerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "sellerEmail": {
+          "type": "string",
+          "maxLength": 254
+        },
+        "notifyBackOffice": {
+          "type": "boolean"
+        },
+        "backOfficeTargetCompany": {
+          "type": "string",
+          "enum": ["", "PALMUCCI", "NUOVA_4M"]
+        },
+        "senderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "senderEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "status": {
+          "type": "string",
+          "enum": ["NON_LETTA", "LETTA", "RISPOSTO"]
+        },
+        "readBySellerAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "readByBackOfficeAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "readByBackOfficeName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "sellerReply": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "sellerRepliedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "applicationId",
+        "protocollo",
+        "company",
+        "societa",
+        "clienteLabel",
+        "veicoloLabel",
+        "societaFinanziaria",
+        "numeroContrattoFinanziamento",
+        "stepCode",
+        "stepLabel",
+        "previousStatus",
+        "newStatus",
+        "comment",
+        "sellerUid",
+        "sellerName",
+        "sellerEmail",
+        "notifyBackOffice",
+        "backOfficeTargetCompany",
+        "senderUid",
+        "senderName",
+        "senderEmail",
+        "status",
+        "readBySellerAt",
+        "readByBackOfficeAt",
+        "readByBackOfficeName",
+        "sellerReply",
+        "sellerRepliedAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -3021,6 +3332,14 @@
     "/financing_applications/{applicationId}/documents/{docId}": {
       "schema": { "$ref": "#/entities/FinancingApplicationDocument" },
       "description": "Documenti scannerizzati caricati nella pratica finanziamento (Anagrafici, Reddito, Altri)."
+    },
+    "/financing_applications/{applicationId}/timeline/{eventId}": {
+      "schema": { "$ref": "#/entities/FinancingTimelineEvent" },
+      "description": "Cronologia immutabile degli step, variazioni stato, numero contratto finanziamento e commenti della pratica."
+    },
+    "/financing_communications/{commId}": {
+      "schema": { "$ref": "#/entities/FinancingCommunication" },
+      "description": "Sezione Comunicazione Finanziamenti: notifiche interne automatiche ai venditori e opzionali ai referenti Back Office Palmucci o Nuova 4M."
     },
     "/dip_documents/{docId}": {
       "schema": { "$ref": "#/entities/DipDocument" },

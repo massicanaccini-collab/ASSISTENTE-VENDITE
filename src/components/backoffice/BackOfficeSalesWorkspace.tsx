@@ -9,6 +9,7 @@ import {
   FileSpreadsheet,
   FolderUp,
   Lock,
+  Pencil,
   Plus,
   Printer,
   RefreshCw,
@@ -36,6 +37,7 @@ import {
   createEmptySalesCatalog,
   deleteBackOfficeSale,
   exportBackOfficeSalesToExcel,
+  getAllowedBackOfficeSaleChannels,
   getAllowedBackOfficeSaleCompanies,
   isAutoImmatricolazione,
   isBackOfficeOwnerAdmin,
@@ -45,6 +47,7 @@ import {
   isManualImmatricolazione,
   isSameRegistrationMonth,
   isStornoContract,
+  matchesBackOfficeSaleSearch,
   purgeBackOfficeSalesAndCounters,
   subscribeBackOfficeSales,
   subscribeBackOfficeSalesCatalog,
@@ -126,6 +129,8 @@ function createInitialDraft(company: BackOfficeSaleCompany): BackOfficeSaleDraft
     tipoCliente: 'PRIVATO',
     codiceCliente: '',
     clienteNome: '',
+    clienteCodiceFiscale: '',
+    clientePartitaIva: '',
     comuneResidenza: '',
     provinciaResidenza: '',
     clienteTelefono: '',
@@ -199,6 +204,8 @@ function saleDocToDraft(sale: BackOfficeSaleDoc): BackOfficeSaleDraft {
     tipoCliente: sale.tipoCliente || 'PRIVATO',
     codiceCliente: sale.codiceCliente || '',
     clienteNome: sale.clienteNome,
+    clienteCodiceFiscale: sale.clienteCodiceFiscale || '',
+    clientePartitaIva: sale.clientePartitaIva || '',
     comuneResidenza: sale.comuneResidenza || '',
     provinciaResidenza: sale.provinciaResidenza || '',
     clienteTelefono: sale.clienteTelefono || '',
@@ -263,6 +270,10 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
 }) => {
   const allowedCompanies = useMemo(
     () => getAllowedBackOfficeSaleCompanies(userProfile),
+    [userProfile]
+  );
+  const allowedChannels = useMemo(
+    () => getAllowedBackOfficeSaleChannels(userProfile),
     [userProfile]
   );
 
@@ -425,7 +436,6 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
   }, [sales, monthClosures]);
 
   const filteredSales = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
     return sales.filter((s) => {
       if (
         isAutoImmatricolazione(s) ||
@@ -434,52 +444,12 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
       ) {
         return false;
       }
+      if (allowedChannels && !allowedChannels.includes(s.canaleVendita)) return false;
       if (monthFilter !== 'ALL' && s.meseCompetenza !== monthFilter) return false;
       if (channelFilter !== 'ALL' && s.canaleVendita !== channelFilter) return false;
-      if (!q) return true;
-      const campaignText = s.campagne
-        .map((c) => `${c.codiceCampagna} ${c.descrizione} ${c.note}`)
-        .join(' ');
-      const servicesText = (s.serviziAccessori || [])
-        .map((srv) => `${srv.nome} ${srv.descrizione}`)
-        .join(' ');
-      const haystack = [
-        s.numeroContratto,
-        s.contrattoOrigineNumero,
-        s.stornoNumeroContratto,
-        s.nuovoContrattoNumero,
-        s.codiceCliente,
-        s.clienteNome,
-        s.comuneResidenza,
-        s.provinciaResidenza,
-        s.venditoreNome,
-        s.salonistaNome,
-        s.marca,
-        s.codiceMvs,
-        s.modello,
-        s.codiceModello,
-        s.allestimento,
-        s.codiceAllestimento,
-        s.telaio,
-        s.targa,
-        s.usatoInCaricoA,
-        s.tipoVendita && s.tipoVendita in BO_NUOVA_4M_SALE_TYPE_LABELS
-          ? BO_NUOVA_4M_SALE_TYPE_LABELS[s.tipoVendita]
-          : '',
-        s.permutaTarga,
-        s.numeroOcf,
-        s.sede,
-        s.finanziaria,
-        s.noteBackOffice,
-        campaignText,
-        servicesText,
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      return haystack.includes(q);
+      return matchesBackOfficeSaleSearch(s, searchQuery);
     });
-  }, [sales, searchQuery, monthFilter, channelFilter]);
+  }, [sales, allowedChannels, searchQuery, monthFilter, channelFilter]);
 
   // Net algebraic KPIs: positive contracts (+1) + negative storno contracts (-1) net out cleanly!
   const kpis = useMemo(() => {
@@ -544,6 +514,18 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
   const handleOpenReadOnlyModal = (sale: BackOfficeSaleDoc) => {
     setEditingSaleId(sale.id);
     setModalReadOnly(true);
+    setVariationMode('none');
+    setVariationSourceSale(null);
+    setVariationReason('');
+    setDraft(saleDocToDraft(sale));
+    setFormError(null);
+    setConfirmDeleteInModal(false);
+    setModalOpen(true);
+  };
+
+  const handleOpenDirectEditModal = (sale: BackOfficeSaleDoc) => {
+    setEditingSaleId(sale.id);
+    setModalReadOnly(false);
     setVariationMode('none');
     setVariationSourceSale(null);
     setVariationReason('');
@@ -1029,7 +1011,7 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cerca contratto, cod. Infinity, MVS, modello, telaio, venditore, salonista..."
+            placeholder="Cerca n° contratto, cognome/nome, telaio, targa, cod. fiscale o P.IVA..."
             className="w-full pl-10 pr-8 py-2 rounded-xl border border-slate-300 bg-slate-50/70 focus:bg-white focus:border-[#0B1F42] focus:outline-none text-xs text-[#0B1F42]"
           />
           {searchQuery && (
@@ -1067,11 +1049,13 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
             className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#0B1F42] focus:border-[#0B1F42] focus:outline-none"
           >
             <option value="ALL">Tutte le tipologie</option>
-            {(Object.keys(BO_SALE_CHANNEL_LABELS) as BackOfficeSaleChannel[]).map((ch) => (
-              <option key={ch} value={ch}>
-                {BO_SALE_CHANNEL_LABELS[ch]}
-              </option>
-            ))}
+            {(Object.keys(BO_SALE_CHANNEL_LABELS) as BackOfficeSaleChannel[])
+              .filter((ch) => !allowedChannels || allowedChannels.includes(ch))
+              .map((ch) => (
+                <option key={ch} value={ch}>
+                  {BO_SALE_CHANNEL_LABELS[ch]}
+                </option>
+              ))}
           </select>
 
           {(searchQuery || monthFilter !== 'ALL' || channelFilter !== 'ALL') && (
@@ -1293,6 +1277,16 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
                               </span>
                             )}
                           </div>
+                          {(sale.clienteCodiceFiscale || sale.clientePartitaIva) && (
+                            <div className="text-[10px] font-mono text-slate-500 mt-0.5">
+                              {[
+                                sale.clienteCodiceFiscale ? `CF ${sale.clienteCodiceFiscale}` : '',
+                                sale.clientePartitaIva ? `P.IVA ${sale.clientePartitaIva}` : '',
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </div>
+                          )}
                           {(sale.comuneResidenza || sale.provinciaResidenza) && (
                             <div className="text-[11px] text-slate-500 mt-0.5">
                               {sale.comuneResidenza}
@@ -1315,12 +1309,18 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
                             {sale.marca} {sale.modello}
                             {sale.allestimento ? ` · ${sale.allestimento}` : ''}
                           </div>
-                          {(sale.codiceMvs || sale.codiceModello || sale.codiceAllestimento) && (
+                          {(sale.codiceMvs ||
+                            (sale.company !== 'NUOVA 4M SRL' &&
+                              (sale.codiceModello || sale.codiceAllestimento))) && (
                             <div className="text-[10px] font-mono text-slate-500 mt-0.5">
                               {[
                                 sale.codiceMvs ? `MVS ${sale.codiceMvs}` : '',
-                                sale.codiceModello ? `Mod ${sale.codiceModello}` : '',
-                                sale.codiceAllestimento ? `All ${sale.codiceAllestimento}` : '',
+                                sale.company !== 'NUOVA 4M SRL' && sale.codiceModello
+                                  ? `Mod ${sale.codiceModello}`
+                                  : '',
+                                sale.company !== 'NUOVA 4M SRL' && sale.codiceAllestimento
+                                  ? `All ${sale.codiceAllestimento}`
+                                  : '',
                               ]
                                 .filter(Boolean)
                                 .join(' · ')}
@@ -1340,7 +1340,7 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
                           </div>
                           {sale.hasPermuta && (
                             <div className="text-[10px] text-slate-500 mt-0.5">
-                              Reso: {sale.permutaMarca} {sale.permutaModello}
+                              Vettura in permuta: {sale.permutaMarca} {sale.permutaModello}
                               {sale.permutaTarga ? ` (${sale.permutaTarga})` : ''}
                             </div>
                           )}
@@ -1461,6 +1461,15 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
                             </button>
                             {canModifyVenduto && !storno && !reversed && !rowMonthClosed ? (
                               <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenDirectEditModal(sale)}
+                                  title="Modifica direttamente i dati della registrazione di vendita"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-700/60 bg-emerald-50/70 hover:bg-emerald-700 hover:text-white text-[11px] font-bold text-emerald-800 transition-colors cursor-pointer"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                  <span>Modifica</span>
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => handleStartVariazione(sale)}

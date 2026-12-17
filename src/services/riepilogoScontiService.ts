@@ -21,6 +21,13 @@ import {
   canEmailCertifyRiepilogoForCompany,
   canEmailCertifyRiepilogoUsedForCompany,
   isAnyBackOfficeRole,
+  isGlobalCrossCompanyProfile,
+  isNuova4mOnlyProfile,
+  isPalmucciOnlyProfile,
+  isRespNuovoNuova4mRole,
+  isRespNuovoPalmucciRole,
+  isRespUsatoNuova4mRole,
+  isRespUsatoPalmucciRole,
   isRiepilogoNuova4mCertifierEmail,
   isRiepilogoPalmucciCertifierEmail,
   isRiepilogoPalmucciPrimaryCertifierEmail,
@@ -312,15 +319,21 @@ export function hasUsedSignature(
 }
 
 export function canUserCertifyDiscountSummary(
-  userProfile: Pick<UserProfileDoc, 'email'>,
+  userProfile: Pick<UserProfileDoc, 'email'> & { role?: UserProfileDoc['role'] },
   company: TradeInCompany,
   tipoVettura?: RiepilogoVetturaType
 ): boolean {
+  if (
+    company === 'NUOVA 4M SRL' &&
+    isRespNuovoNuova4mRole(userProfile.role)
+  ) {
+    return true;
+  }
   return canEmailCertifyRiepilogoForCompany(userProfile.email, company, tipoVettura);
 }
 
 export function canUserCertifyUsedDiscountSummary(
-  userProfile: Pick<UserProfileDoc, 'email'>,
+  userProfile: Pick<UserProfileDoc, 'email'> & { role?: UserProfileDoc['role'] },
   summary: Pick<DiscountSummaryDoc, 'requiresUsedCertification' | 'payload'> & {
     tipoVettura?: RiepilogoVetturaType;
     company?: TradeInCompany;
@@ -330,10 +343,14 @@ export function canUserCertifyUsedDiscountSummary(
     summary.company ||
     (summary.payload?.societa ? societaToCompany(summary.payload.societa) : 'PALMUCCI SPA');
   const effectiveTipo = summary.tipoVettura || summary.payload?.tipoVettura;
-  return (
-    canEmailCertifyRiepilogoUsedForCompany(userProfile.email, effectiveCompany, effectiveTipo) &&
-    doesSummaryRequireUsedCert(summary)
+  const emailAllowed = canEmailCertifyRiepilogoUsedForCompany(
+    userProfile.email,
+    effectiveCompany,
+    effectiveTipo
   );
+  const roleAllowed =
+    effectiveCompany === 'NUOVA 4M SRL' && isRespUsatoNuova4mRole(userProfile.role);
+  return (emailAllowed || roleAllowed) && doesSummaryRequireUsedCert(summary);
 }
 
 export function canUserCreateDiscountSummary(
@@ -360,11 +377,29 @@ export function canUserEditDiscountSummary(
 
 export function canUserReopenDiscountSummaryForSeller(
   userProfile: Pick<UserProfileDoc, 'role' | 'email'>,
-  summary: Pick<DiscountSummaryDoc, 'company' | 'isFrozen' | 'status'>
+  summary: Pick<DiscountSummaryDoc, 'company' | 'isFrozen' | 'status'> & {
+    tipoVettura?: RiepilogoVetturaType;
+    requiresUsedCertification?: boolean;
+    payload?: RiepilogoScontiData;
+  }
 ): boolean {
   if (summary.isFrozen) return false;
   if (summary.status === 'CERTIFICATO') {
     return canBackOfficeRoleHandleCompany(userProfile.role, summary.company);
+  }
+  if (
+    summary.company === 'NUOVA 4M SRL' &&
+    summary.status === 'IN_ATTESA' &&
+    (canUserCertifyDiscountSummary(userProfile, 'NUOVA 4M SRL', summary.tipoVettura) ||
+      (summary.payload &&
+        canUserCertifyUsedDiscountSummary(userProfile, {
+          company: summary.company,
+          tipoVettura: summary.tipoVettura,
+          requiresUsedCertification: summary.requiresUsedCertification,
+          payload: summary.payload,
+        })))
+  ) {
+    return true;
   }
   return (
     canBackOfficeRoleHandleCompany(userProfile.role, summary.company) ||
@@ -383,15 +418,43 @@ export function canSellerEditReopenedDiscountSummary(
   );
 }
 
-export function canUserPrintCertifiedDiscountSummary(
-  userProfile: Pick<UserProfileDoc, 'role'>,
-  summary: Pick<DiscountSummaryDoc, 'company' | 'status' | 'isFrozen'>
+export function canUserApprovePrintableDiscountSummary(
+  userProfile: Pick<UserProfileDoc, 'role' | 'email'>,
+  summary: Pick<
+    DiscountSummaryDoc,
+    'company' | 'status' | 'isFrozen' | 'printableApprovedByBackOffice'
+  >
 ): boolean {
+  if (summary.company !== 'NUOVA 4M SRL') return false;
+  if (summary.status !== 'CERTIFICATO' || summary.isFrozen) return false;
+  if (summary.printableApprovedByBackOffice === true) return false;
   return (
-    canBackOfficeRoleHandleCompany(userProfile.role, summary.company) &&
-    summary.status === 'CERTIFICATO' &&
-    !summary.isFrozen
+    canBackOfficeRoleHandleCompany(userProfile.role, 'NUOVA 4M SRL') ||
+    isBootstrappedAdminEmail(userProfile.email)
   );
+}
+
+export function canUserPrintCertifiedDiscountSummary(
+  userProfile: Pick<UserProfileDoc, 'uid' | 'role' | 'email'>,
+  summary: Pick<
+    DiscountSummaryDoc,
+    | 'company'
+    | 'status'
+    | 'isFrozen'
+    | 'printableApprovedByBackOffice'
+    | 'requiresUsedCertification'
+    | 'payload'
+    | 'sellerUid'
+  > & { tipoVettura?: RiepilogoVetturaType }
+): boolean {
+  if (summary.status !== 'CERTIFICATO' || summary.isFrozen) return false;
+  if (summary.company === 'NUOVA 4M SRL') {
+    return (
+      summary.printableApprovedByBackOffice === true &&
+      canUserViewDiscountSummaryDetail(userProfile, summary)
+    );
+  }
+  return canBackOfficeRoleHandleCompany(userProfile.role, summary.company);
 }
 
 export function canUserFreezeDiscountSummary(
@@ -451,28 +514,51 @@ export function canUserViewDiscountSummaryDetail(
     tipoVettura?: RiepilogoVetturaType;
   }
 ): boolean {
-  if (userProfile.role === 'direttore_amministrativo_nuova4m') {
-    return summary.company === 'NUOVA 4M SRL';
-  }
-  if (
-    isBootstrappedAdminEmail(userProfile.email) ||
-    userProfile.role === 'admin' ||
-    userProfile.role === 'titolare' ||
-    userProfile.role === 'direttore_amministrativo' ||
-    userProfile.role === 'resp_nuovo' ||
-    userProfile.role === 'resp_usato' ||
-    isAnyBackOfficeRole(userProfile.role)
-  ) {
+  if (isGlobalCrossCompanyProfile(userProfile)) {
     return true;
+  }
+  const isNuova4mDoc = summary.company === 'NUOVA 4M SRL';
+  const isPalmucciDoc =
+    summary.company === 'PALMUCCI SPA' || summary.company === 'PALMUCCI SRL';
+
+  if (userProfile.role === 'direttore_amministrativo_nuova4m') {
+    return isNuova4mDoc;
+  }
+  if (userProfile.role === 'back_office_nuova4m') {
+    return isNuova4mDoc;
+  }
+  if (userProfile.role === 'back_office_palmucci') {
+    return isPalmucciDoc;
   }
   if (summary.status === 'CERTIFICATO' && summary.sellerUid === userProfile.uid) {
     return true;
   }
   const effectiveTipo = summary.tipoVettura ?? summary.payload?.tipoVettura;
-  return (
+  if (
     canUserCertifyDiscountSummary(userProfile, summary.company, effectiveTipo) ||
     canUserCertifyUsedDiscountSummary(userProfile, summary)
-  );
+  ) {
+    return true;
+  }
+  if (isNuova4mOnlyProfile(userProfile)) {
+    if (!isNuova4mDoc) return false;
+    if (isRespNuovoNuova4mRole(userProfile.role)) return true;
+    if (isRespUsatoNuova4mRole(userProfile.role)) {
+      return effectiveTipo === 'USATO' || doesSummaryRequireUsedCert(summary);
+    }
+    return false;
+  }
+  if (isPalmucciOnlyProfile(userProfile)) {
+    if (!isPalmucciDoc) return false;
+    if (isRespNuovoPalmucciRole(userProfile.role)) {
+      return effectiveTipo !== 'USATO';
+    }
+    if (isRespUsatoPalmucciRole(userProfile.role)) {
+      return effectiveTipo === 'USATO' || doesSummaryRequireUsedCert(summary);
+    }
+    return false;
+  }
+  return false;
 }
 
 export function buildRiepilogoCertificationPdfMeta(
@@ -1024,10 +1110,13 @@ export async function createDiscountSummary(
     ? company === 'NUOVA 4M SRL'
     : hasRiepilogoValuedTradeIn(payload);
 
+  const isNuova4m = company === 'NUOVA 4M SRL';
   const record: Omit<DiscountSummaryDoc, 'createdAt' | 'updatedAt'> = {
     id,
     protocollo,
-    status: 'IN_VERIFICA_BO',
+    // SOLO per Nuova 4M S.r.l.: il riepilogo sconti va subito in controllo/verifica da Massimiliano Parenti (IN_ATTESA).
+    // Per Palmucci S.p.A. / Palmucci S.r.l. resta il passaggio iniziale da Back Office Palmucci (IN_VERIFICA_BO).
+    status: isNuova4m ? 'IN_ATTESA' : 'IN_VERIFICA_BO',
     company,
     societa: payload.societa,
     sellerUid,
@@ -1078,6 +1167,10 @@ export async function createDiscountSummary(
     resubmittedAt: null,
     resubmittedByUid: null,
     resubmittedByName: null,
+    printableApprovedByBackOffice: !isNuova4m,
+    printableApprovedAt: null,
+    printableApprovedByUid: null,
+    printableApprovedByName: null,
     isFrozen: false,
     frozenNote: '',
     frozenAt: null,
@@ -1110,48 +1203,55 @@ export function subscribeDiscountSummaries(
   const colRef = collection(db, SUMMARIES_COLLECTION);
 
   const currentUid = auth.currentUser?.uid || userProfile.uid;
-  const isDirAmmNuova4m = userProfile.role === 'direttore_amministrativo_nuova4m';
-  const isGlobalReader =
-    !isDirAmmNuova4m &&
-    (isBootstrappedAdminEmail(userProfile.email) ||
-      userProfile.role === 'admin' ||
-      userProfile.role === 'titolare' ||
-      userProfile.role === 'direttore_amministrativo' ||
-      userProfile.role === 'resp_nuovo' ||
-      userProfile.role === 'resp_usato' ||
-      isAnyBackOfficeRole(userProfile.role));
+  const isGlobalReader = isGlobalCrossCompanyProfile(userProfile);
+  const isDirAmmNuova4m =
+    !isGlobalReader && userProfile.role === 'direttore_amministrativo_nuova4m';
+  const isBoNuova4m = !isGlobalReader && userProfile.role === 'back_office_nuova4m';
+  const isBoPalmucci = !isGlobalReader && userProfile.role === 'back_office_palmucci';
 
-  const isPalmucciCert =
+  const isNuova4mManagerAll =
+    !isGlobalReader &&
     !isDirAmmNuova4m &&
-    (isRiepilogoPalmucciCertifierEmail(userProfile.email) ||
-      isRiepilogoUsatoPalmucciCertifierEmail(userProfile.email));
-  const isNuova4mCert =
+    !isBoNuova4m &&
+    (isRespNuovoNuova4mRole(userProfile.role) ||
+      isRiepilogoNuova4mCertifierEmail(userProfile.email));
+  const isNuova4mUsatoOnly =
+    !isGlobalReader &&
     !isDirAmmNuova4m &&
-    (isRiepilogoNuova4mCertifierEmail(userProfile.email) ||
+    !isBoNuova4m &&
+    !isNuova4mManagerAll &&
+    (isRespUsatoNuova4mRole(userProfile.role) ||
       isRiepilogoUsatoNuova4mCertifierEmail(userProfile.email));
-  const isUsedCert = !isDirAmmNuova4m && isRiepilogoUsedCertifierEmail(userProfile.email);
 
-  const watchPalmucci = isPalmucciCert;
-  const watchNuova4m = isNuova4mCert;
+  const isPalmucciNuovoOnly =
+    !isGlobalReader &&
+    !isNuova4mOnlyProfile(userProfile) &&
+    !isBoPalmucci &&
+    (isRespNuovoPalmucciRole(userProfile.role) ||
+      isRiepilogoPalmucciCertifierEmail(userProfile.email));
+  const isPalmucciUsatoOnly =
+    !isGlobalReader &&
+    !isNuova4mOnlyProfile(userProfile) &&
+    !isBoPalmucci &&
+    !isPalmucciNuovoOnly &&
+    (isRespUsatoPalmucciRole(userProfile.role) ||
+      isRiepilogoUsatoPalmucciCertifierEmail(userProfile.email) ||
+      isRiepilogoUsedCertifierEmail(userProfile.email));
 
-  const queriesToWatch = isDirAmmNuova4m
-    ? [query(colRef, where('company', '==', 'NUOVA 4M SRL'))]
-    : isGlobalReader
-      ? [query(colRef, where('status', 'in', ALL_STATUSES))]
-      : watchPalmucci || watchNuova4m || isUsedCert
-        ? [
-            ...(watchPalmucci
-              ? [query(colRef, where('company', 'in', ['PALMUCCI SPA', 'PALMUCCI SRL']))]
-              : []),
-            ...(watchNuova4m
-              ? [query(colRef, where('company', '==', 'NUOVA 4M SRL'))]
-              : []),
-            ...(isUsedCert
-              ? [query(colRef, where('requiresUsedCertification', '==', true))]
-              : []),
-            query(colRef, where('sellerUid', '==', currentUid)),
-          ]
-        : [query(colRef, where('sellerUid', '==', currentUid))];
+  const watchNuova4m =
+    isDirAmmNuova4m || isBoNuova4m || isNuova4mManagerAll || isNuova4mUsatoOnly;
+  const watchPalmucci = isBoPalmucci || isPalmucciNuovoOnly || isPalmucciUsatoOnly;
+  const includeOwn = !isDirAmmNuova4m && !isBoNuova4m && !isBoPalmucci;
+
+  const queriesToWatch = isGlobalReader
+    ? [query(colRef, where('status', 'in', ALL_STATUSES))]
+    : [
+        ...(watchNuova4m ? [query(colRef, where('company', '==', 'NUOVA 4M SRL'))] : []),
+        ...(watchPalmucci
+          ? [query(colRef, where('company', 'in', ['PALMUCCI SPA', 'PALMUCCI SRL']))]
+          : []),
+        ...(includeOwn ? [query(colRef, where('sellerUid', '==', currentUid))] : []),
+      ];
 
   const buckets: Array<Map<string, DiscountSummaryDoc>> = queriesToWatch.map(() => new Map());
 
@@ -1159,6 +1259,42 @@ export function subscribeDiscountSummaries(
     const merged = new Map<string, DiscountSummaryDoc>();
     buckets.forEach((bucket) => {
       bucket.forEach((item, id) => {
+        if (!isGlobalReader) {
+          const isOwn = item.sellerUid === currentUid;
+          if (isDirAmmNuova4m || isBoNuova4m) {
+            if (item.company !== 'NUOVA 4M SRL') return;
+          } else if (isBoPalmucci) {
+            if (item.company !== 'PALMUCCI SPA' && item.company !== 'PALMUCCI SRL') return;
+          } else if (isNuova4mManagerAll) {
+            if (!isOwn && item.company !== 'NUOVA 4M SRL') return;
+          } else if (isNuova4mUsatoOnly) {
+            if (
+              !isOwn &&
+              (item.company !== 'NUOVA 4M SRL' ||
+                (item.tipoVettura !== 'USATO' && !doesSummaryRequireUsedCert(item)))
+            ) {
+              return;
+            }
+          } else if (isPalmucciNuovoOnly) {
+            if (
+              !isOwn &&
+              ((item.company !== 'PALMUCCI SPA' && item.company !== 'PALMUCCI SRL') ||
+                item.tipoVettura === 'USATO')
+            ) {
+              return;
+            }
+          } else if (isPalmucciUsatoOnly) {
+            if (
+              !isOwn &&
+              ((item.company !== 'PALMUCCI SPA' && item.company !== 'PALMUCCI SRL') ||
+                (item.tipoVettura !== 'USATO' && !doesSummaryRequireUsedCert(item)))
+            ) {
+              return;
+            }
+          } else if (!isOwn) {
+            return;
+          }
+        }
         merged.set(id, item);
       });
     });
@@ -1486,6 +1622,10 @@ export async function modifyDiscountSummaryAsBackOffice(
     lastModifiedByBackOfficeName: boName,
     lastModifiedByBackOfficeAt: serverTimestamp(),
     backOfficeEditNotes: backOfficeEditNotes.trim().slice(0, 1000),
+    printableApprovedByBackOffice: company !== 'NUOVA 4M SRL',
+    printableApprovedAt: null,
+    printableApprovedByUid: null,
+    printableApprovedByName: null,
     updatedAt: serverTimestamp(),
   };
 
@@ -1592,6 +1732,45 @@ export async function reopenDiscountSummaryForSeller(
       rejectedAt: null,
       rejectedByUid: null,
       rejectedByName: null,
+      printableApprovedByBackOffice: summary.company !== 'NUOVA 4M SRL',
+      printableApprovedAt: null,
+      printableApprovedByUid: null,
+      printableApprovedByName: null,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+/**
+ * SOLO per Nuova 4M S.r.l.: dopo la certificazione di Massimiliano Parenti (e Maurizio Muffi se usato),
+ * il Back Office Nuova 4M abilita ufficialmente il documento alla stampa PDF.
+ */
+export async function approveDiscountSummaryPrintableByBackOffice(
+  summary: DiscountSummaryDoc,
+  userProfile: UserProfileDoc
+): Promise<void> {
+  if (!canUserApprovePrintableDiscountSummary(userProfile, summary)) {
+    throw new Error(
+      'Solo il Back Office Nuova 4M può rendere stampabile un Riepilogo Sconti Nuova 4M già certificato.'
+    );
+  }
+  const boUid = auth.currentUser?.uid || userProfile.uid;
+  const boName = (
+    userProfile.displayName?.trim() ||
+    userProfile.email?.trim() ||
+    auth.currentUser?.email?.trim() ||
+    'Back Office Nuova 4M'
+  ).slice(0, 120);
+  const path = `${SUMMARIES_COLLECTION}/${summary.id}`;
+
+  try {
+    await updateDoc(doc(db, SUMMARIES_COLLECTION, summary.id), {
+      printableApprovedByBackOffice: true,
+      printableApprovedAt: serverTimestamp(),
+      printableApprovedByUid: boUid,
+      printableApprovedByName: boName,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -1632,8 +1811,9 @@ export async function saveSellerCorrectedDiscountSummary(
   const path = `${SUMMARIES_COLLECTION}/${summary.id}`;
 
   try {
+    const isNuova4m = company === 'NUOVA 4M SRL';
     await updateDoc(doc(db, SUMMARIES_COLLECTION, summary.id), {
-      status: 'IN_VERIFICA_BO',
+      status: isNuova4m ? 'IN_ATTESA' : 'IN_VERIFICA_BO',
       company,
       societa: payload.societa,
       tipoCliente: payload.tipoCliente,
@@ -1661,6 +1841,10 @@ export async function saveSellerCorrectedDiscountSummary(
       ),
       payload,
       requiresUsedCertification,
+      printableApprovedByBackOffice: !isNuova4m,
+      printableApprovedAt: null,
+      printableApprovedByUid: null,
+      printableApprovedByName: null,
       revisionCount: (summary.revisionCount || 0) + 1,
       updatedAt: serverTimestamp(),
     });

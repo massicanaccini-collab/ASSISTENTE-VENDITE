@@ -57,6 +57,7 @@ import {
   USED_TIER_META,
   USED_TIER_ORDER,
   getCompanyUsedBrandIds,
+  getLockedDealershipCompanyId,
   isNuova4mBrandId,
   isNuova4mCertifierEmail,
   isUsedBrandId,
@@ -263,6 +264,10 @@ function SuiteMadreShell() {
   );
   const canUseAssistente = canUseNuovo || canUseUsato;
   const canUseGestioneFinanziamenti = Boolean(userProfile?.active && !isReferenteBdc);
+  const lockedDealershipCompany = useMemo(
+    () => (userProfile?.active ? getLockedDealershipCompanyId(userProfile) : null),
+    [userProfile]
+  );
   const canUseVgf = Boolean(
     userProfile?.active &&
       !isReferenteBdc &&
@@ -270,6 +275,8 @@ function SuiteMadreShell() {
         isDirettoreAmministrativo ||
         userProfile.role === 'resp_nuovo' ||
         userProfile.role === 'resp_usato' ||
+        userProfile.role === 'resp_nuovo_nuova4m' ||
+        userProfile.role === 'resp_usato_nuova4m' ||
         userProfile.role === 'titolare' ||
         userProfile.role === 'back_office' ||
         userProfile.role === 'back_office_palmucci' ||
@@ -654,10 +661,10 @@ function SuiteMadreShell() {
   });
 
   useEffect(() => {
-    if (isDirettoreAmministrativoNuova4m && activeCompany !== 'nuova-4m') {
-      setActiveCompany('nuova-4m');
+    if (lockedDealershipCompany && activeCompany !== lockedDealershipCompany) {
+      setActiveCompany(lockedDealershipCompany);
     }
-  }, [isDirettoreAmministrativoNuova4m, activeCompany]);
+  }, [lockedDealershipCompany, activeCompany]);
 
   // ========================================================================
   // Suite Madre Entry Gates (Mandatory Login -> Active Authorization)
@@ -807,7 +814,7 @@ function SuiteMadreShell() {
   };
 
   const handleSwitchCompany = (nextCompany: DealershipCompanyId) => {
-    if (isDirettoreAmministrativoNuova4m && nextCompany !== 'nuova-4m') return;
+    if (lockedDealershipCompany && nextCompany !== lockedDealershipCompany) return;
     if (nextCompany === activeCompany) return;
     setActiveCompany(nextCompany);
     setMobileSidebarOpen(false);
@@ -1063,7 +1070,13 @@ function SuiteMadreShell() {
     <div className="min-h-screen bg-[#F3F5F9] flex flex-col">
       {/* Unified Suite Madre Executive Header (3-Zone Contract) */}
       <header className="no-print sticky top-0 z-30 bg-white border-b border-slate-200/90 shadow-[0_1px_2px_rgba(11,31,66,0.04)]">
-        <div className="max-w-[1920px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <div
+          className={`${
+            activeModule === 'gestione_finanziamenti'
+              ? 'w-full max-w-none px-3 sm:px-4'
+              : 'max-w-[1920px] mx-auto px-4 sm:px-6'
+          } h-16 flex items-center justify-between gap-4`}
+        >
           {/* Zone 1: Brand Logo + Mobile Sidebar Drawer Trigger */}
           <div className="flex items-center gap-3 shrink-0">
             {showAssistenteWorkspace && (
@@ -1252,7 +1265,7 @@ function SuiteMadreShell() {
                 }`}
               >
                 <span>Utenze &amp; Ruoli</span>
-                {pendingUsersCount > 0 && (
+                {!isBootstrappedAdminEmail(userProfile.email) && pendingUsersCount > 0 && (
                   <span className="inline-flex items-center justify-center min-w-[18px] px-1 py-0.5 rounded bg-[#B00014] text-white text-[10px] font-mono font-bold leading-none tabular-nums">
                     {pendingUsersCount}
                   </span>
@@ -1263,15 +1276,17 @@ function SuiteMadreShell() {
 
           {/* Zone 3: Suite Notifications + Operator Identity + Logout */}
           <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
-            <SuiteNotificationCenter
-              notifications={suiteNotifications.notifications}
-              actionCount={suiteNotifications.actionCount}
-              unreadNewsCount={suiteNotifications.unreadNewsCount}
-              totalBadgeCount={suiteNotifications.totalBadgeCount}
-              onSelectModule={openModule}
-              onMarkItemRead={suiteNotifications.markItemRead}
-              onMarkAllNewsRead={suiteNotifications.markAllNewsRead}
-            />
+            {!isBootstrappedAdminEmail(userProfile.email) && (
+              <SuiteNotificationCenter
+                notifications={suiteNotifications.notifications}
+                actionCount={suiteNotifications.actionCount}
+                unreadNewsCount={suiteNotifications.unreadNewsCount}
+                totalBadgeCount={suiteNotifications.totalBadgeCount}
+                onSelectModule={openModule}
+                onMarkItemRead={suiteNotifications.markItemRead}
+                onMarkAllNewsRead={suiteNotifications.markAllNewsRead}
+              />
+            )}
             <div className="hidden sm:block text-right leading-tight">
               <div className="text-xs font-bold text-[#0B1F42] truncate max-w-[180px]">
                 {userProfile.displayName}
@@ -1294,8 +1309,14 @@ function SuiteMadreShell() {
 
         {/* High-Visibility Branded Button: SUITE REPARTO BACK OFFICE (Authorized roles only) */}
         {canUseBackOfficeSales && (
-          <div className="border-t border-slate-200/80 bg-white px-4 sm:px-6 py-2">
-            <div className="max-w-[1920px] mx-auto flex items-center justify-between gap-3">
+          <div className="border-t border-slate-200/80 bg-white px-3 sm:px-4 py-2">
+            <div
+              className={`${
+                activeModule === 'gestione_finanziamenti'
+                  ? 'w-full max-w-none'
+                  : 'max-w-[1920px] mx-auto'
+              } flex items-center justify-between gap-3`}
+            >
               {isDirettoreAmministrativo ? (
                 <span className="hidden md:inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
                   Modalità Sola Visione · Report &amp; Statistiche abilitato
@@ -1501,7 +1522,10 @@ function SuiteMadreShell() {
                 activeModule === 'users' ? 'bg-[#0B1F42] text-white' : 'text-slate-600'
               }`}
             >
-              Utenze {pendingUsersCount > 0 ? `(${pendingUsersCount})` : ''}
+              Utenze{' '}
+              {!isBootstrappedAdminEmail(userProfile.email) && pendingUsersCount > 0
+                ? `(${pendingUsersCount})`
+                : ''}
             </button>
           )}
         </div>
@@ -1622,7 +1646,9 @@ function SuiteMadreShell() {
           <SuiteHub
             userProfile={userProfile}
             onSelectModule={openModule}
-            pendingUsersCount={pendingUsersCount}
+            pendingUsersCount={
+              isBootstrappedAdminEmail(userProfile.email) ? 0 : pendingUsersCount
+            }
             reopenedSummaries={suiteNotifications.reopenedSummaries}
             unreadBackOfficeMessages={suiteNotifications.unreadBackOfficeMessages}
             notifications={suiteNotifications.notifications}
@@ -1679,7 +1705,7 @@ function SuiteMadreShell() {
           />
         </main>
       ) : activeModule === 'gestione_finanziamenti' && canUseGestioneFinanziamenti ? (
-        <main className="flex-1 px-4 sm:px-6 py-5">
+        <main className="flex-1 w-full px-2 sm:px-3 py-2.5 overflow-x-hidden">
           <GestioneFinanziamentiWorkspace userProfile={userProfile} />
         </main>
       ) : activeModule === 'dip_assicurativi' && canUseDip ? (
@@ -1715,7 +1741,7 @@ function SuiteMadreShell() {
           <main className="flex-1 px-4 sm:px-6 py-4">
             <DepartmentSelector
               activeCompany={activeCompany}
-              lockedCompany={isDirettoreAmministrativoNuova4m ? 'nuova-4m' : undefined}
+              lockedCompany={lockedDealershipCompany ?? undefined}
               onSelectCompany={handleSwitchCompany}
               onSelectDepartment={(mode) => {
                 setDepartment(mode);
@@ -1915,7 +1941,9 @@ function SuiteMadreShell() {
           <SuiteHub
             userProfile={userProfile}
             onSelectModule={openModule}
-            pendingUsersCount={pendingUsersCount}
+            pendingUsersCount={
+              isBootstrappedAdminEmail(userProfile.email) ? 0 : pendingUsersCount
+            }
             reopenedSummaries={suiteNotifications.reopenedSummaries}
             unreadBackOfficeMessages={suiteNotifications.unreadBackOfficeMessages}
             notifications={suiteNotifications.notifications}
@@ -1928,17 +1956,19 @@ function SuiteMadreShell() {
         </main>
       )}
 
-      <SuiteLiveToast
-        toast={suiteNotifications.liveToast}
-        onOpenModule={(item) => {
-          if (item.kind === 'news' && !item.read) {
-            suiteNotifications.markItemRead(item.signature);
-          }
-          suiteNotifications.dismissToast();
-          openModule(item.module);
-        }}
-        onDismiss={suiteNotifications.dismissToast}
-      />
+      {!isBootstrappedAdminEmail(userProfile.email) && (
+        <SuiteLiveToast
+          toast={suiteNotifications.liveToast}
+          onOpenModule={(item) => {
+            if (item.kind === 'news' && !item.read) {
+              suiteNotifications.markItemRead(item.signature);
+            }
+            suiteNotifications.dismissToast();
+            openModule(item.module);
+          }}
+          onDismiss={suiteNotifications.dismissToast}
+        />
+      )}
 
       <PortalFooter />
     </div>

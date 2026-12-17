@@ -128,7 +128,7 @@ function decodeBase64Url(segment: string): Buffer {
   return Buffer.from(padded + '='.repeat(padLen), 'base64');
 }
 
-async function verifyFirebaseBearerToken(req: IncomingMessage): Promise<FirebaseAuthUser> {
+export async function verifyFirebaseBearerToken(req: IncomingMessage): Promise<FirebaseAuthUser> {
   const authHeader = req.headers.authorization;
   const headerValue = Array.isArray(authHeader) ? authHeader[0] : authHeader;
 

@@ -685,6 +685,14 @@ export function printBackOfficeSingleContract(
     { label: 'Data Contratto', value: fmtDateIT(sale.dataContratto) },
     { label: 'Codice Cliente Infinity', value: sale.codiceCliente || '-' },
     { label: 'Cliente', value: sale.clienteNome || '-' },
+    ...(sale.clienteCodiceFiscale || sale.clientePartitaIva
+      ? [
+          {
+            label: 'Cod. Fiscale / P.IVA',
+            value: [sale.clienteCodiceFiscale, sale.clientePartitaIva].filter(Boolean).join(' | '),
+          },
+        ]
+      : []),
     {
       label: 'Comune / Provincia Residenza',
       value: sale.comuneResidenza
@@ -710,12 +718,12 @@ export function printBackOfficeSingleContract(
       : []),
     { label: 'Brand / Codice MVS', value: `${sale.marca || '-'}${sale.codiceMvs ? ` | MVS ${sale.codiceMvs}` : ''}` },
     {
-      label: 'Modello / Codice Modello',
-      value: `${sale.modello || '-'}${sale.codiceModello ? ` [${sale.codiceModello}]` : ''}`,
+      label: sale.company === 'NUOVA 4M SRL' ? 'Modello' : 'Modello / Codice Modello',
+      value: `${sale.modello || '-'}${sale.company !== 'NUOVA 4M SRL' && sale.codiceModello ? ` [${sale.codiceModello}]` : ''}`,
     },
     {
-      label: 'Allestimento / Cod. Allestimento',
-      value: `${sale.allestimento || '-'}${sale.codiceAllestimento ? ` [${sale.codiceAllestimento}]` : ''}`,
+      label: sale.company === 'NUOVA 4M SRL' ? 'Allestimento' : 'Allestimento / Cod. Allestimento',
+      value: `${sale.allestimento || '-'}${sale.company !== 'NUOVA 4M SRL' && sale.codiceAllestimento ? ` [${sale.codiceAllestimento}]` : ''}`,
     },
     ...(sale.company === 'PALMUCCI SPA' && sale.canaleVendita === 'USATO' && sale.usatoInCaricoA
       ? [{ label: 'Usato in carico a', value: sale.usatoInCaricoA, accent: NAVY }]
@@ -821,7 +829,7 @@ export function printBackOfficeSingleContract(
       accent: (sale.delta ?? 0) < 0 ? CRIMSON : EMERALD,
     },
     {
-      label: 'Permuta / Reso',
+      label: 'Vettura in Permuta',
       value: sale.hasPermuta
         ? `${sale.permutaMarca} ${sale.permutaModello} (${sale.permutaTarga || 'n.d.'})`
         : 'Nessuna permuta',
@@ -829,11 +837,11 @@ export function printBackOfficeSingleContract(
   ];
   if (sale.hasPermuta) {
     econFields.push(
-      { label: 'Data Imm. Reso', value: fmtDateIT(sale.permutaDataImmatricolazione) },
-      { label: 'Destinazione Reso', value: sale.permutaDestinazione || '-' },
+      { label: 'Data Imm. Permuta', value: fmtDateIT(sale.permutaDataImmatricolazione) },
+      { label: 'Destinazione Permuta', value: sale.permutaDestinazione || '-' },
       { label: 'Valore Permuta', value: fmtEuro(sale.valorePermuta) },
       {
-        label: 'Intestatario Reso',
+        label: 'Intestatario Permuta',
         value: sale.permutaIntestatarioDiverso
           ? `${sale.permutaIntestatarioNome} (${sale.permutaGradoParentela || 'Diverso'})`
           : 'Stesso intestatario',

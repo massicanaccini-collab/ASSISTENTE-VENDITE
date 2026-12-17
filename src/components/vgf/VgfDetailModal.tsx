@@ -26,6 +26,7 @@ import {
   getVgfFormulaAlert,
   isNuova4mBackupCertifierEmail,
   isNuova4mCertifierEmail,
+  isNuova4mOnlyProfile,
   isNuova4mPrimaryCertifierEmail,
   isPalmucciTradeInPrimaryCertifierEmail,
 } from '../../constants/packages';
@@ -97,9 +98,11 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
     userProfile.role === 'direttore_amministrativo' ||
     userProfile.role === 'direttore_amministrativo_nuova4m' ||
     userProfile.role === 'referente_bdc';
-  const isRespNuovo = userProfile.role === 'resp_nuovo';
+  const isNuova4mUser = isNuova4mOnlyProfile(userProfile);
+  const isRespNuovo = userProfile.role === 'resp_nuovo' && !isNuova4mUser;
   const isRespUsato =
-    userProfile.role === 'resp_usato' || isPalmucciTradeInPrimaryCertifierEmail(userProfile.email);
+    (userProfile.role === 'resp_usato' && !isNuova4mUser) ||
+    isPalmucciTradeInPrimaryCertifierEmail(userProfile.email);
   const isBackOffice =
     userProfile.role === 'back_office' ||
     userProfile.role === 'back_office_palmucci' ||
@@ -107,9 +110,19 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
 
   const companyMeta = getSuiteCompanyMeta(request.azienda);
   const isNuova4m = request.azienda === 'NUOVA 4M SRL';
-  const isNuova4mPrimary = !isReadOnlyRole && isNuova4mPrimaryCertifierEmail(userProfile.email);
-  const isNuova4mBackup = !isReadOnlyRole && isNuova4mBackupCertifierEmail(userProfile.email);
-  const isNuova4mCert = !isReadOnlyRole && isNuova4mCertifierEmail(userProfile.email);
+  const isNuova4mPrimary =
+    !isReadOnlyRole &&
+    (isNuova4mPrimaryCertifierEmail(userProfile.email) ||
+      userProfile.role === 'resp_usato_nuova4m');
+  const isNuova4mBackup =
+    !isReadOnlyRole &&
+    (isNuova4mBackupCertifierEmail(userProfile.email) ||
+      userProfile.role === 'resp_nuovo_nuova4m');
+  const isNuova4mCert =
+    !isReadOnlyRole &&
+    (isNuova4mCertifierEmail(userProfile.email) ||
+      userProfile.role === 'resp_nuovo_nuova4m' ||
+      userProfile.role === 'resp_usato_nuova4m');
 
   const isFrozen = Boolean(request.congelato);
   const isFinalized = request.stato === 'CERTIFICATO' || request.stato === 'RESPINTO';
