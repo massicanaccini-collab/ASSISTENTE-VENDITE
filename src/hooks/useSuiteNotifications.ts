@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   canBackOfficeRoleHandleCompany,
+  isFinancingPalmucciEvaluatorEmail,
   isNuova4mBackupCertifierEmail,
   isNuova4mOnlyProfile,
   isNuova4mPrimaryCertifierEmail,
@@ -184,10 +185,17 @@ export function useSuiteNotifications({
 
   const isBdcOnlyRole = userProfile?.role === 'referente_bdc';
   const isNotificationsMuted = isBootstrappedAdminEmail(userProfile?.email);
+  const isFinancingOnlyNotifications = isFinancingPalmucciEvaluatorEmail(userProfile?.email);
 
-  // Live subscription: Riepilogo Sconti (all active Suite users except Referente BDC or muted profile)
+  // Live subscription: Riepilogo Sconti (all active Suite users except Referente BDC, muted profile, or financing-only profile)
   useEffect(() => {
-    if (!userProfile || !userProfile.active || isBdcOnlyRole || isNotificationsMuted) {
+    if (
+      !userProfile ||
+      !userProfile.active ||
+      isBdcOnlyRole ||
+      isNotificationsMuted ||
+      isFinancingOnlyNotifications
+    ) {
       setSummaries([]);
       return;
     }
@@ -199,11 +207,18 @@ export function useSuiteNotifications({
       }
     );
     return () => unsub();
-  }, [userProfile, isBdcOnlyRole, isNotificationsMuted]);
+  }, [userProfile, isBdcOnlyRole, isNotificationsMuted, isFinancingOnlyNotifications]);
 
   // Live subscription: Certificazione VGF (only if user has VGF access)
   useEffect(() => {
-    if (!userProfile || !userProfile.active || !canUseVgf || isBdcOnlyRole || isNotificationsMuted) {
+    if (
+      !userProfile ||
+      !userProfile.active ||
+      !canUseVgf ||
+      isBdcOnlyRole ||
+      isNotificationsMuted ||
+      isFinancingOnlyNotifications
+    ) {
       setVgfRequests([]);
       return;
     }
@@ -215,11 +230,18 @@ export function useSuiteNotifications({
       }
     );
     return () => unsub();
-  }, [userProfile, canUseVgf, isBdcOnlyRole, isNotificationsMuted]);
+  }, [userProfile, canUseVgf, isBdcOnlyRole, isNotificationsMuted, isFinancingOnlyNotifications]);
 
   // Live subscription: Certificazione Permuta (only if user has Permuta access)
   useEffect(() => {
-    if (!userProfile || !userProfile.active || !canUsePermuta || isBdcOnlyRole || isNotificationsMuted) {
+    if (
+      !userProfile ||
+      !userProfile.active ||
+      !canUsePermuta ||
+      isBdcOnlyRole ||
+      isNotificationsMuted ||
+      isFinancingOnlyNotifications
+    ) {
       setTradeIns([]);
       return;
     }
@@ -231,11 +253,17 @@ export function useSuiteNotifications({
       }
     );
     return () => unsub();
-  }, [userProfile, canUsePermuta, isBdcOnlyRole, isNotificationsMuted]);
+  }, [userProfile, canUsePermuta, isBdcOnlyRole, isNotificationsMuted, isFinancingOnlyNotifications]);
 
   // Live subscription: Comunicazioni Back Office
   useEffect(() => {
-    if (!userProfile || !userProfile.active || isBdcOnlyRole || isNotificationsMuted) {
+    if (
+      !userProfile ||
+      !userProfile.active ||
+      isBdcOnlyRole ||
+      isNotificationsMuted ||
+      isFinancingOnlyNotifications
+    ) {
       setBoMessages([]);
       return;
     }
@@ -247,7 +275,7 @@ export function useSuiteNotifications({
       }
     );
     return () => unsub();
-  }, [userProfile, isBdcOnlyRole, isNotificationsMuted]);
+  }, [userProfile, isBdcOnlyRole, isNotificationsMuted, isFinancingOnlyNotifications]);
 
   // Live subscription: Gestione Finanziamenti & Comunicazione Finanziamenti
   useEffect(() => {
@@ -277,16 +305,16 @@ export function useSuiteNotifications({
   }, [userProfile, isBdcOnlyRole, isNotificationsMuted]);
 
   const reopenedSummaries = useMemo(() => {
-    if (!userProfile || isNotificationsMuted) return [];
+    if (!userProfile || isNotificationsMuted || isFinancingOnlyNotifications) return [];
     return summaries.filter((s) => canSellerEditReopenedDiscountSummary(userProfile, s));
-  }, [summaries, userProfile, isNotificationsMuted]);
+  }, [summaries, userProfile, isNotificationsMuted, isFinancingOnlyNotifications]);
 
   const unreadBackOfficeMessages = useMemo(() => {
-    if (!userProfile || isNotificationsMuted) return [];
+    if (!userProfile || isNotificationsMuted || isFinancingOnlyNotifications) return [];
     return boMessages.filter(
       (m) => m.recipientUid === userProfile.uid && m.status === 'APERTO'
     );
-  }, [boMessages, userProfile, isNotificationsMuted]);
+  }, [boMessages, userProfile, isNotificationsMuted, isFinancingOnlyNotifications]);
 
   const notifications = useMemo<SuiteNotificationItem[]>(() => {
     if (!userProfile || !userProfile.active || isNotificationsMuted) return [];
@@ -924,7 +952,7 @@ export function useSuiteNotifications({
     // -----------------------------------------------------------------------
     // 4. UTENZE & RUOLI (Admin only)
     // -----------------------------------------------------------------------
-    if (isSuiteAdmin && pendingUsersCount > 0) {
+    if (isSuiteAdmin && pendingUsersCount > 0 && !isFinancingOnlyNotifications) {
       items.push({
         id: 'users-pending',
         signature: `users:pending:${pendingUsersCount}`,
@@ -942,8 +970,12 @@ export function useSuiteNotifications({
       });
     }
 
+    const filteredItems = isFinancingOnlyNotifications
+      ? items.filter((item) => item.module === 'gestione_finanziamenti')
+      : items;
+
     // Sort: action items first (urgent before normal), then unread news, then read news, newest first
-    return items.sort((a, b) => {
+    return filteredItems.sort((a, b) => {
       if (a.kind !== b.kind) return a.kind === 'action' ? -1 : 1;
       if (a.read !== b.read) return a.read ? 1 : -1;
       if (a.priority !== b.priority) return a.priority === 'urgent' ? -1 : 1;
@@ -952,6 +984,7 @@ export function useSuiteNotifications({
   }, [
     userProfile,
     isNotificationsMuted,
+    isFinancingOnlyNotifications,
     summaries,
     boMessages,
     financingApps,

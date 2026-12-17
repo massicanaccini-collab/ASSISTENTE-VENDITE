@@ -58,6 +58,7 @@ import {
   USED_TIER_ORDER,
   getCompanyUsedBrandIds,
   getLockedDealershipCompanyId,
+  isFinancingPalmucciEvaluatorEmail,
   isNuova4mBrandId,
   isNuova4mCertifierEmail,
   isUsedBrandId,
@@ -1265,7 +1266,9 @@ function SuiteMadreShell() {
                 }`}
               >
                 <span>Utenze &amp; Ruoli</span>
-                {!isBootstrappedAdminEmail(userProfile.email) && pendingUsersCount > 0 && (
+                {!isBootstrappedAdminEmail(userProfile.email) &&
+                  !isFinancingPalmucciEvaluatorEmail(userProfile.email) &&
+                  pendingUsersCount > 0 && (
                   <span className="inline-flex items-center justify-center min-w-[18px] px-1 py-0.5 rounded bg-[#B00014] text-white text-[10px] font-mono font-bold leading-none tabular-nums">
                     {pendingUsersCount}
                   </span>
@@ -1523,7 +1526,9 @@ function SuiteMadreShell() {
               }`}
             >
               Utenze{' '}
-              {!isBootstrappedAdminEmail(userProfile.email) && pendingUsersCount > 0
+              {!isBootstrappedAdminEmail(userProfile.email) &&
+              !isFinancingPalmucciEvaluatorEmail(userProfile.email) &&
+              pendingUsersCount > 0
                 ? `(${pendingUsersCount})`
                 : ''}
             </button>
@@ -1647,7 +1652,10 @@ function SuiteMadreShell() {
             userProfile={userProfile}
             onSelectModule={openModule}
             pendingUsersCount={
-              isBootstrappedAdminEmail(userProfile.email) ? 0 : pendingUsersCount
+              isBootstrappedAdminEmail(userProfile.email) ||
+              isFinancingPalmucciEvaluatorEmail(userProfile.email)
+                ? 0
+                : pendingUsersCount
             }
             reopenedSummaries={suiteNotifications.reopenedSummaries}
             unreadBackOfficeMessages={suiteNotifications.unreadBackOfficeMessages}
@@ -1942,7 +1950,10 @@ function SuiteMadreShell() {
             userProfile={userProfile}
             onSelectModule={openModule}
             pendingUsersCount={
-              isBootstrappedAdminEmail(userProfile.email) ? 0 : pendingUsersCount
+              isBootstrappedAdminEmail(userProfile.email) ||
+              isFinancingPalmucciEvaluatorEmail(userProfile.email)
+                ? 0
+                : pendingUsersCount
             }
             reopenedSummaries={suiteNotifications.reopenedSummaries}
             unreadBackOfficeMessages={suiteNotifications.unreadBackOfficeMessages}
