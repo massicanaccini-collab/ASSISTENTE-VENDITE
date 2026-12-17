@@ -154,6 +154,7 @@ service cloud.firestore {
         || userDocHasEmail(u, [
           'maurizio.muffi@nuova4m.it',
           'massimiliano.parenti@palmucci.it',
+          'massimiliano.parenti@nuova4m.it',
           'silvia.bondi@nuova4m.it',
           'eleonora.bacarelli@palmucci.it'
         ]);
@@ -215,13 +216,20 @@ service cloud.firestore {
     }
 
     function isNuova4mBackupCertifier() {
-      return isSignedIn() && hasUserDoc() && userDocHasEmail(getUserDoc(), ['massimiliano.parenti@palmucci.it']);
+      return isSignedIn() && hasUserDoc() && userDocHasEmail(getUserDoc(), [
+        'massimiliano.parenti@palmucci.it',
+        'massimiliano.parenti@nuova4m.it'
+      ]);
     }
 
     function isNuova4mCertifier() {
       return isSignedIn()
         && hasUserDoc()
-        && userDocHasEmail(getUserDoc(), ['maurizio.muffi@nuova4m.it', 'massimiliano.parenti@palmucci.it']);
+        && userDocHasEmail(getUserDoc(), [
+          'maurizio.muffi@nuova4m.it',
+          'massimiliano.parenti@palmucci.it',
+          'massimiliano.parenti@nuova4m.it'
+        ]);
     }
 
     function isNuova4mVgf(data) {
@@ -1521,22 +1529,22 @@ service cloud.firestore {
     }
 
     // STRICT BUSINESS RULE:
-    // - NUOVA 4M SRL: ONLY maurizio.muffi@nuova4m.it OR massimiliano.parenti@palmucci.it can certify.
+    // - NUOVA 4M SRL: Maurizio Muffi, Massimiliano Parenti, Resp. Usato Nuova 4M, Resp. Nuovo Nuova 4M.
     // - PALMUCCI SPA: Responsabile Usato (role == 'resp_usato') OR stefano.palmucci@palmucci.it OR christian.mendola@palmucci.it.
     // - PALMUCCI SRL: Responsabile Usato (role == 'resp_usato') OR stefano.palmucci@palmucci.it.
-    // Even Admin / Titolare / Back Office / Resp. Nuovo / Sellers are strictly denied.
+    // Even Admin / Titolare / Back Office / Sellers are strictly denied.
     function canCertifyTradeInForCompany(company) {
-      return (company == 'NUOVA 4M SRL' && (isNuova4mCertifier() || isRespUsatoNuova4m()))
+      return (company == 'NUOVA 4M SRL' && (isNuova4mCertifier() || isRespUsatoNuova4m() || isRespNuovoNuova4m()))
         || (company == 'PALMUCCI SPA' && ((isRespUsato() && !isNuova4mOnlyUser()) || isPalmucciTradeInCertifier()))
         || (company == 'PALMUCCI SRL' && ((isRespUsato() && !isNuova4mOnlyUser()) || isPalmucciTradeInPrimaryCertifier()));
     }
 
     // STRICT BUSINESS RULE: Reopening a certified Trade-In to revise the certified value is allowed ONLY to:
     // - PALMUCCI SPA & PALMUCCI SRL: Stefano Palmucci (stefano.palmucci@palmucci.it)
-    // - NUOVA 4M SRL: Maurizio Muffi (maurizio.muffi@nuova4m.it)
+    // - NUOVA 4M SRL: Maurizio Muffi, Massimiliano Parenti, Resp. Usato Nuova 4M, Resp. Nuovo Nuova 4M
     function canReopenTradeInForCompany(company) {
       return (company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && isPalmucciTradeInPrimaryCertifier())
-        || (company == 'NUOVA 4M SRL' && isNuova4mPrimaryCertifier());
+        || (company == 'NUOVA 4M SRL' && (isNuova4mCertifier() || isRespUsatoNuova4m() || isRespNuovoNuova4m()));
     }
 
     // STRICT BUSINESS RULE: ONLY Titolare (role == 'titolare') can freeze/unfreeze a Trade-In.
@@ -1545,7 +1553,7 @@ service cloud.firestore {
     }
 
     function canManageTradeInWhatsApp() {
-      return isAdmin() || isRespUsato() || isRespUsatoNuova4m() || isPalmucciTradeInCertifier() || isNuova4mCertifier();
+      return isAdmin() || isRespUsato() || isRespUsatoNuova4m() || isRespNuovoNuova4m() || isPalmucciTradeInCertifier() || isNuova4mCertifier();
     }
 
     function allowedTradeInPhotoSlots() {

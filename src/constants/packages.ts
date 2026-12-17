@@ -151,7 +151,7 @@ export const SUITE_ROLE_META: Record<
     label: 'Resp. Vendite Nuovo Nuova 4M',
     shortLabel: 'Resp. Nuovo Nuova 4M',
     description:
-      'Gestione reparto Nuovi/Km0 esclusivamente per Nuova 4M S.r.l., firma VGF lato Nuovo Nuova 4M e certificazione Riepiloghi Sconti Nuova 4M.',
+      'Gestione reparto Nuovi/Km0 esclusivamente per Nuova 4M S.r.l., firma VGF lato Nuovo Nuova 4M, certificazione Permute Nuova 4M e certificazione Riepiloghi Sconti Nuova 4M.',
     defaultApps: ['assistente_nuovo', 'certificazione_vgf', 'certificazione_permuta'],
     defaultCanManageExcel: false,
   },
@@ -895,9 +895,13 @@ export function isPalmucciTradeInCertifierEmail(email?: string | null): boolean 
 
 export const NUOVA_4M_PRIMARY_CERTIFIER_EMAIL = 'maurizio.muffi@nuova4m.it';
 export const NUOVA_4M_BACKUP_CERTIFIER_EMAIL = 'massimiliano.parenti@palmucci.it';
+export const NUOVA_4M_BACKUP_CERTIFIER_EMAILS = [
+  'massimiliano.parenti@palmucci.it',
+  'massimiliano.parenti@nuova4m.it',
+] as const;
 export const NUOVA_4M_CERTIFIER_EMAILS = [
   NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
-  NUOVA_4M_BACKUP_CERTIFIER_EMAIL,
+  ...NUOVA_4M_BACKUP_CERTIFIER_EMAILS,
 ] as const;
 
 export function isNuova4mPrimaryCertifierEmail(email?: string | null): boolean {
@@ -905,7 +909,8 @@ export function isNuova4mPrimaryCertifierEmail(email?: string | null): boolean {
 }
 
 export function isNuova4mBackupCertifierEmail(email?: string | null): boolean {
-  return (email ?? '').trim().toLowerCase() === NUOVA_4M_BACKUP_CERTIFIER_EMAIL;
+  const normalized = (email ?? '').trim().toLowerCase();
+  return (NUOVA_4M_BACKUP_CERTIFIER_EMAILS as readonly string[]).includes(normalized);
 }
 
 export function isNuova4mCertifierEmail(email?: string | null): boolean {

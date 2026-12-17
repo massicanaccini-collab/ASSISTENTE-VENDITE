@@ -18,7 +18,6 @@ import {
   isGlobalCrossCompanyProfile,
   isNuova4mCertifierEmail,
   isNuova4mOnlyProfile,
-  isNuova4mPrimaryCertifierEmail,
   isPalmucciOnlyProfile,
   isPalmucciTradeInCertifierEmail,
   isPalmucciTradeInPrimaryCertifierEmail,
@@ -70,7 +69,8 @@ export function canUserCertifyTradeIn(
   if (company === 'NUOVA 4M SRL') {
     return (
       isNuova4mCertifierEmail(userProfile.email) ||
-      isRespUsatoNuova4mRole(userProfile.role)
+      isRespUsatoNuova4mRole(userProfile.role) ||
+      isRespNuovoNuova4mRole(userProfile.role)
     );
   }
   if (company === 'PALMUCCI SPA') {
@@ -89,7 +89,7 @@ export function canUserCertifyTradeIn(
  * Mirrors Firestore security rules 1-to-1:
  * Reopening a certified Trade-In to revise the certified amount is strictly reserved to:
  * - PALMUCCI SPA & PALMUCCI SRL: Stefano Palmucci (stefano.palmucci@palmucci.it)
- * - NUOVA 4M SRL: Maurizio Muffi (maurizio.muffi@nuova4m.it)
+ * - NUOVA 4M SRL: Maurizio Muffi, Massimiliano Parenti, Resp. Usato Nuova 4M, Resp. Nuovo Nuova 4M
  */
 export function canUserReopenTradeIn(
   userProfile: Pick<UserProfileDoc, 'role' | 'email'>,
@@ -102,7 +102,11 @@ export function canUserReopenTradeIn(
     return false;
   }
   if (company === 'NUOVA 4M SRL') {
-    return isNuova4mPrimaryCertifierEmail(userProfile.email);
+    return (
+      isNuova4mCertifierEmail(userProfile.email) ||
+      isRespUsatoNuova4mRole(userProfile.role) ||
+      isRespNuovoNuova4mRole(userProfile.role)
+    );
   }
   return isPalmucciTradeInPrimaryCertifierEmail(userProfile.email);
 }
@@ -233,8 +237,6 @@ export function subscribeTradeIns(
     isRespNuovoPalmucciRole(userProfile.role) &&
     !isPalmucciTradeInCertifierEmail(userProfile.email) &&
     !isNuova4mCertifierEmail(userProfile.email);
-  const isPureRespNuovoNuova4m =
-    isRespNuovoNuova4mRole(userProfile.role) && !isNuova4mCertifierEmail(userProfile.email);
 
   const normalizeDoc = (id: string, raw: TradeInDoc): TradeInDoc => ({
     ...raw,
@@ -304,7 +306,6 @@ export function subscribeTradeIns(
         const isOwn = item.sellerUid === currentUid;
         if (isNuova4mScoped) {
           if (item.company !== 'NUOVA 4M SRL' && !isOwn) return false;
-          if (isPureRespNuovoNuova4m && !isOwn && item.purchaseType === 'Usato') return false;
           return true;
         }
         if (isPalmucciScoped) {
@@ -646,7 +647,7 @@ export async function reopenTradeInCertification(params: {
   if (!canUserReopenTradeIn(userProfile, tradeIn.company)) {
     throw new Error(
       tradeIn.company === 'NUOVA 4M SRL'
-        ? 'Solo Maurizio Muffi può riaprire un certificato permuta per Nuova 4M S.r.l.'
+        ? 'Solo Maurizio Muffi o Massimiliano Parenti possono riaprire un certificato permuta per Nuova 4M S.r.l.'
         : 'Solo il Responsabile Usato Stefano Palmucci può riaprire un certificato permuta per Palmucci S.p.A. / Palmucci S.r.l.'
     );
   }

@@ -26,6 +26,7 @@ import {
   isNuova4mOnlyProfile,
   isPalmucciOnlyProfile,
   isPalmucciTradeInCertifierEmail,
+  isRespNuovoNuova4mRole,
   isRespUsatoNuova4mRole,
 } from '../../constants/packages';
 import { isBootstrappedAdminEmail } from '../../services/firestoreService';
@@ -143,7 +144,9 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
     !isDirettoreAmministrativo && isPalmucciTradeInCertifierEmail(userProfile.email);
   const isNuova4mCertifier =
     !isDirettoreAmministrativo &&
-    (isNuova4mCertifierEmail(userProfile.email) || isRespUsatoNuova4mRole(userProfile.role));
+    (isNuova4mCertifierEmail(userProfile.email) ||
+      isRespUsatoNuova4mRole(userProfile.role) ||
+      isRespNuovoNuova4mRole(userProfile.role));
   const canFreeze = userProfile.role === 'titolare';
   const canManageWhatsApp =
     !isDirettoreAmministrativo &&

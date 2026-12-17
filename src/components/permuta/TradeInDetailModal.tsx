@@ -125,7 +125,7 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
   );
   const [confirmCertStep, setConfirmCertStep] = useState(false);
 
-  // Reopen certified trade-in state (ONLY Stefano Palmucci for Palmucci SPA/SRL & Maurizio Muffi for Nuova 4M SRL)
+  // Reopen certified trade-in state (Stefano Palmucci for Palmucci SPA/SRL; Maurizio Muffi / Massimiliano Parenti for Nuova 4M SRL)
   const [showReopenBox, setShowReopenBox] = useState(false);
   const [reopenNoteInput, setReopenNoteInput] = useState('');
 
