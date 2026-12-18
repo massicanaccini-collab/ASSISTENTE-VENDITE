@@ -2,7 +2,7 @@ import { auth } from '../firebase';
 
 export const MAX_GCS_FILE_BYTES = 4 * 1024 * 1024; // 4 MB
 
-export type GcsFolder = 'dip' | 'financing' | 'tradeins';
+export type GcsFolder = 'dip' | 'financing' | 'tradeins' | 'privacy';
 
 export interface GcsUploadResult {
   gcsPath: string;
@@ -65,6 +65,33 @@ export function dataUrlToBlobUrl(dataUrl: string, fallbackMime = 'application/pd
   }
 }
 
+export class GcsUploadHttpError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'GcsUploadHttpError';
+    this.status = status;
+  }
+}
+
+export function blobToDataUrl(blob: Blob, fallbackMime = 'application/pdf'): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      if (result.startsWith('data:')) {
+        resolve(result);
+      } else {
+        reject(new Error('Impossibile codificare il file in formato base64.'));
+      }
+    };
+    reader.onerror = () => reject(new Error('Errore durante la lettura del file selezionato.'));
+    const typedBlob = blob.type ? blob : new Blob([blob], { type: fallbackMime });
+    reader.readAsDataURL(typedBlob);
+  });
+}
+
 export async function uploadBlobToGcs(params: {
   folder: GcsFolder;
   entityId: string;
@@ -98,7 +125,8 @@ export async function uploadBlobToGcs(params: {
   });
 
   if (!res.ok) {
-    throw new Error(
+    throw new GcsUploadHttpError(
+      res.status,
       await parseErrorMessage(
         res,
         'Impossibile caricare il documento su Google Cloud Storage. Riprova tra poco.',

@@ -44,6 +44,7 @@ import type {
   UserProfileDoc,
 } from '../../types';
 import { FinanziariaLogo } from '../BrandLogos';
+import { PdfDocumentViewerModal } from '../PdfDocumentViewerModal';
 
 interface DipAssicurativiWorkspaceProps {
   userProfile: UserProfileDoc;
@@ -1237,46 +1238,15 @@ export const DipAssicurativiWorkspace: React.FC<DipAssicurativiWorkspaceProps> =
         </div>
       )}
 
-      {/* Inline PDF Viewer Modal */}
+      {/* Inline PDF Viewer Modal (pdfjs-dist canvas renderer) */}
       {previewDoc && (
-        <div className="no-print fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-3 sm:p-6">
-          <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-5xl h-[88vh] flex flex-col overflow-hidden shadow-2xl">
-            <div className="px-5 py-3.5 bg-[#0B1F42] text-white flex items-center justify-between gap-4 shrink-0">
-              <div className="min-w-0">
-                <div className="font-display font-bold text-sm truncate">
-                  {previewDoc.doc.title}
-                </div>
-                <div className="text-[11px] text-slate-300 truncate">
-                  {previewDoc.doc.fileName}
-                  {previewDoc.doc.editionLabel ? ` · ${previewDoc.doc.editionLabel}` : ''}
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <a
-                  href={previewDoc.blobUrl}
-                  download={previewDoc.doc.fileName || `${previewDoc.doc.id}.pdf`}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-colors"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Scarica PDF</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={handleClosePdfPreview}
-                  className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer"
-                  aria-label="Chiudi anteprima PDF"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-            <iframe
-              src={previewDoc.blobUrl}
-              title={previewDoc.doc.title}
-              className="w-full flex-1 bg-slate-100 border-0"
-            />
-          </div>
-        </div>
+        <PdfDocumentViewerModal
+          title={previewDoc.doc.title}
+          subtitle={`${previewDoc.doc.fileName}${previewDoc.doc.editionLabel ? ` · ${previewDoc.doc.editionLabel}` : ''}`}
+          fileName={previewDoc.doc.fileName || `${previewDoc.doc.id}.pdf`}
+          blobUrl={previewDoc.blobUrl}
+          onClose={handleClosePdfPreview}
+        />
       )}
     </div>
   );

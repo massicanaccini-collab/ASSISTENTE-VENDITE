@@ -162,6 +162,8 @@ export const BO_PALMUCCI_NEW_BRANDS: string[] = [
 
 export const BO_NUOVA_4M_OWN_BRANDS: string[] = ['VOLVO', 'MAZDA', 'DR', 'EVO'];
 
+export const BO_SHARED_SPECIAL_BRANDS: string[] = ['STOCK NOLEGGIO'];
+
 export function isPalmucciBrandForNuova4m(marca?: string | null): boolean {
   const norm = (marca || '').trim().toUpperCase();
   if (!norm) return false;
@@ -182,14 +184,14 @@ export const BO_SALE_COMPANY_META: Record<
     company: 'PALMUCCI SPA',
     societa: 'Dott. M. Palmucci S.p.A.',
     shortLabel: 'Palmucci S.p.A.',
-    brands: [...BO_PALMUCCI_NEW_BRANDS],
+    brands: [...BO_PALMUCCI_NEW_BRANDS, ...BO_SHARED_SPECIAL_BRANDS],
     defaultSede: 'Sede Centrale · Prato',
   },
   'NUOVA 4M SRL': {
     company: 'NUOVA 4M SRL',
     societa: 'Nuova 4M S.r.l.',
     shortLabel: 'Nuova 4M S.r.l.',
-    brands: [...BO_NUOVA_4M_OWN_BRANDS, ...BO_PALMUCCI_NEW_BRANDS],
+    brands: [...BO_NUOVA_4M_OWN_BRANDS, ...BO_PALMUCCI_NEW_BRANDS, ...BO_SHARED_SPECIAL_BRANDS],
     defaultSede: 'Sede Nuova 4M · Prato',
   },
 };
@@ -216,6 +218,8 @@ export const BO_BRAND_CONTRACT_CODES: Record<string, string> = {
   MAZDA: 'MZ',
   DR: 'DR',
   EVO: 'EV',
+  // Stock / Noleggio condiviso
+  'STOCK NOLEGGIO': 'SN',
   ALTRO: 'AL',
 };
 
@@ -1513,7 +1517,7 @@ export function canEditBackOfficeSaleForCompany(
 /**
  * Permesso di inserimento nuovi contratti Venduto:
  * - Ruolo Back Office abilitato sulla società (Palmucci / Nuova 4M)
- * - Oppure amministratore proprietario (massi.canaccini@gmail.com) per Nuova 4M S.r.l.
+ * - Oppure amministratore proprietario (massi.canaccini@gmail.com) su Palmucci S.p.A. e Nuova 4M S.r.l.
  */
 export function canCreateBackOfficeVendutoForCompany(
   userProfile: UserProfileDoc | null | undefined,
@@ -1522,7 +1526,7 @@ export function canCreateBackOfficeVendutoForCompany(
   if (!userProfile || !userProfile.active) return false;
   return (
     canManageBackOfficeContractsPlatform(userProfile, company) ||
-    (isBackOfficeOwnerAdmin(userProfile) && company === 'NUOVA 4M SRL')
+    isBackOfficeOwnerAdmin(userProfile)
   );
 }
 

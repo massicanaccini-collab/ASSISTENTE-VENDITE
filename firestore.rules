@@ -3211,10 +3211,11 @@ service cloud.firestore {
         && d.id == docId
         && d.provider in [
           'inside_2_0', 'stellantis_fs', 'avvera', 'deutsche_bank',
-          'santander', 'findomestic', 'ca_autobank'
+          'santander', 'findomestic', 'ca_autobank', 'agos', 'compass'
         ]
         && d.category in [
-          'CVT', 'CREDITO_PROTETTO', 'KASKO_COLLISIONE', 'SERVIZI_ACCESSORI', 'SET_COMPLETO'
+          'CVT', 'CREDITO_PROTETTO', 'KASKO_COLLISIONE', 'SERVIZI_ACCESSORI', 'SET_COMPLETO',
+          'PRIVACY_FINANZIARIA'
         ]
         && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
         && d.insurer is string && d.insurer.size() <= 120
@@ -3266,7 +3267,7 @@ service cloud.firestore {
       allow get, list: if isNonBdcActiveSuiteUser()
         && resource.data.provider in [
           'inside_2_0', 'stellantis_fs', 'avvera', 'deutsche_bank',
-          'santander', 'findomestic', 'ca_autobank'
+          'santander', 'findomestic', 'ca_autobank', 'agos', 'compass'
         ];
 
       allow create: if isSignedIn()
@@ -3652,8 +3653,7 @@ service cloud.firestore {
         let rawMov = d.get('tipoMovimento', '');
         let mov = rawMov is string ? rawMov : '';
         let allowed = isPlatform1Mgr
-          || (isBootAdmin && d.company == 'NUOVA 4M SRL')
-          || (isBootAdmin && mov in ['VARIAZIONE', 'STORNO_VARIAZIONE', 'STORNO_ANNULLAMENTO', 'IMMATRICOLAZIONE_MANUALE'])
+          || (isBootAdmin && d.company in ['PALMUCCI SPA', 'NUOVA 4M SRL'])
           || (isAdm && mov == 'LIQUIDAZIONE_MANUALE_FI');
         return allowed
           && isValidBackOfficeSaleCreate(d, id, isAdm)
@@ -3807,7 +3807,7 @@ service cloud.firestore {
       }
 
       function canWriteBackOfficeCatalogId(id) {
-        return (id == 'palmucci_spa' && canWriteBackOfficeSaleCompany('PALMUCCI SPA'))
+        return (id == 'palmucci_spa' && (canWriteBackOfficeSaleCompany('PALMUCCI SPA') || isBootstrappedAdmin()))
           || (id == 'nuova_4m_srl' && (canWriteBackOfficeSaleCompany('NUOVA 4M SRL') || isBootstrappedAdmin()));
       }
 

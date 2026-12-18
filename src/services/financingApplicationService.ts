@@ -47,10 +47,14 @@ import {
   isTiffScanFile,
 } from '../utils/scanFileConverter';
 import {
+  GcsUploadHttpError,
   MAX_GCS_FILE_BYTES,
+  blobToDataUrl,
   deleteGcsFile,
   uploadBlobToGcs,
 } from './gcsClientService';
+
+const MAX_FINANCING_FALLBACK_DATA_URL_LEN = 820000;
 
 const FINANCING_APPS_COLLECTION = 'financing_applications';
 const FINANCING_COMMS_COLLECTION = 'financing_communications';
@@ -1014,14 +1018,41 @@ export async function uploadFinancingApplicationDocument(
     ? rawName.replace(/\.tiff?$/i, '.jpg')
     : rawName;
 
-  const uploaded = await uploadBlobToGcs({
-    folder: 'financing',
-    entityId: application.id,
-    docId,
-    blob: prepared.blob,
-    fileName: safeFileName,
-    mimeType: prepared.mimeType,
-  });
+  let gcsPath = '';
+  let dataUrl = '';
+  let sizeBytes = prepared.blob.size;
+  let mimeType: FinancingApplicationDocumentDoc['mimeType'] =
+    prepared.mimeType as FinancingApplicationDocumentDoc['mimeType'];
+
+  try {
+    const uploaded = await uploadBlobToGcs({
+      folder: 'financing',
+      entityId: application.id,
+      docId,
+      blob: prepared.blob,
+      fileName: safeFileName,
+      mimeType: prepared.mimeType,
+    });
+    gcsPath = uploaded.gcsPath;
+    sizeBytes = uploaded.sizeBytes;
+    mimeType = uploaded.mimeType;
+  } catch (gcsErr) {
+    const isClientValidationErr =
+      gcsErr instanceof GcsUploadHttpError && gcsErr.status >= 400 && gcsErr.status < 500;
+    if (isClientValidationErr) {
+      throw gcsErr;
+    }
+    const fallbackUrl = await blobToDataUrl(prepared.blob, prepared.mimeType);
+    if (fallbackUrl.length <= MAX_FINANCING_FALLBACK_DATA_URL_LEN) {
+      gcsPath = '';
+      dataUrl = fallbackUrl;
+      sizeBytes = Math.round(prepared.blob.size);
+    } else {
+      throw new Error(
+        'Google Cloud Storage non è al momento disponibile (credenziali GCS da aggiornare) e questo file supera i 600 KB per il salvataggio diretto. Comprimi il file sotto i 600 KB oppure aggiorna le credenziali GCS.'
+      );
+    }
+  }
 
   const actor = resolveActor(userProfile);
   const docRecord: FinancingApplicationDocumentDoc = {
@@ -1029,10 +1060,10 @@ export async function uploadFinancingApplicationDocument(
     applicationId: application.id,
     category,
     fileName: safeFileName,
-    mimeType: uploaded.mimeType,
-    sizeBytes: uploaded.sizeBytes,
-    gcsPath: uploaded.gcsPath,
-    dataUrl: '',
+    mimeType,
+    sizeBytes,
+    gcsPath,
+    dataUrl,
     uploadedByUid: actor.uid,
     uploadedByName: actor.name,
     createdAt: serverTimestamp(),
@@ -1066,7 +1097,9 @@ export async function uploadFinancingApplicationDocument(
     });
     await batch.commit();
   } catch (err) {
-    await deleteGcsFile(uploaded.gcsPath);
+    if (gcsPath) {
+      await deleteGcsFile(gcsPath);
+    }
     throw err;
   }
 

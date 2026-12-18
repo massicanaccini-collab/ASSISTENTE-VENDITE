@@ -29,6 +29,7 @@ import {
   BO_SALE_CHANNEL_LABELS,
   BO_SALE_COMPANY_META,
   BO_SALE_PAYMENT_LABELS,
+  BO_SHARED_SPECIAL_BRANDS,
   BO_TRADEIN_DESTINATION_LABELS,
   BO_USED_OWNER_COMPANIES,
   BO_USED_TYPE_META,
@@ -1257,6 +1258,13 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                             </optgroup>
                             <optgroup label="Marchi Nuovo Palmucci S.p.A. (solo Dott. M. Palmucci S.p.A.)">
                               {BO_PALMUCCI_NEW_BRANDS.map((b) => (
+                                <option key={b} value={b}>
+                                  {b} ({getBrandContractCode(b)})
+                                </option>
+                              ))}
+                            </optgroup>
+                            <optgroup label="Stock / Noleggio">
+                              {BO_SHARED_SPECIAL_BRANDS.map((b) => (
                                 <option key={b} value={b}>
                                   {b} ({getBrandContractCode(b)})
                                 </option>

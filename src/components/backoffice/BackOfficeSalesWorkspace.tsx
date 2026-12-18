@@ -743,7 +743,7 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            {canEditActiveCompany && (
+            {canCreateVenduto && (
               <button
                 type="button"
                 onClick={() => {
@@ -1097,7 +1097,7 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
                   ? 'Registra la prima vendita per generare automaticamente il numero di contratto.'
                   : 'Prova a cambiare mese, tipologia o chiave di ricerca.'}
               </p>
-              {sales.length === 0 && canEditActiveCompany && (
+              {sales.length === 0 && canCreateVenduto && (
                 <button
                   type="button"
                   onClick={handleOpenCreateModal}
@@ -1557,7 +1557,7 @@ export const BackOfficeSalesWorkspace: React.FC<BackOfficeSalesWorkspaceProps> =
         variationReason={variationReason}
         onChangeVariationReason={setVariationReason}
         onOpenCatalogImport={
-          canEditActiveCompany
+          canCreateVenduto
             ? (targetTab) => {
                 setCatalogModalTab(targetTab);
                 setCatalogModalOpen(true);

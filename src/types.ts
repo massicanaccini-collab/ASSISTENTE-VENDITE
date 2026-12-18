@@ -35,6 +35,7 @@ export type SuiteModuleView =
   | 'bo_messages'
   | 'bo_sales'
   | 'dip_assicurativi'
+  | 'privacy_finanziarie'
   | 'manuale'
   | 'users';
 
@@ -1309,6 +1310,47 @@ export interface DipDocumentDoc {
   editionLabel: string;
   notes: string;
   sourceType: DipSourceType;
+  externalUrl: string;
+  fileName: string;
+  mimeType: '' | 'application/pdf';
+  sizeBytes: number;
+  gcsPath?: string;
+  dataUrl: string;
+  uploadedByUid: string;
+  uploadedByName: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+// ============================================================================
+// Privacy Finanziarie (Archivio PDF Aggiornati per Firma Cliente)
+// ============================================================================
+
+export type PrivacyFinanziariaProviderId =
+  | 'stellantis_fs'
+  | 'deutsche_bank'
+  | 'avvera'
+  | 'findomestic'
+  | 'santander'
+  | 'ca_autobank'
+  | 'agos'
+  | 'compass';
+
+export type PrivacyClientScope = 'TUTTI' | 'PRIVATO' | 'AZIENDA';
+
+export type PrivacyCompanyScope = 'TUTTE' | 'PALMUCCI_SPA' | 'NUOVA_4M_SRL';
+
+export type PrivacySourceType = 'PDF_UPLOAD' | 'EXTERNAL_URL';
+
+export interface PrivacyDocumentDoc {
+  id: string;
+  provider: PrivacyFinanziariaProviderId;
+  clientScope: PrivacyClientScope;
+  companyScope: PrivacyCompanyScope;
+  title: string;
+  editionLabel: string;
+  notes: string;
+  sourceType: PrivacySourceType;
   externalUrl: string;
   fileName: string;
   mimeType: '' | 'application/pdf';

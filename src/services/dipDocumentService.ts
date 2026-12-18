@@ -20,12 +20,16 @@ import type {
   UserProfileDoc,
 } from '../types';
 import {
+  GcsUploadHttpError,
   MAX_GCS_FILE_BYTES,
+  blobToDataUrl,
   deleteGcsFile,
   downloadGcsOrLegacyFile,
   resolveDocumentBlobUrl,
   uploadBlobToGcs,
 } from './gcsClientService';
+
+const MAX_FIRESTORE_FALLBACK_DATA_URL_LEN = 850000;
 
 const DIP_DOCUMENTS_COLLECTION = 'dip_documents';
 export const MAX_DIP_PDF_BYTES = MAX_GCS_FILE_BYTES; // 4 MB direct upload to Google Cloud Storage
@@ -75,6 +79,7 @@ export function subscribeDipDocuments(
     (snap) => {
       const list = snap.docs
         .map((d) => d.data() as DipDocumentDoc)
+        .filter((d) => (d.category as string) !== 'PRIVACY_FINANZIARIA')
         .sort((a, b) => getTimestampMillis(b.createdAt) - getTimestampMillis(a.createdAt));
       onData(list);
     },
@@ -146,6 +151,7 @@ export async function createDipDocument(
   }
 
   let gcsPath = '';
+  let dataUrl = '';
   let fileName = '';
   let sizeBytes = 0;
 
@@ -154,17 +160,35 @@ export async function createDipDocument(
       throw new Error('Seleziona un file PDF valido da caricare.');
     }
     const validated = validateDipPdfFile(input.file);
-    const uploaded = await uploadBlobToGcs({
-      folder: 'dip',
-      entityId: id,
-      docId: id,
-      blob: validated.file,
-      fileName: input.fileName || validated.fileName,
-      mimeType: 'application/pdf',
-    });
-    gcsPath = uploaded.gcsPath;
     fileName = (input.fileName || validated.fileName).trim().slice(0, 180) || 'dip.pdf';
-    sizeBytes = uploaded.sizeBytes;
+    try {
+      const uploaded = await uploadBlobToGcs({
+        folder: 'dip',
+        entityId: id,
+        docId: id,
+        blob: validated.file,
+        fileName,
+        mimeType: 'application/pdf',
+      });
+      gcsPath = uploaded.gcsPath;
+      sizeBytes = uploaded.sizeBytes;
+    } catch (gcsErr) {
+      const isClientValidationErr =
+        gcsErr instanceof GcsUploadHttpError && gcsErr.status >= 400 && gcsErr.status < 500;
+      if (isClientValidationErr) {
+        throw gcsErr;
+      }
+      const fallbackUrl = await blobToDataUrl(validated.file, 'application/pdf');
+      if (fallbackUrl.length <= MAX_FIRESTORE_FALLBACK_DATA_URL_LEN) {
+        gcsPath = '';
+        dataUrl = fallbackUrl;
+        sizeBytes = validated.sizeBytes;
+      } else {
+        throw new Error(
+          'Google Cloud Storage non è al momento disponibile (credenziali GCS da aggiornare) e questo PDF supera i 600 KB per il salvataggio diretto. Comprimi il PDF sotto i 600 KB oppure usa l’opzione "Link PDF / Google Drive".'
+        );
+      }
+    }
   }
 
   const payload = {
@@ -181,7 +205,7 @@ export async function createDipDocument(
     mimeType: isPdf ? ('application/pdf' as const) : ('' as const),
     sizeBytes,
     gcsPath,
-    dataUrl: '',
+    dataUrl,
     uploadedByUid: (auth.currentUser?.uid || userProfile.uid || '').trim(),
     uploadedByName:
       (

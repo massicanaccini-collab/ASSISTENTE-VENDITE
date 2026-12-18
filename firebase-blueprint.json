@@ -2130,7 +2130,9 @@
             "deutsche_bank",
             "santander",
             "findomestic",
-            "ca_autobank"
+            "ca_autobank",
+            "agos",
+            "compass"
           ]
         },
         "category": {
@@ -2140,7 +2142,8 @@
             "CREDITO_PROTETTO",
             "KASKO_COLLISIONE",
             "SERVIZI_ACCESSORI",
-            "SET_COMPLETO"
+            "SET_COMPLETO",
+            "PRIVACY_FINANZIARIA"
           ]
         },
         "title": {
@@ -3343,7 +3346,7 @@
     },
     "/dip_documents/{docId}": {
       "schema": { "$ref": "#/entities/DipDocument" },
-      "description": "Archivio D.I.P. Assicurativi e Set Informativi PDF/link caricati per consultazione venditori."
+      "description": "Archivio D.I.P. Assicurativi e Privacy Finanziarie (PDF/link) caricati per consultazione e stampa venditori."
     },
     "/backoffice_sales/{saleId}": {
       "schema": { "$ref": "#/entities/BackOfficeSale" },

@@ -5,6 +5,7 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   BookOpen,
+  FileCheck2,
   FileSpreadsheet,
   FileText,
   Lock,
@@ -42,6 +43,7 @@ import { DipAssicurativiWorkspace } from './components/dip/DipAssicurativiWorksp
 import { GestioneFinanziamentiWorkspace } from './components/finanziamenti/GestioneFinanziamentiWorkspace';
 import { OperationalManualWorkspace } from './components/manual/OperationalManualWorkspace';
 import { TradeInWorkspace } from './components/permuta/TradeInWorkspace';
+import { PrivacyFinanziarieWorkspace } from './components/privacy/PrivacyFinanziarieWorkspace';
 import { RiepilogoScontiWorkspace } from './components/riepilogo/RiepilogoScontiWorkspace';
 import { VgfWorkspace } from './components/vgf/VgfWorkspace';
 import { useSuiteNotifications } from './hooks/useSuiteNotifications';
@@ -1241,6 +1243,20 @@ function SuiteMadreShell() {
                 <span>D.I.P. Assicurativi</span>
               </button>
             )}
+            {canUseDip && (
+              <button
+                type="button"
+                onClick={() => openModule('privacy_finanziarie')}
+                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 inline-flex items-center gap-1.5 ${
+                  activeModule === 'privacy_finanziarie'
+                    ? 'text-[#0B1F42] border-[#B00014]'
+                    : 'border-transparent hover:text-[#0B1F42]'
+                }`}
+              >
+                <FileCheck2 className="w-3.5 h-3.5 text-[#B00014]" />
+                <span>Privacy Finanziarie</span>
+              </button>
+            )}
             {canUseManuale && (
               <button
                 type="button"
@@ -1505,6 +1521,18 @@ function SuiteMadreShell() {
               <span>D.I.P. Assicurativi</span>
             </button>
           )}
+          {canUseDip && (
+            <button
+              type="button"
+              onClick={() => openModule('privacy_finanziarie')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
+                activeModule === 'privacy_finanziarie' ? 'bg-[#0B1F42] text-white' : 'text-slate-600'
+              }`}
+            >
+              <FileCheck2 className="w-3.5 h-3.5" />
+              <span>Privacy Finanziarie</span>
+            </button>
+          )}
           {canUseManuale && (
             <button
               type="button"
@@ -1607,6 +1635,13 @@ function SuiteMadreShell() {
                     className="cursor-pointer whitespace-nowrap hover:text-[#0B1F42]"
                   >
                     D.I.P. Assicurativi
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openModule('privacy_finanziarie')}
+                    className="cursor-pointer whitespace-nowrap hover:text-[#0B1F42]"
+                  >
+                    Privacy Finanziarie
                   </button>
                   <button
                     type="button"
@@ -1722,6 +1757,13 @@ function SuiteMadreShell() {
             userProfile={userProfile}
             canManageDip={canManageExcel}
             insuranceDriveUrl={settings.insuranceDriveUrl}
+          />
+        </main>
+      ) : activeModule === 'privacy_finanziarie' && canUseDip ? (
+        <main className="flex-1 px-4 sm:px-6 py-5">
+          <PrivacyFinanziarieWorkspace
+            userProfile={userProfile}
+            canManagePrivacy={canManageExcel}
           />
         </main>
       ) : activeModule === 'manuale' && canUseManuale ? (

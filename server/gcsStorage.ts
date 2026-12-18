@@ -8,11 +8,11 @@ const FIREBASE_PROJECT_ID = 'spartan-lotus-mpjks';
 const FIREBASE_CERT_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
-export type AllowedGcsFolder = 'dip' | 'financing' | 'tradeins';
+export type AllowedGcsFolder = 'dip' | 'financing' | 'tradeins' | 'privacy';
 
-const ALLOWED_FOLDERS = new Set<AllowedGcsFolder>(['dip', 'financing', 'tradeins']);
+const ALLOWED_FOLDERS = new Set<AllowedGcsFolder>(['dip', 'financing', 'tradeins', 'privacy']);
 const SEGMENT_REGEX = /^[a-zA-Z0-9_-]{2,80}$/;
-const GCS_PATH_REGEX = /^(dip|financing|tradeins)\/[a-zA-Z0-9_-]{2,80}\/[a-zA-Z0-9._-]{1,180}$/;
+const GCS_PATH_REGEX = /^(dip|financing|tradeins|privacy)\/[a-zA-Z0-9_-]{2,80}\/[a-zA-Z0-9._-]{1,180}$/;
 
 const ALLOWED_MIME_TYPES = new Set<string>([
   'application/pdf',
@@ -23,6 +23,7 @@ const ALLOWED_MIME_TYPES = new Set<string>([
 
 const FOLDER_ALLOWED_MIMES: Record<AllowedGcsFolder, ReadonlySet<string>> = {
   dip: new Set(['application/pdf']),
+  privacy: new Set(['application/pdf']),
   financing: new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']),
   tradeins: new Set(['image/jpeg', 'image/png', 'image/webp']),
 };
@@ -51,31 +52,72 @@ class HttpError extends Error {
 let cachedBucket: Bucket | null = null;
 let cachedBucketSignature = '';
 
+function stripEnvQuotes(raw: string): string {
+  let val = raw.trim();
+  if (val.endsWith(',')) {
+    val = val.slice(0, -1).trim();
+  }
+  if (
+    (val.startsWith('"') && val.endsWith('"')) ||
+    (val.startsWith("'") && val.endsWith("'"))
+  ) {
+    val = val.slice(1, -1).trim();
+  }
+  return val;
+}
+
 function normalizePrivateKey(raw: string): string {
   let key = raw.trim();
-  if (
+  if (key.startsWith('{') && key.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(key) as { private_key?: unknown };
+      if (typeof parsed.private_key === 'string' && parsed.private_key.trim()) {
+        key = parsed.private_key.trim();
+      }
+    } catch {
+      // fall through to standard string normalization
+    }
+  }
+  if (key.endsWith(',')) {
+    key = key.slice(0, -1).trim();
+  }
+  while (
     (key.startsWith('"') && key.endsWith('"')) ||
     (key.startsWith("'") && key.endsWith("'"))
   ) {
-    key = key.slice(1, -1);
+    key = key.slice(1, -1).trim();
   }
-  return key.replace(/\\n/g, '\n');
+  key = key.replace(/\\\\n/g, '\n').replace(/\\n/g, '\n').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  return key.trim();
 }
 
 function getGcsBucket(): Bucket {
-  const projectId = (process.env.GCS_PROJECT_ID ?? '').trim();
-  const clientEmail = (process.env.GCS_CLIENT_EMAIL ?? '').trim();
   const rawPrivateKey = process.env.GCS_PRIVATE_KEY ?? '';
-  const bucketName = (process.env.GCS_BUCKET_NAME ?? '').trim();
+  let jsonCreds: { project_id?: string; client_email?: string; private_key?: string } | null = null;
+  if (rawPrivateKey.trim().startsWith('{') && rawPrivateKey.trim().endsWith('}')) {
+    try {
+      jsonCreds = JSON.parse(rawPrivateKey.trim()) as {
+        project_id?: string;
+        client_email?: string;
+        private_key?: string;
+      };
+    } catch {
+      jsonCreds = null;
+    }
+  }
 
-  if (!projectId || !clientEmail || !rawPrivateKey.trim() || !bucketName) {
+  const projectId = stripEnvQuotes(process.env.GCS_PROJECT_ID ?? jsonCreds?.project_id ?? '');
+  const clientEmail = stripEnvQuotes(process.env.GCS_CLIENT_EMAIL ?? jsonCreds?.client_email ?? '');
+  const bucketName = stripEnvQuotes(process.env.GCS_BUCKET_NAME ?? '');
+  const privateKey = normalizePrivateKey(rawPrivateKey);
+
+  if (!projectId || !clientEmail || !privateKey || !bucketName) {
     throw new HttpError(
       503,
       'Configurazione Google Cloud Storage incompleta sul server. Verifica le variabili GCS_PROJECT_ID, GCS_CLIENT_EMAIL, GCS_PRIVATE_KEY e GCS_BUCKET_NAME.',
     );
   }
 
-  const privateKey = normalizePrivateKey(rawPrivateKey);
   const signature = `${projectId}|${clientEmail}|${bucketName}|${privateKey.length}`;
   if (cachedBucket && cachedBucketSignature === signature) {
     return cachedBucket;
@@ -358,7 +400,26 @@ function handleError(res: ServerResponse, err: unknown): void {
     sendJson(res, 404, { error: 'Documento non trovato su Google Cloud Storage.' });
     return;
   }
-  console.error('[GCS Storage API Error]', err instanceof Error ? err.message : 'Unknown error');
+  const rawMsg = err instanceof Error ? err.message : String(err ?? 'Unknown error');
+  const lowerMsg = rawMsg.toLowerCase();
+  if (
+    lowerMsg.includes('invalid_grant') ||
+    lowerMsg.includes('invalid jwt') ||
+    lowerMsg.includes('decoder routines') ||
+    lowerMsg.includes('unsupported') ||
+    lowerMsg.includes('account not found')
+  ) {
+    cachedBucket = null;
+    cachedBucketSignature = '';
+    console.warn('[GCS Storage Auth Warning]', rawMsg);
+    sendJson(res, 503, {
+      code: 'GCS_AUTH_ERROR',
+      error:
+        'Credenziali Google Cloud Storage non valide o chiave Service Account revocata (invalid_grant). Verifica GCS_CLIENT_EMAIL e GCS_PRIVATE_KEY.',
+    });
+    return;
+  }
+  console.error('[GCS Storage API Error]', rawMsg);
   sendJson(res, 500, {
     error: 'Errore interno durante l’operazione su Google Cloud Storage.',
   });
@@ -405,7 +466,9 @@ export async function handleStorageUpload(
         400,
         folder === 'dip'
           ? 'Per i fascicoli D.I.P. sono consentiti solo file PDF validi.'
-          : 'Formato file non ammesso per questa sezione.',
+          : folder === 'privacy'
+            ? 'Per la modulistica Privacy Finanziarie sono consentiti solo file PDF validi.'
+            : 'Formato file non ammesso per questa sezione.',
       );
     }
 

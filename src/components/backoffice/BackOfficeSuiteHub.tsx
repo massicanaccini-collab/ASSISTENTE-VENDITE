@@ -560,7 +560,7 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
                   {canEditPlatform1
                     ? '1° Contratti: gestione operativa abilitata'
                     : isOwnerAdmin
-                      ? '1° Contratti: inserimento Nuova 4M e modifica Venduto'
+                      ? '1° Contratti: inserimento e modifica Venduto (Palmucci & Nuova 4M)'
                       : '1° Contratti: sola consultazione'}
                 </div>
                 <div className="text-slate-300/90 mt-0.5">
@@ -695,7 +695,7 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
               ) : isOwnerAdmin ? (
                 <>
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                  <span>Inserimento Venduto Nuova 4M e modifica Venduto abilitati</span>
+                  <span>Inserimento e modifica Venduto abilitati (Palmucci &amp; Nuova 4M)</span>
                 </>
               ) : (
                 <>
