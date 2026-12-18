@@ -55,8 +55,8 @@ import type {
   RiepilogoScontiUsatoDetails,
   RiepilogoScontiWhatsAppConfigDoc,
   RiepilogoUsatoPolicyItem,
-  RiepilogoKmZeroExtraCostItem,
-  RiepilogoKmZeroExtraCostType,
+  RiepilogoKmZeroStrisciataItem,
+  RiepilogoKmZeroStrisciataType,
   RiepilogoUsatoServiceRow,
   RiepilogoVetturaType,
   TradeInCompany,
@@ -65,9 +65,11 @@ import type {
 import { formatEuro } from '../utils/currency';
 import { buildCertificationDeepLink } from '../utils/deepLink';
 import {
+  KM_ZERO_STRISCIATA_OPTIONS,
   RIEPILOGO_PRESENTAZIONE_FIXED_COST,
   computeRiepilogoScontiTotals,
   hasRiepilogoValuedTradeIn,
+  kmZeroStrisciataNeedsDescription,
   type RiepilogoScontiCertificationMeta,
 } from '../utils/riepilogoScontiPdfGenerator';
 
@@ -812,33 +814,32 @@ function sanitizePayloadForStorage(
     prezzoLinkFiat: isNuova && Number.isFinite(raw.prezzoLinkFiat) ? Math.max(0, raw.prezzoLinkFiat) : 0,
     listinoKmZero: isKmZero && Number.isFinite(raw.listinoKmZero) ? Math.max(0, raw.listinoKmZero) : 0,
     scontoKmZero: isKmZero && Number.isFinite(raw.scontoKmZero) ? Math.max(0, raw.scontoKmZero) : 0,
-    kmZeroAltriCosti: isKmZero
-      ? (Array.isArray(raw.kmZeroAltriCosti) ? raw.kmZeroAltriCosti : [])
-          .slice(0, 20)
-          .filter((item): item is RiepilogoKmZeroExtraCostItem => {
+    kmZeroAltriCosti: [],
+    kmZeroStrisciata: isKmZero
+      ? (Array.isArray(raw.kmZeroStrisciata) ? raw.kmZeroStrisciata : [])
+          .slice(0, 60)
+          .filter((item): item is RiepilogoKmZeroStrisciataItem => {
             if (!item || typeof item !== 'object') return false;
-            const validTypes: RiepilogoKmZeroExtraCostType[] = [
-              'SPESE_VOLTURE_KM_ZERO',
-              'SPESE_VOLTURE_PERMUTA',
-              'KIT_PRECONSEGNA',
-              'ACCESSORI_AFTER_MARKET',
-              'ALTRE_SPESE_VARIE',
-            ];
+            const validTypes = KM_ZERO_STRISCIATA_OPTIONS.map((o) => o.value) as RiepilogoKmZeroStrisciataType[];
             return validTypes.includes(item.tipo);
           })
           .map((item, idx) => {
-            const needsDesc =
-              item.tipo === 'ACCESSORI_AFTER_MARKET' || item.tipo === 'ALTRE_SPESE_VARIE';
+            const needsDesc = kmZeroStrisciataNeedsDescription(item.tipo);
             return {
-              id: String(item.id || `kmc_${idx + 1}`).slice(0, 48),
+              id: String(item.id || `kms_${idx + 1}`).slice(0, 48),
               tipo: item.tipo,
               descrizione: needsDesc ? String(item.descrizione || '').trim().slice(0, 140) : '',
               importo: Number.isFinite(item.importo)
-                ? Math.max(0, Math.min(10000000, item.importo))
+                ? clampMoney(Math.abs(item.importo), 0, 10000000)
                 : 0,
             };
           })
+          .filter((item) => item.importo > 0 || item.descrizione !== '')
       : [],
+    kmZeroStrisciataPrezzoPattuito:
+      isKmZero && Number.isFinite(raw.kmZeroStrisciataPrezzoPattuito)
+        ? clampMoney(Math.max(0, Number(raw.kmZeroStrisciataPrezzoPattuito)), 0, 10000000)
+        : 0,
     rottamazione: isUsato ? false : Boolean(raw.rottamazione),
     fonteQuotazione: isUsato || raw.rottamazione ? '' : raw.fonteQuotazione,
     usatoVgf: isUsato || raw.rottamazione ? false : Boolean(raw.usatoVgf),

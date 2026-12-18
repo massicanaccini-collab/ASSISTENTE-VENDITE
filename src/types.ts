@@ -753,6 +753,28 @@ export interface RiepilogoKmZeroExtraCostItem {
   importo: number;
 }
 
+export type RiepilogoKmZeroStrisciataType =
+  | 'VOLTURE_KM_ZERO'
+  | 'VOLTURINO_PERMUTA'
+  | 'SPESE_ROTTAMAZIONE'
+  | 'KIT_PRECONSEGNA'
+  | 'POLIZZE_ASSICURATIVE'
+  | 'SERVIZI_OFFICINA'
+  | 'ESTENSIONE_GARANZIA'
+  | 'ACCESSORI_AFTER_MARKET'
+  | 'ALTRE_SPESE_VARIE'
+  | 'SCONTI_PUSH'
+  | 'SCONTI_EXTRA'
+  | 'VALORE_USATO_PERMUTA'
+  | 'ALTRI_IMPORTI_NEGATIVI';
+
+export interface RiepilogoKmZeroStrisciataItem {
+  id: string;
+  tipo: RiepilogoKmZeroStrisciataType;
+  descrizione: string;
+  importo: number;
+}
+
 export interface RiepilogoScontiData {
   societa: RiepilogoScontiCompany;
   tipoVettura: RiepilogoVetturaType;
@@ -774,6 +796,8 @@ export interface RiepilogoScontiData {
   listinoKmZero: number;
   scontoKmZero: number;
   kmZeroAltriCosti?: RiepilogoKmZeroExtraCostItem[];
+  kmZeroStrisciata?: RiepilogoKmZeroStrisciataItem[];
+  kmZeroStrisciataPrezzoPattuito?: number;
 
   // 03. Permuta / Valutazione Usato
   rottamazione: boolean;

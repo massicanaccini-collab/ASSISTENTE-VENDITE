@@ -19,6 +19,7 @@ import {
   SlidersHorizontal,
   Trash2,
   Wallet,
+  X,
 } from 'lucide-react';
 import { ClientTypeSelector } from './ClientTypeSelector';
 import { getCompanyFinanziarie } from '../constants/riepilogoScontiCatalog';
@@ -29,8 +30,8 @@ import type {
   PalmucciSpaModelsCatalogDoc,
   RiepilogoFinanziamentoType,
   RiepilogoFonteQuotazione,
-  RiepilogoKmZeroExtraCostItem,
-  RiepilogoKmZeroExtraCostType,
+  RiepilogoKmZeroStrisciataItem,
+  RiepilogoKmZeroStrisciataType,
   RiepilogoPagamentoType,
   RiepilogoScontiCatalogDoc,
   RiepilogoScontiCompany,
@@ -40,13 +41,14 @@ import type {
 } from '../types';
 import { formatEuro } from '../utils/currency';
 import {
-  KM_ZERO_EXTRA_COST_OPTIONS,
+  KM_ZERO_STRISCIATA_OPTIONS,
   RIEPILOGO_PRESENTAZIONE_FIXED_COST,
   computeRiepilogoScontiTotals,
   FINANZIAMENTO_TYPE_LABELS,
   hasRiepilogoUsatoOrRottamazione,
   hasRiepilogoValuedTradeIn,
-  kmZeroExtraCostNeedsDescription,
+  isKmZeroStrisciataNegative,
+  kmZeroStrisciataNeedsDescription,
 } from '../utils/riepilogoScontiPdfGenerator';
 import {
   RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL,
@@ -146,6 +148,7 @@ interface CurrencyInputProps {
   onChange: (next: number) => void;
   disabled?: boolean;
   showZeroWhenDisabled?: boolean;
+  forceNegative?: boolean;
   placeholder?: string;
   className?: string;
   ariaLabel?: string;
@@ -156,6 +159,7 @@ const CurrencyInput: React.FC<CurrencyInputProps> = ({
   onChange,
   disabled,
   showZeroWhenDisabled = false,
+  forceNegative = false,
   placeholder = '€ 0,00',
   className = '',
   ariaLabel,
@@ -163,36 +167,59 @@ const CurrencyInput: React.FC<CurrencyInputProps> = ({
   const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState('');
 
+  const absVal = Math.abs(Number.isFinite(value) ? value : 0);
   const displayValue = focused
     ? draft
-    : disabled && showZeroWhenDisabled && value === 0
+    : disabled && showZeroWhenDisabled && absVal === 0
       ? formatEuro(0)
-      : formatEuroInput(value);
+      : forceNegative
+        ? absVal === 0
+          ? ''
+          : `- ${formatEuro(absVal)}`
+        : formatEuroInput(value);
 
-  return (
+  const inputEl = (
     <input
       type="text"
       inputMode="decimal"
       aria-label={ariaLabel}
       disabled={disabled}
-      placeholder={placeholder}
+      placeholder={forceNegative ? '- € 0,00' : placeholder}
       value={displayValue}
       onFocus={() => {
         setFocused(true);
-        setDraft(value === 0 ? '' : String(value).replace('.', ','));
+        const baseVal = forceNegative ? absVal : value;
+        setDraft(baseVal === 0 ? '' : String(baseVal).replace('.', ','));
       }}
       onChange={(e) => {
         const nextText = e.target.value;
         setDraft(nextText);
-        onChange(parseItalianCurrency(nextText));
+        const parsed = parseItalianCurrency(nextText);
+        onChange(forceNegative ? Math.abs(parsed) : parsed);
       }}
       onBlur={() => setFocused(false)}
-      className={`w-full rounded-lg border px-3 py-2 text-right font-mono tabular-nums font-semibold text-sm transition-colors outline-none ${
+      className={`w-full rounded-lg border ${forceNegative ? 'pl-7 pr-3' : 'px-3'} py-2 text-right font-mono tabular-nums font-semibold text-sm transition-colors outline-none ${
         disabled
           ? 'bg-slate-100 border-slate-200 text-slate-500 cursor-not-allowed'
-          : 'bg-white border-slate-300 text-slate-900 focus:border-[#0B1F42] focus:ring-2 focus:ring-[#0B1F42]/15'
+          : forceNegative
+            ? 'bg-red-50/40 border-red-300 text-[#B00014] placeholder:text-red-300 focus:border-[#B00014] focus:ring-2 focus:ring-[#B00014]/15'
+            : 'bg-white border-slate-300 text-slate-900 focus:border-[#0B1F42] focus:ring-2 focus:ring-[#0B1F42]/15'
       } ${className}`}
     />
+  );
+
+  if (!forceNegative) return inputEl;
+
+  return (
+    <div className="relative">
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 font-mono text-sm font-extrabold text-[#B00014]"
+      >
+        −
+      </span>
+      {inputEl}
+    </div>
   );
 };
 
@@ -217,6 +244,8 @@ function createInitialData(
     listinoKmZero: 0,
     scontoKmZero: 0,
     kmZeroAltriCosti: [],
+    kmZeroStrisciata: [],
+    kmZeroStrisciataPrezzoPattuito: 0,
     rottamazione: false,
     fonteQuotazione: '',
     usatoVgf: false,
@@ -303,9 +332,12 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
           clienteCognome:
             initialSummary.payload.clienteCognome ?? initialSummary.clienteCognome ?? '',
           clienteNome: initialSummary.payload.clienteNome ?? initialSummary.clienteNome ?? '',
-          kmZeroAltriCosti: Array.isArray(initialSummary.payload.kmZeroAltriCosti)
-            ? initialSummary.payload.kmZeroAltriCosti
+          kmZeroAltriCosti: [],
+          kmZeroStrisciata: Array.isArray(initialSummary.payload.kmZeroStrisciata)
+            ? initialSummary.payload.kmZeroStrisciata
             : [],
+          kmZeroStrisciataPrezzoPattuito:
+            Number(initialSummary.payload.kmZeroStrisciataPrezzoPattuito) || 0,
           venditore: initialSummary.sellerName,
           moparDescrizione: initialSummary.payload.moparDescrizione ?? '',
           moparDurataMesi: initialSummary.payload.moparDurataMesi ?? '',
@@ -329,6 +361,15 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
             : 0,
         }
       : createInitialData(loggedSellerName)
+  );
+  const [isStrisciataOpen, setIsStrisciataOpen] = useState<boolean>(() =>
+    Boolean(
+      isEditingExisting &&
+        initialSummary &&
+        ((Array.isArray(initialSummary.payload.kmZeroStrisciata) &&
+          initialSummary.payload.kmZeroStrisciata.length > 0) ||
+          (Number(initialSummary.payload.kmZeroStrisciataPrezzoPattuito) || 0) > 0)
+    )
   );
   const [backOfficeNotes, setBackOfficeNotes] = useState<string>(
     isBackOfficeEdit && initialSummary ? initialSummary.backOfficeEditNotes || '' : ''
@@ -513,10 +554,21 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
   };
 
   const handleSelectVettura = (next: RiepilogoVetturaType) => {
+    if (next === 'NUOVA') {
+      setIsStrisciataOpen(false);
+    }
     setData((prev) => ({
       ...prev,
       tipoVettura: next,
-      ...(next === 'NUOVA' ? { listinoKmZero: 0, scontoKmZero: 0, kmZeroAltriCosti: [] } : {}),
+      ...(next === 'NUOVA'
+        ? {
+            listinoKmZero: 0,
+            scontoKmZero: 0,
+            kmZeroAltriCosti: [],
+            kmZeroStrisciata: [],
+            kmZeroStrisciataPrezzoPattuito: 0,
+          }
+        : {}),
       ...(next === 'KMZERO'
         ? {
             prezzoLinkFiat: 0,
@@ -528,40 +580,78 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
     }));
   };
 
-  const handleAddKmZeroExtraCost = (tipo: RiepilogoKmZeroExtraCostType) => {
+  const handleToggleStrisciata = () => {
+    setIsStrisciataOpen((prevOpen) => !prevOpen);
+  };
+
+  const handleAddKmZeroStrisciataRow = (tipo: RiepilogoKmZeroStrisciataType) => {
     setData((prev) => ({
       ...prev,
-      kmZeroAltriCosti: [
-        ...(prev.kmZeroAltriCosti ?? []),
+      kmZeroStrisciata: [
+        ...(prev.kmZeroStrisciata ?? []),
         { id: makeId(), tipo, descrizione: '', importo: 0 },
       ],
     }));
   };
 
-  const handleUpdateKmZeroExtraCost = (
+  const handleDuplicateKmZeroStrisciataRow = (
+    afterId: string,
+    tipo: RiepilogoKmZeroStrisciataType
+  ) => {
+    setData((prev) => {
+      const rows = prev.kmZeroStrisciata ?? [];
+      const idx = rows.findIndex((r) => r.id === afterId);
+      const newRow: RiepilogoKmZeroStrisciataItem = {
+        id: makeId(),
+        tipo,
+        descrizione: '',
+        importo: 0,
+      };
+      if (idx === -1) {
+        return { ...prev, kmZeroStrisciata: [...rows, newRow] };
+      }
+      const nextRows = [...rows];
+      nextRows.splice(idx + 1, 0, newRow);
+      return { ...prev, kmZeroStrisciata: nextRows };
+    });
+  };
+
+  const handleUpdateKmZeroStrisciataRow = (
     id: string,
-    patch: Partial<RiepilogoKmZeroExtraCostItem>
+    patch: Partial<RiepilogoKmZeroStrisciataItem>
   ) => {
     setData((prev) => ({
       ...prev,
-      kmZeroAltriCosti: (prev.kmZeroAltriCosti ?? []).map((row) => {
+      kmZeroStrisciata: (prev.kmZeroStrisciata ?? []).map((row) => {
         if (row.id !== id) return row;
         const nextTipo = patch.tipo ?? row.tipo;
-        const keepDesc = kmZeroExtraCostNeedsDescription(nextTipo);
+        const keepDesc = kmZeroStrisciataNeedsDescription(nextTipo);
+        const nextImporto =
+          patch.importo !== undefined
+            ? Math.abs(Number.isFinite(patch.importo) ? patch.importo : 0)
+            : row.importo;
         return {
           ...row,
           ...patch,
           tipo: nextTipo,
+          importo: nextImporto,
           descrizione: keepDesc ? (patch.descrizione ?? row.descrizione) : '',
         };
       }),
     }));
   };
 
-  const handleRemoveKmZeroExtraCost = (id: string) => {
+  const handleRemoveKmZeroStrisciataRow = (id: string) => {
     setData((prev) => ({
       ...prev,
-      kmZeroAltriCosti: (prev.kmZeroAltriCosti ?? []).filter((row) => row.id !== id),
+      kmZeroStrisciata: (prev.kmZeroStrisciata ?? []).filter((row) => row.id !== id),
+    }));
+  };
+
+  const handleClearKmZeroStrisciataRows = () => {
+    setData((prev) => ({
+      ...prev,
+      kmZeroStrisciata: [],
     }));
   };
 
@@ -724,13 +814,27 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
           initialSummary.payload.polizzeInsidea.length > 0
             ? initialSummary.payload.polizzeInsidea
             : [{ id: makeId(), pacchetto: '', durataMesi: '', importo: 0 }],
+        kmZeroAltriCosti: [],
+        kmZeroStrisciata: Array.isArray(initialSummary.payload.kmZeroStrisciata)
+          ? initialSummary.payload.kmZeroStrisciata
+          : [],
+        kmZeroStrisciataPrezzoPattuito:
+          Number(initialSummary.payload.kmZeroStrisciataPrezzoPattuito) || 0,
         flexyPrimoCanoneOmaggio: Boolean(initialSummary.payload.flexyPrimoCanoneOmaggio),
       });
+      setIsStrisciataOpen(
+        Boolean(
+          (Array.isArray(initialSummary.payload.kmZeroStrisciata) &&
+            initialSummary.payload.kmZeroStrisciata.length > 0) ||
+            (Number(initialSummary.payload.kmZeroStrisciataPrezzoPattuito) || 0) > 0
+        )
+      );
       if (isBackOfficeEdit) {
         setBackOfficeNotes(initialSummary.backOfficeEditNotes || '');
       }
     } else {
       setData(createInitialData(loggedSellerName, data.societa));
+      setIsStrisciataOpen(false);
     }
     setFormError(null);
     setFormNotice(null);
@@ -821,8 +925,14 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
             formatted: formatEuro(0),
           };
 
+  const showLeftStrisciataRail = isUnlocked && isKmZero && isStrisciataOpen;
+
   return (
-    <div className="max-w-7xl mx-auto py-3 sm:py-5 space-y-5">
+    <div
+      className={`${
+        showLeftStrisciataRail ? 'max-w-[1680px]' : 'max-w-7xl'
+      } mx-auto py-3 sm:py-5 space-y-5`}
+    >
       {/* Executive Header Bar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-slate-200">
         <div className="flex items-center gap-3 min-w-0">
@@ -1359,12 +1469,301 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
         )}
       </section>
 
-      {/* Progressive Gate: Show 2-Column Executive Deal Desk Workspace once unlocked */}
+      {/* Progressive Gate: Show Executive Deal Desk Workspace once unlocked (with Left Strisciata Rail on KM0) */}
       {!isUnlocked ? null : (
-        /* 2-Column Executive Deal Desk Workspace */
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-          {/* LEFT WORKSPACE (8 cols) */}
-          <div className="xl:col-span-8 space-y-5">
+        <div
+          className={
+            showLeftStrisciataRail
+              ? 'grid grid-cols-1 xl:grid-cols-[340px_minmax(0,1fr)_310px] 2xl:grid-cols-[370px_minmax(0,1fr)_330px] gap-5 items-start'
+              : 'grid grid-cols-1 xl:grid-cols-12 gap-6 items-start'
+          }
+        >
+          {/* LEFT STICKY STRISCIATA DI CONTROLLO RAIL (solo KM Zero quando aperta) */}
+          {showLeftStrisciataRail && (
+            <aside className="xl:sticky xl:top-20">
+              <div className="rounded-2xl border-2 border-[#0B1F42]/25 bg-white shadow-[0_2px_12px_rgba(11,31,66,0.08)] overflow-hidden">
+                {/* Rail Header */}
+                <div className="px-3.5 py-3 bg-[#0B1F42] text-white flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Calculator className="w-4 h-4 text-sky-300 shrink-0" />
+                    <span className="font-display text-xs font-extrabold uppercase tracking-wide truncate">
+                      Strisciata di Controllo KM0
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {(data.kmZeroStrisciata?.length ?? 0) > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleClearKmZeroStrisciataRows}
+                        title="Svuota tutte le voci aggiunte"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-semibold text-white transition-colors cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Svuota</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setIsStrisciataOpen(false)}
+                      title="Chiudi pannello Strisciata"
+                      className="p-1 rounded-md bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="p-3.5 space-y-2.5 bg-slate-50/50">
+                  {/* Fixed Automatic First Row: Prezzo Auto KM Zero */}
+                  <div className="px-3 py-2.5 rounded-xl bg-blue-50/90 border border-blue-200 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-extrabold uppercase tracking-wide text-[#0B1F42] leading-tight">
+                        Prezzo Auto KM Zero
+                      </div>
+                      <div className="text-[10px] font-semibold text-blue-800/80">
+                        Automatico = Prezzo KM0
+                      </div>
+                    </div>
+                    <div className="font-mono tabular-nums text-sm font-extrabold text-[#0B1F42] shrink-0">
+                      {formatEuro(totals.prezzoKmZero)}
+                    </div>
+                  </div>
+
+                  {/* Dropdown Menu to add voci */}
+                  <div>
+                    <select
+                      aria-label="Scegli voce da aggiungere alla strisciata di controllo"
+                      value=""
+                      onChange={(e) => {
+                        const val = e.target.value as RiepilogoKmZeroStrisciataType | '';
+                        if (val) {
+                          handleAddKmZeroStrisciataRow(val);
+                        }
+                      }}
+                      className="w-full rounded-lg border border-[#0B1F42]/35 bg-white px-2.5 py-2 text-xs font-semibold text-[#0B1F42] focus:border-[#0B1F42] focus:ring-2 focus:ring-[#0B1F42]/15 outline-none cursor-pointer"
+                    >
+                      <option value="">+ Aggiungi voce alla strisciata...</option>
+                      {KM_ZERO_STRISCIATA_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.isNegative ? '(−) ' : '(+) '}
+                          {opt.label}
+                          {opt.requiresDescription ? ' (desc.)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Added Rows List */}
+                  {(data.kmZeroStrisciata?.length ?? 0) === 0 ? (
+                    <div className="px-3 py-2.5 rounded-xl border border-dashed border-slate-300 bg-white/80 text-[11px] text-slate-500 text-center">
+                      Scegli dal menu sopra solo le voci da inserire.
+                    </div>
+                  ) : (
+                    <div className="space-y-2 max-h-[38vh] overflow-y-auto pr-0.5">
+                      {(data.kmZeroStrisciata ?? []).map((row) => {
+                        const optMeta = KM_ZERO_STRISCIATA_OPTIONS.find(
+                          (o) => o.value === row.tipo
+                        );
+                        const needsDesc = Boolean(optMeta?.requiresDescription);
+                        const isNeg = isKmZeroStrisciataNegative(row.tipo);
+                        return (
+                          <div
+                            key={row.id}
+                            className={`p-2.5 rounded-xl border space-y-2 transition-colors ${
+                              isNeg
+                                ? 'bg-red-50/60 border-red-200'
+                                : 'bg-white border-slate-200'
+                            }`}
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <select
+                                aria-label="Voce strisciata di controllo"
+                                value={row.tipo}
+                                onChange={(e) =>
+                                  handleUpdateKmZeroStrisciataRow(row.id, {
+                                    tipo: e.target.value as RiepilogoKmZeroStrisciataType,
+                                  })
+                                }
+                                className={`flex-1 min-w-0 rounded-lg border px-2 py-1.5 text-xs font-bold outline-none ${
+                                  isNeg
+                                    ? 'text-[#B00014] border-red-300 bg-white focus:border-[#B00014]'
+                                    : 'text-[#0B1F42] border-slate-300 bg-white focus:border-[#0B1F42]'
+                                }`}
+                              >
+                                {KM_ZERO_STRISCIATA_OPTIONS.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.isNegative ? '(−) ' : '(+) '}
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleDuplicateKmZeroStrisciataRow(row.id, row.tipo)
+                                }
+                                title={`Duplica "${optMeta?.label || 'voce'}"`}
+                                className="p-1.5 rounded-lg text-[#0B1F42] hover:bg-blue-50 transition-colors cursor-pointer shrink-0"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveKmZeroStrisciataRow(row.id)}
+                                title="Rimuovi riga"
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-[#B00014] hover:bg-red-50 transition-colors cursor-pointer shrink-0"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+
+                            {needsDesc && (
+                              <input
+                                type="text"
+                                maxLength={140}
+                                value={row.descrizione}
+                                onChange={(e) =>
+                                  handleUpdateKmZeroStrisciataRow(row.id, {
+                                    descrizione: e.target.value,
+                                  })
+                                }
+                                placeholder={optMeta?.placeholder || 'Descrizione voce...'}
+                                className={`w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none ${
+                                  isNeg
+                                    ? 'border-red-200 focus:border-[#B00014]'
+                                    : 'border-slate-300 focus:border-[#0B1F42]'
+                                }`}
+                              />
+                            )}
+
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={`text-[10px] font-bold uppercase tracking-wider shrink-0 ${
+                                  isNeg ? 'text-[#B00014]' : 'text-slate-500'
+                                }`}
+                              >
+                                {isNeg ? 'Importo (− €)' : 'Importo (+ €)'}
+                              </span>
+                              <div className="w-36">
+                                <CurrencyInput
+                                  ariaLabel={`Importo ${optMeta?.label || 'voce strisciata'}`}
+                                  value={row.importo}
+                                  forceNegative={isNeg}
+                                  onChange={(val) =>
+                                    handleUpdateKmZeroStrisciataRow(row.id, { importo: val })
+                                  }
+                                  className="py-1.5 text-xs"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Subtotal: Totale Voci Strisciata */}
+                  <div className="px-3 py-2 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-600">
+                        Totale Voci
+                      </div>
+                      <div className="text-[10px] font-mono tabular-nums text-slate-400">
+                        +{formatEuro(totals.totaleStrisciataPositivi)} / −
+                        {formatEuro(totals.totaleStrisciataNegativi)}
+                      </div>
+                    </div>
+                    <span className="font-mono tabular-nums text-sm font-extrabold text-[#0B1F42] shrink-0">
+                      {formatEuro(totals.totaleStrisciataKmZero)}
+                    </span>
+                  </div>
+
+                  {/* Fixed Bottom Row: Prezzo Pattuito */}
+                  <div className="p-3 rounded-xl bg-amber-50/90 border-2 border-amber-300 space-y-1.5">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wide text-[#0B1F42]">
+                        Prezzo Pattuito
+                      </span>
+                      <span className="text-[10px] font-bold text-amber-900">
+                        Richiesto cliente
+                      </span>
+                    </div>
+                    <CurrencyInput
+                      ariaLabel="Prezzo Pattuito"
+                      value={data.kmZeroStrisciataPrezzoPattuito ?? 0}
+                      onChange={(val) =>
+                        updateField('kmZeroStrisciataPrezzoPattuito', Math.max(0, val))
+                      }
+                      className="border-amber-400 bg-white text-sm font-extrabold text-[#0B1F42] py-1.5"
+                    />
+                  </div>
+
+                  {/* Compact Live Verification Box */}
+                  <div
+                    className={`rounded-xl border p-3 space-y-2 ${
+                      totals.strisciataQuadraConDelta
+                        ? 'bg-emerald-50 border-emerald-300'
+                        : 'bg-red-50 border-red-300'
+                    }`}
+                  >
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="bg-white/90 rounded-lg px-2.5 py-1.5 border border-slate-200/80">
+                        <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
+                          Delta Strisciata
+                        </div>
+                        <div className="font-mono tabular-nums text-xs font-extrabold text-[#0B1F42] mt-0.5">
+                          {totals.deltaStrisciataKmZero > 0.005
+                            ? `+${formatEuro(totals.deltaStrisciataKmZero)}`
+                            : totals.deltaStrisciataKmZero < -0.005
+                              ? `-${formatEuro(Math.abs(totals.deltaStrisciataKmZero))}`
+                              : formatEuro(0)}
+                        </div>
+                      </div>
+                      <div className="bg-white/90 rounded-lg px-2.5 py-1.5 border border-slate-200/80">
+                        <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
+                          Delta Contratto
+                        </div>
+                        <div
+                          className={`font-mono tabular-nums text-xs font-extrabold mt-0.5 ${deltaMeta.textCls}`}
+                        >
+                          {deltaMeta.formatted}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      className={`flex items-center justify-between gap-1.5 text-[11px] font-extrabold ${
+                        totals.strisciataQuadraConDelta ? 'text-emerald-800' : 'text-[#B00014]'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1 min-w-0">
+                        {totals.strisciataQuadraConDelta ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span className="truncate">
+                          {totals.strisciataQuadraConDelta
+                            ? 'Verifica OK (= Delta)'
+                            : 'Scostamento vs Delta'}
+                        </span>
+                      </span>
+                      <span className="font-mono tabular-nums shrink-0">
+                        {totals.strisciataQuadraConDelta
+                          ? '€ 0,00'
+                          : `${totals.scostamentoStrisciataDelta > 0 ? '+' : '-'}${formatEuro(
+                              Math.abs(totals.scostamentoStrisciataDelta)
+                            )}`}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </aside>
+          )}
+
+          {/* MAIN WORKSPACE */}
+          <div className={showLeftStrisciataRail ? 'min-w-0 space-y-5' : 'xl:col-span-8 space-y-5'}>
             {/* SECTION 01: IDENTIFICAZIONE CLIENTE E VEICOLO */}
             <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
               <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
@@ -1631,151 +2030,70 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                     <div className="rounded-xl px-4 py-2.5 bg-slate-50 border border-slate-200 flex flex-col justify-center">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                          Totale KM Zero
+                          Prezzo KM Zero
                         </span>
                         <span className="font-mono tabular-nums text-base font-extrabold text-[#0B1F42]">
                           {formatEuro(totals.prezzoKmZero)}
                         </span>
                       </div>
-                      {totals.totaleAltriCostiKmZero > 0 && (
-                        <div className="text-[10px] text-slate-500 text-right mt-0.5 font-mono tabular-nums">
-                          incl. +{formatEuro(totals.totaleAltriCostiKmZero)} altri costi
-                        </div>
-                      )}
                     </div>
                   </div>
 
-                  {/* Altri Costi da Aggiungere al Totale KM Zero */}
-                  <div className="pt-4 border-t border-slate-200 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <div className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
-                          Altri Costi da Aggiungere al Totale KM Zero
-                        </div>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
-                          Seleziona dal menu a tendina le spese aggiuntive da sommare al Totale KM Zero.
-                        </p>
+                  {/* Access Bar: Crea Strisciata di Controllo (opens on the Left Side) */}
+                  <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                        Strisciata di Controllo KM Zero
                       </div>
-                      {totals.totaleAltriCostiKmZero > 0 && (
-                        <span className="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 font-mono tabular-nums text-xs font-extrabold text-[#0B1F42]">
-                          + {formatEuro(totals.totaleAltriCostiKmZero)}
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {isStrisciataOpen
+                          ? 'Aperta nella colonna a sinistra dello schermo e posizionata sul lato sinistro in stampa PDF.'
+                          : 'Apri il pannello sul lato sinistro per inserire le voci, il Prezzo Pattuito e verificare il Delta.'}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {totals.hasKmZeroStrisciata && (
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border font-mono tabular-nums text-xs font-extrabold ${
+                            totals.strisciataQuadraConDelta
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                              : 'bg-red-50 border-red-200 text-[#B00014]'
+                          }`}
+                        >
+                          {totals.strisciataQuadraConDelta ? (
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                          ) : (
+                            <AlertTriangle className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            Delta:{' '}
+                            {totals.deltaStrisciataKmZero > 0.005
+                              ? `+${formatEuro(totals.deltaStrisciataKmZero)}`
+                              : totals.deltaStrisciataKmZero < -0.005
+                                ? `-${formatEuro(Math.abs(totals.deltaStrisciataKmZero))}`
+                                : formatEuro(0)}
+                          </span>
                         </span>
                       )}
+                      <button
+                        type="button"
+                        onClick={handleToggleStrisciata}
+                        className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs ${
+                          isStrisciataOpen
+                            ? 'bg-slate-200 hover:bg-slate-300 text-[#0B1F42]'
+                            : 'bg-[#0B1F42] hover:bg-[#16356B] text-white'
+                        }`}
+                      >
+                        <Calculator className="w-4 h-4" />
+                        <span>
+                          {isStrisciataOpen
+                            ? 'Chiudi Strisciata (Sinistra)'
+                            : totals.hasKmZeroStrisciata
+                              ? 'Apri Strisciata di Controllo'
+                              : 'Crea Strisciata di Controllo'}
+                        </span>
+                      </button>
                     </div>
-
-                    {/* Quick-Add Dropdown Selector */}
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
-                      <div className="sm:col-span-8">
-                        <select
-                          aria-label="Seleziona costo aggiuntivo KM Zero"
-                          value=""
-                          onChange={(e) => {
-                            const val = e.target.value as RiepilogoKmZeroExtraCostType | '';
-                            if (val) {
-                              handleAddKmZeroExtraCost(val);
-                            }
-                          }}
-                          className={`${inputCls} font-semibold text-[#0B1F42] border-[#0B1F42]/30 bg-slate-50/70 cursor-pointer`}
-                        >
-                          <option value="">
-                            + Seleziona voce da aggiungere (Volture, Kit Preconsegna, Accessori, Varie)...
-                          </option>
-                          {KM_ZERO_EXTRA_COST_OPTIONS.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                              {opt.requiresDescription ? ' (con descrizione)' : ''}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="sm:col-span-4 text-[11px] text-slate-500">
-                        Puoi aggiungere più voci in sequenza.
-                      </div>
-                    </div>
-
-                    {/* Added Extra Cost Rows */}
-                    {(data.kmZeroAltriCosti ?? []).length > 0 && (
-                      <div className="space-y-2.5">
-                        {(data.kmZeroAltriCosti ?? []).map((row) => {
-                          const optMeta = KM_ZERO_EXTRA_COST_OPTIONS.find(
-                            (o) => o.value === row.tipo
-                          );
-                          const needsDesc = Boolean(optMeta?.requiresDescription);
-                          return (
-                            <div
-                              key={row.id}
-                              className="p-3 rounded-xl bg-slate-50/90 border border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
-                            >
-                              <div className={needsDesc ? 'sm:col-span-4' : 'sm:col-span-7'}>
-                                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                                  Tipologia Costo
-                                </label>
-                                <select
-                                  aria-label="Tipologia costo KM Zero"
-                                  value={row.tipo}
-                                  onChange={(e) =>
-                                    handleUpdateKmZeroExtraCost(row.id, {
-                                      tipo: e.target.value as RiepilogoKmZeroExtraCostType,
-                                    })
-                                  }
-                                  className={`${inputCls} font-semibold`}
-                                >
-                                  {KM_ZERO_EXTRA_COST_OPTIONS.map((opt) => (
-                                    <option key={opt.value} value={opt.value}>
-                                      {opt.label}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-
-                              {needsDesc && (
-                                <div className="sm:col-span-4">
-                                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                                    Descrizione
-                                  </label>
-                                  <input
-                                    type="text"
-                                    maxLength={140}
-                                    value={row.descrizione}
-                                    onChange={(e) =>
-                                      handleUpdateKmZeroExtraCost(row.id, {
-                                        descrizione: e.target.value,
-                                      })
-                                    }
-                                    placeholder={optMeta?.placeholder || 'Inserisci descrizione...'}
-                                    className={inputCls}
-                                  />
-                                </div>
-                              )}
-
-                              <div className="sm:col-span-3">
-                                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                                  Importo (€)
-                                </label>
-                                <CurrencyInput
-                                  ariaLabel={`Importo ${optMeta?.label || 'costo KM Zero'}`}
-                                  value={row.importo}
-                                  onChange={(val) =>
-                                    handleUpdateKmZeroExtraCost(row.id, { importo: val })
-                                  }
-                                />
-                              </div>
-
-                              <div className="sm:col-span-1 flex justify-end">
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveKmZeroExtraCost(row.id)}
-                                  title="Rimuovi voce di costo"
-                                  className="p-2 rounded-lg text-slate-400 hover:text-[#B00014] hover:bg-red-50 transition-colors cursor-pointer"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
                   </div>
                 </div>
               </section>
@@ -2816,8 +3134,14 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
             </section>
           </div>
 
-          {/* RIGHT STICKY EXECUTIVE QUADRATURA RAIL (4 cols) */}
-          <aside className="xl:col-span-4 xl:sticky xl:top-20 space-y-4">
+          {/* RIGHT STICKY EXECUTIVE QUADRATURA RAIL */}
+          <aside
+            className={
+              showLeftStrisciataRail
+                ? 'xl:sticky xl:top-20 space-y-4'
+                : 'xl:col-span-4 xl:sticky xl:top-20 space-y-4'
+            }
+          >
             <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-[0_2px_10px_rgba(11,31,66,0.06)]">
               <div className="px-5 py-4 bg-[#0B1F42] text-white">
                 <div className="flex items-center justify-between gap-2">
@@ -2853,23 +3177,6 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                       {formatEuro(totals.quotaUsatoRiferimento)}
                     </span>
                   </div>
-
-                  {isKmZero && totals.totaleAltriCostiKmZero > 0 && (
-                    <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1 mb-1">
-                      <div className="flex items-center justify-between text-[11px] text-slate-600">
-                        <span>Altri Costi KM Zero</span>
-                        <span className="font-mono tabular-nums font-bold text-[#0B1F42]">
-                          + {formatEuro(totals.totaleAltriCostiKmZero)}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between text-xs text-[#0B1F42] font-bold">
-                        <span>Totale KM Zero</span>
-                        <span className="font-mono tabular-nums">
-                          {formatEuro(totals.prezzoKmZero)}
-                        </span>
-                      </div>
-                    </div>
-                  )}
 
                   {isKmZero && (
                     <div className="flex items-center justify-between text-slate-600">
@@ -2963,6 +3270,58 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                   </div>
                   <div className={`text-xs font-bold ${deltaMeta.textCls}`}>{deltaMeta.label}</div>
                 </div>
+
+                {/* Live Strisciata di Controllo Verification in Sticky Rail */}
+                {isKmZero && (totals.hasKmZeroStrisciata || isStrisciataOpen) && (
+                  <div
+                    className={`rounded-xl border p-3.5 space-y-1.5 ${
+                      totals.strisciataQuadraConDelta
+                        ? 'bg-emerald-50/80 border-emerald-200'
+                        : 'bg-red-50/80 border-red-200'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-bold uppercase tracking-wider text-slate-600">
+                        Delta Strisciata
+                      </span>
+                      <span className="font-mono tabular-nums font-extrabold text-[#0B1F42]">
+                        {totals.deltaStrisciataKmZero > 0.005
+                          ? `+${formatEuro(totals.deltaStrisciataKmZero)}`
+                          : totals.deltaStrisciataKmZero < -0.005
+                            ? `-${formatEuro(Math.abs(totals.deltaStrisciataKmZero))}`
+                            : formatEuro(0)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums text-slate-500">
+                      <span>Tot. {formatEuro(totals.totaleStrisciataKmZero)}</span>
+                      <span>Pattuito {formatEuro(totals.prezzoPattuitoStrisciataKmZero)}</span>
+                    </div>
+                    <div
+                      className={`flex items-center justify-between gap-2 text-xs font-bold ${
+                        totals.strisciataQuadraConDelta ? 'text-emerald-700' : 'text-[#B00014]'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1">
+                        {totals.strisciataQuadraConDelta ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span>
+                          {totals.strisciataQuadraConDelta
+                            ? 'Uguale al Delta'
+                            : 'Scostamento vs Delta'}
+                        </span>
+                      </span>
+                      {!totals.strisciataQuadraConDelta && (
+                        <span className="font-mono tabular-nums">
+                          {totals.scostamentoStrisciataDelta > 0 ? '+' : '-'}
+                          {formatEuro(Math.abs(totals.scostamentoStrisciataDelta))}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {/* Primary CTA(s) */}
                 {isBackOfficeEdit ? (

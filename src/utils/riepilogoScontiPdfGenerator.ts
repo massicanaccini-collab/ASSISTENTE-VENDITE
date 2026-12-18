@@ -3,6 +3,8 @@ import { DEFAULT_RIEPILOGO_SCONTI_CATALOG } from '../constants/riepilogoScontiCa
 import type {
   RiepilogoFinanziamentoType,
   RiepilogoKmZeroExtraCostType,
+  RiepilogoKmZeroStrisciataItem,
+  RiepilogoKmZeroStrisciataType,
   RiepilogoScontiCatalogDoc,
   RiepilogoScontiData,
 } from '../types';
@@ -33,49 +35,139 @@ const HALF_W = (CONTENT_W - COL_GAP) / 2; // 92.25mm
 
 export const RIEPILOGO_PRESENTAZIONE_FIXED_COST = 60;
 
-export const KM_ZERO_EXTRA_COST_OPTIONS: ReadonlyArray<{
-  value: RiepilogoKmZeroExtraCostType;
+export const KM_ZERO_STRISCIATA_OPTIONS: ReadonlyArray<{
+  value: RiepilogoKmZeroStrisciataType;
   label: string;
   requiresDescription: boolean;
+  isNegative: boolean;
   placeholder?: string;
 }> = [
   {
-    value: 'SPESE_VOLTURE_KM_ZERO',
-    label: 'Spese Volture KM Zero',
+    value: 'VOLTURE_KM_ZERO',
+    label: 'Volture KM Zero',
     requiresDescription: false,
+    isNegative: false,
   },
   {
-    value: 'SPESE_VOLTURE_PERMUTA',
-    label: 'Spese Volture Permuta',
+    value: 'VOLTURINO_PERMUTA',
+    label: 'Volturino Permuta',
     requiresDescription: false,
+    isNegative: false,
+  },
+  {
+    value: 'SPESE_ROTTAMAZIONE',
+    label: 'Spese Rottamazione',
+    requiresDescription: false,
+    isNegative: false,
   },
   {
     value: 'KIT_PRECONSEGNA',
     label: 'Kit Preconsegna',
     requiresDescription: false,
+    isNegative: false,
+  },
+  {
+    value: 'POLIZZE_ASSICURATIVE',
+    label: 'Polizze Assicurative',
+    requiresDescription: true,
+    isNegative: false,
+    placeholder: 'Es. Furto/Incendio, Kasko, CPI...',
+  },
+  {
+    value: 'SERVIZI_OFFICINA',
+    label: 'Servizi Officina',
+    requiresDescription: true,
+    isNegative: false,
+    placeholder: 'Es. Tagliandi, manutenzione programmata...',
+  },
+  {
+    value: 'ESTENSIONE_GARANZIA',
+    label: 'Estensione Garanzia',
+    requiresDescription: true,
+    isNegative: false,
+    placeholder: 'Es. Estensione +24/+36 mesi...',
   },
   {
     value: 'ACCESSORI_AFTER_MARKET',
     label: 'Accessori After Market',
     requiresDescription: true,
+    isNegative: false,
     placeholder: 'Es. Sensori parcheggio, pellicole, antifurto...',
   },
   {
     value: 'ALTRE_SPESE_VARIE',
     label: 'Altre Spese Varie',
     requiresDescription: true,
+    isNegative: false,
     placeholder: 'Descrivi la spesa aggiuntiva...',
+  },
+  {
+    value: 'SCONTI_PUSH',
+    label: 'Sconti Push',
+    requiresDescription: false,
+    isNegative: true,
+  },
+  {
+    value: 'SCONTI_EXTRA',
+    label: 'Sconti Extra',
+    requiresDescription: true,
+    isNegative: true,
+    placeholder: 'Descrivi lo sconto extra applicato...',
+  },
+  {
+    value: 'VALORE_USATO_PERMUTA',
+    label: 'Valore Usato in Permuta',
+    requiresDescription: true,
+    isNegative: true,
+    placeholder: 'Es. Modello / targa vettura in permuta...',
+  },
+  {
+    value: 'ALTRI_IMPORTI_NEGATIVI',
+    label: 'Altri Importi Negativi',
+    requiresDescription: true,
+    isNegative: true,
+    placeholder: 'Descrivi la detrazione / importo negativo...',
   },
 ];
 
-export function getKmZeroExtraCostLabel(tipo: RiepilogoKmZeroExtraCostType): string {
-  return KM_ZERO_EXTRA_COST_OPTIONS.find((opt) => opt.value === tipo)?.label ?? tipo;
+export function getKmZeroStrisciataOption(tipo: RiepilogoKmZeroStrisciataType) {
+  return KM_ZERO_STRISCIATA_OPTIONS.find((opt) => opt.value === tipo);
 }
 
-export function kmZeroExtraCostNeedsDescription(tipo: RiepilogoKmZeroExtraCostType): boolean {
-  return Boolean(
-    KM_ZERO_EXTRA_COST_OPTIONS.find((opt) => opt.value === tipo)?.requiresDescription
-  );
+export function getKmZeroStrisciataLabel(tipo: RiepilogoKmZeroStrisciataType): string {
+  return getKmZeroStrisciataOption(tipo)?.label ?? tipo;
+}
+
+export function kmZeroStrisciataNeedsDescription(tipo: RiepilogoKmZeroStrisciataType): boolean {
+  return Boolean(getKmZeroStrisciataOption(tipo)?.requiresDescription);
+}
+
+export function isKmZeroStrisciataNegative(tipo: RiepilogoKmZeroStrisciataType): boolean {
+  return Boolean(getKmZeroStrisciataOption(tipo)?.isNegative);
+}
+
+export function getPopulatedKmZeroStrisciataRows(
+  rows?: RiepilogoKmZeroStrisciataItem[]
+): RiepilogoKmZeroStrisciataItem[] {
+  if (!Array.isArray(rows)) return [];
+  return rows.filter((item) => {
+    if (!item || typeof item !== 'object') return false;
+    const amt = Number.isFinite(item.importo) ? Math.abs(item.importo) : 0;
+    const desc = typeof item.descrizione === 'string' ? item.descrizione.trim() : '';
+    return amt > 0 || desc !== '';
+  });
+}
+
+// Legacy helper kept for backward compatibility if old records are inspected
+export function getKmZeroExtraCostLabel(tipo: RiepilogoKmZeroExtraCostType): string {
+  const map: Record<RiepilogoKmZeroExtraCostType, string> = {
+    SPESE_VOLTURE_KM_ZERO: 'Spese Volture KM Zero',
+    SPESE_VOLTURE_PERMUTA: 'Spese Volture Permuta',
+    KIT_PRECONSEGNA: 'Kit Preconsegna',
+    ACCESSORI_AFTER_MARKET: 'Accessori After Market',
+    ALTRE_SPESE_VARIE: 'Altre Spese Varie',
+  };
+  return map[tipo] ?? tipo;
 }
 
 export interface RiepilogoScontiTotals {
@@ -92,6 +184,14 @@ export interface RiepilogoScontiTotals {
   costoPresentazione: number;
   totaleTeorico: number;
   delta: number;
+  hasKmZeroStrisciata: boolean;
+  totaleStrisciataPositivi: number;
+  totaleStrisciataNegativi: number;
+  totaleStrisciataKmZero: number;
+  prezzoPattuitoStrisciataKmZero: number;
+  deltaStrisciataKmZero: number;
+  scostamentoStrisciataDelta: number;
+  strisciataQuadraConDelta: boolean;
 }
 
 export interface RiepilogoScontiUsedCertificationMeta {
@@ -118,15 +218,8 @@ export function computeRiepilogoScontiTotals(data: RiepilogoScontiData): Riepilo
   const listino = Number.isFinite(data.listinoKmZero) ? data.listinoKmZero : 0;
   const scontoKm =
     data.tipoVettura === 'KMZERO' && Number.isFinite(data.scontoKmZero) ? data.scontoKmZero : 0;
-  const totaleAltriCostiKmZero =
-    data.tipoVettura === 'KMZERO' && Array.isArray(data.kmZeroAltriCosti)
-      ? data.kmZeroAltriCosti.reduce(
-          (sum, item) => sum + (Number.isFinite(item.importo) ? Math.max(0, item.importo) : 0),
-          0
-        )
-      : 0;
-  const prezzoKmZero =
-    data.tipoVettura === 'KMZERO' ? listino - scontoKm + totaleAltriCostiKmZero : 0;
+  const totaleAltriCostiKmZero = 0;
+  const prezzoKmZero = data.tipoVettura === 'KMZERO' ? listino - scontoKm : 0;
 
   const permutaLordo = Number.isFinite(data.permutaLordo) ? data.permutaLordo : 0;
   const permutaNetto = Number.isFinite(data.permutaNetto) ? data.permutaNetto : 0;
@@ -175,6 +268,38 @@ export function computeRiepilogoScontiTotals(data: RiepilogoScontiData): Riepilo
   const totaleEffettivo = Number.isFinite(data.totaleEffettivo) ? data.totaleEffettivo : 0;
   const delta = totaleEffettivo - totaleTeorico;
 
+  const populatedStrisciata =
+    data.tipoVettura === 'KMZERO' ? getPopulatedKmZeroStrisciataRows(data.kmZeroStrisciata) : [];
+  let totaleStrisciataPositivi = 0;
+  let totaleStrisciataNegativi = 0;
+  for (const row of populatedStrisciata) {
+    const mag = Number.isFinite(row.importo) ? Math.abs(row.importo) : 0;
+    if (isKmZeroStrisciataNegative(row.tipo)) {
+      totaleStrisciataNegativi += mag;
+    } else {
+      totaleStrisciataPositivi += mag;
+    }
+  }
+  const prezzoPattuitoStrisciataKmZero =
+    data.tipoVettura === 'KMZERO' && Number.isFinite(data.kmZeroStrisciataPrezzoPattuito)
+      ? Math.max(0, Number(data.kmZeroStrisciataPrezzoPattuito))
+      : 0;
+  const hasKmZeroStrisciata =
+    data.tipoVettura === 'KMZERO' &&
+    (populatedStrisciata.length > 0 || prezzoPattuitoStrisciataKmZero > 0);
+  const totaleStrisciataKmZero =
+    data.tipoVettura === 'KMZERO'
+      ? Math.round((prezzoKmZero + totaleStrisciataPositivi - totaleStrisciataNegativi) * 100) /
+        100
+      : 0;
+  const deltaStrisciataKmZero =
+    data.tipoVettura === 'KMZERO'
+      ? Math.round((totaleStrisciataKmZero - prezzoPattuitoStrisciataKmZero) * 100) / 100
+      : 0;
+  const scostamentoStrisciataDelta =
+    Math.round((deltaStrisciataKmZero - delta) * 100) / 100;
+  const strisciataQuadraConDelta = Math.abs(scostamentoStrisciataDelta) <= 0.005;
+
   return {
     totaleAltriCostiKmZero,
     prezzoKmZero,
@@ -189,6 +314,14 @@ export function computeRiepilogoScontiTotals(data: RiepilogoScontiData): Riepilo
     costoPresentazione,
     totaleTeorico,
     delta,
+    hasKmZeroStrisciata,
+    totaleStrisciataPositivi,
+    totaleStrisciataNegativi,
+    totaleStrisciataKmZero,
+    prezzoPattuitoStrisciataKmZero,
+    deltaStrisciataKmZero,
+    scostamentoStrisciataDelta,
+    strisciataQuadraConDelta,
   };
 }
 
@@ -480,10 +613,23 @@ export function downloadRiepilogoScontiPdf(
   const maxSideRows = isNuova
     ? Math.max(1 + maxScontiRows, Math.max(1, maxIncentiviRows))
     : Math.max(1, maxScontiRows);
+  const hasLeftStrisciata = !isNuova && totals.hasKmZeroStrisciata;
+  const STR_X = MARGIN_X;
+  const STR_W = 58.0;
+  const STR_GAP = 3.2;
+  const MAIN_X = hasLeftStrisciata ? STR_X + STR_W + STR_GAP : MARGIN_X;
+  const MAIN_W = hasLeftStrisciata ? CONTENT_W - STR_W - STR_GAP : CONTENT_W;
+  const MAIN_COL_GAP = hasLeftStrisciata ? 2.8 : COL_GAP;
+  const MAIN_HALF_W = (MAIN_W - MAIN_COL_GAP) / 2;
+
   const denseMode =
-    maxSideRows >= 5 || isFidelizzante || populatedInsidea.length >= 3 || showCompactOptionalOnFin;
+    hasLeftStrisciata ||
+    maxSideRows >= 5 ||
+    isFidelizzante ||
+    populatedInsidea.length >= 3 ||
+    showCompactOptionalOnFin;
   const ultraDense =
-    showCompactOptionalOnFin &&
+    (showCompactOptionalOnFin || hasLeftStrisciata) &&
     (isFidelizzante ||
       !isNuova ||
       maxSideRows >= 4 ||
@@ -492,7 +638,8 @@ export function downloadRiepilogoScontiPdf(
   const GAP = ultraDense ? 2.0 : denseMode ? 2.6 : 3.2;
   const TABLE_ROW_H = ultraDense ? 4.3 : denseMode ? 4.7 : 5.3;
 
-  let y = drawHeader(doc, data, certification);
+  const bodyStartY = drawHeader(doc, data, certification);
+  let y = bodyStartY;
 
   // =========================================================================
   // 01. IDENTIFICAZIONE CLIENTE E VEICOLO (Cleanly adapts to NUOVA vs KMZERO)
@@ -501,79 +648,110 @@ export function downloadRiepilogoScontiPdf(
   const card1H = 25.0;
   const c1Body = drawCardBox(
     doc,
-    MARGIN_X,
+    MAIN_X,
     y,
-    CONTENT_W,
+    MAIN_W,
     card1H,
     nextSec(),
     'Identificazione Cliente e Veicolo',
     data.marca ? `${data.marca}${data.modello ? ` - ${data.modello}` : ''}` : undefined
   );
 
-  const p1X = MARGIN_X + 3.4;
+  const p1X = MAIN_X + (hasLeftStrisciata ? 3.0 : 3.4);
   const clienteLabel =
     data.tipoCliente === 'AZIENDA'
       ? 'Ragione Sociale (Azienda)'
       : data.tipoCliente === 'DITTA_INDIVIDUALE'
         ? 'Cliente (Ditta Individuale)'
         : 'Cliente (Cognome e Nome)';
-  drawField(doc, p1X, c1Body + 3.6, 58, clienteLabel, clienteFull || '-', {
-    highlight: true,
-    size: 8.3,
-  });
-  drawField(doc, p1X + 61, c1Body + 3.6, 30, 'Marca Veicolo', (data.marca || '-').toUpperCase(), {
-    highlight: true,
-    size: 8.2,
-  });
-  drawField(doc, p1X + 94, c1Body + 3.6, 40, 'Modello Veicolo', (data.modello || '-').toUpperCase(), {
-    highlight: true,
-    size: 8.2,
-  });
-  drawField(doc, p1X + 137, c1Body + 3.6, 44, 'Allestimento', (data.allestimento || '-').toUpperCase());
 
-  doc.setDrawColor(235, 240, 246);
-  doc.setLineWidth(0.2);
-  doc.line(p1X, c1Body + 9.4, MARGIN_X + CONTENT_W - 3.4, c1Body + 9.4);
-
-  if (isNuova) {
-    drawField(doc, p1X, c1Body + 12.8, 58, 'Numero Telaio (VIN)', (data.telaio || '-').toUpperCase(), {
-      mono: true,
-      size: 8.0,
+  if (hasLeftStrisciata) {
+    drawField(doc, p1X, c1Body + 3.6, 50, clienteLabel, clienteFull || '-', {
+      highlight: true,
+      size: 7.7,
     });
-    drawField(doc, p1X + 62, c1Body + 12.8, 62, 'Venditore', (data.venditore || '-').toUpperCase());
+    drawField(doc, p1X + 52, c1Body + 3.6, 26, 'Marca', (data.marca || '-').toUpperCase(), {
+      highlight: true,
+      size: 7.7,
+    });
+    drawField(doc, p1X + 80, c1Body + 3.6, 40, 'Modello', (data.modello || '-').toUpperCase(), {
+      highlight: true,
+      size: 7.7,
+    });
 
-    const linkX = p1X + 128;
-    const linkW = 53.2;
-    const linkY = c1Body + 10.4;
-    const linkH = 7.4;
-    doc.setFillColor(...BLUE_TINT);
-    doc.setDrawColor(...BLUE_BORDER);
-    doc.setLineWidth(0.24);
-    doc.roundedRect(linkX, linkY, linkW, linkH, 1.2, 1.2, 'FD');
+    doc.setDrawColor(235, 240, 246);
+    doc.setLineWidth(0.2);
+    doc.line(p1X, c1Body + 9.4, MAIN_X + MAIN_W - 3.0, c1Body + 9.4);
 
-    const linkLabel =
-      data.societa === 'Nuova 4M S.r.l.' ? 'PREZZO LISTINO / LINK' : 'PREZZO LINK FIAT';
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(5.5);
-    doc.setTextColor(...BLUE_TEXT);
-    doc.text(linkLabel, linkX + 2.4, linkY + 2.8);
-
-    doc.setFont('courier', 'bold');
-    doc.setFontSize(8.8);
-    doc.setTextColor(...BLUE_TEXT);
-    doc.text(formatEuroSafe(data.prezzoLinkFiat), linkX + linkW - 2.4, linkY + 5.7, {
-      align: 'right',
+    drawField(doc, p1X, c1Body + 12.8, 36, 'Allestimento', (data.allestimento || '-').toUpperCase(), {
+      size: 7.4,
+    });
+    drawField(doc, p1X + 38, c1Body + 12.8, 42, 'Telaio (VIN)', (data.telaio || '-').toUpperCase(), {
+      mono: true,
+      size: 7.5,
+    });
+    drawField(doc, p1X + 82, c1Body + 12.8, 38, 'Venditore', (data.venditore || '-').toUpperCase(), {
+      size: 7.4,
     });
   } else {
-    // KM ZERO: NO Prezzo Link Fiat shown at all
-    drawField(doc, p1X, c1Body + 12.8, 72, 'Numero Telaio (VIN)', (data.telaio || '-').toUpperCase(), {
-      mono: true,
+    drawField(doc, p1X, c1Body + 3.6, 58, clienteLabel, clienteFull || '-', {
+      highlight: true,
+      size: 8.3,
+    });
+    drawField(doc, p1X + 61, c1Body + 3.6, 30, 'Marca Veicolo', (data.marca || '-').toUpperCase(), {
+      highlight: true,
       size: 8.2,
     });
-    drawField(doc, p1X + 76, c1Body + 12.8, 68, 'Venditore', (data.venditore || '-').toUpperCase());
-    drawField(doc, p1X + 148, c1Body + 12.8, 33, 'Data Contratto', formatDateIt(data.dataContratto), {
-      align: 'right',
+    drawField(doc, p1X + 94, c1Body + 3.6, 40, 'Modello Veicolo', (data.modello || '-').toUpperCase(), {
+      highlight: true,
+      size: 8.2,
     });
+    drawField(doc, p1X + 137, c1Body + 3.6, 44, 'Allestimento', (data.allestimento || '-').toUpperCase());
+
+    doc.setDrawColor(235, 240, 246);
+    doc.setLineWidth(0.2);
+    doc.line(p1X, c1Body + 9.4, MAIN_X + MAIN_W - 3.4, c1Body + 9.4);
+
+    if (isNuova) {
+      drawField(doc, p1X, c1Body + 12.8, 58, 'Numero Telaio (VIN)', (data.telaio || '-').toUpperCase(), {
+        mono: true,
+        size: 8.0,
+      });
+      drawField(doc, p1X + 62, c1Body + 12.8, 62, 'Venditore', (data.venditore || '-').toUpperCase());
+
+      const linkX = p1X + 128;
+      const linkW = 53.2;
+      const linkY = c1Body + 10.4;
+      const linkH = 7.4;
+      doc.setFillColor(...BLUE_TINT);
+      doc.setDrawColor(...BLUE_BORDER);
+      doc.setLineWidth(0.24);
+      doc.roundedRect(linkX, linkY, linkW, linkH, 1.2, 1.2, 'FD');
+
+      const linkLabel =
+        data.societa === 'Nuova 4M S.r.l.' ? 'PREZZO LISTINO / LINK' : 'PREZZO LINK FIAT';
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(5.5);
+      doc.setTextColor(...BLUE_TEXT);
+      doc.text(linkLabel, linkX + 2.4, linkY + 2.8);
+
+      doc.setFont('courier', 'bold');
+      doc.setFontSize(8.8);
+      doc.setTextColor(...BLUE_TEXT);
+      doc.text(formatEuroSafe(data.prezzoLinkFiat), linkX + linkW - 2.4, linkY + 5.7, {
+        align: 'right',
+      });
+    } else {
+      // KM ZERO: NO Prezzo Link Fiat shown at all
+      drawField(doc, p1X, c1Body + 12.8, 72, 'Numero Telaio (VIN)', (data.telaio || '-').toUpperCase(), {
+        mono: true,
+        size: 8.2,
+      });
+      drawField(doc, p1X + 76, c1Body + 12.8, 68, 'Venditore', (data.venditore || '-').toUpperCase());
+      drawField(doc, p1X + 148, c1Body + 12.8, 33, 'Data Contratto', formatDateIt(data.dataContratto), {
+        align: 'right',
+      });
+    }
   }
 
   y += card1H + GAP;
@@ -583,7 +761,7 @@ export function downloadRiepilogoScontiPdf(
   // - If NUOVA: ONLY Permuta / Valutazione Usato (Full-Width, NO KM Zero block!)
   // - If KMZERO: Configurazione KM Zero (Left) + Permuta / Valutazione Usato (Right)
   // =========================================================================
-  const rightColX = MARGIN_X + HALF_W + COL_GAP;
+  const rightColX = MAIN_X + MAIN_HALF_W + MAIN_COL_GAP;
 
   if (isNuova) {
     const cardPermH = 19.5;
@@ -672,35 +850,31 @@ export function downloadRiepilogoScontiPdf(
     y += cardPermH + GAP;
   } else {
     // KM ZERO: Side-by-side 02 KM Zero + 03 Permuta Usato
-    const kmZeroExtraItems = (data.kmZeroAltriCosti || []).filter(
-      (item) => (Number.isFinite(item.importo) && item.importo > 0) || item.descrizione.trim() !== ''
-    );
-    const extraStepH = 4.3;
-    const card23H = Math.max(26.5, 26.5 + kmZeroExtraItems.length * extraStepH);
+    const card23H = 26.5;
     const c2Body = drawCardBox(
       doc,
-      MARGIN_X,
+      MAIN_X,
       y,
-      HALF_W,
+      MAIN_HALF_W,
       card23H,
       nextSec(),
-      'Configurazione KM Zero',
-      kmZeroExtraItems.length > 0 ? 'Listino, Sconto & Costi' : 'Listino & Sconto KM0'
+      hasLeftStrisciata ? 'Config. KM Zero' : 'Configurazione KM Zero',
+      hasLeftStrisciata ? 'KM0' : 'Listino & Sconto KM0'
     );
     {
-      const lx = MARGIN_X + 3.2;
-      const lw = HALF_W - 6.4;
-      const drawKvRow = (ry: number, lbl: string, val: string, boldBg?: boolean, muted?: boolean) => {
+      const lx = MAIN_X + (hasLeftStrisciata ? 2.6 : 3.2);
+      const lw = MAIN_HALF_W - (hasLeftStrisciata ? 5.2 : 6.4);
+      const drawKvRow = (ry: number, lbl: string, val: string, boldBg?: boolean) => {
         if (boldBg) {
           doc.setFillColor(...SURFACE_STRIP);
           doc.roundedRect(lx - 1, ry - 3.3, lw + 2, 5.4, 0.8, 0.8, 'F');
         }
-        doc.setFont('helvetica', boldBg ? 'bold' : muted ? 'normal' : 'bold');
-        doc.setFontSize(muted ? 6.3 : 6.9);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(hasLeftStrisciata ? 6.2 : 6.9);
         doc.setTextColor(...(boldBg ? NAVY : SLATE_700));
-        doc.text(clampText(doc, lbl, lw - 24), lx, ry);
+        doc.text(clampText(doc, lbl, lw - (hasLeftStrisciata ? 20 : 24)), lx, ry);
         doc.setFont('courier', 'bold');
-        doc.setFontSize(boldBg ? 8.3 : muted ? 7.2 : 7.9);
+        doc.setFontSize(hasLeftStrisciata ? (boldBg ? 7.4 : 7.0) : boldBg ? 8.3 : 7.9);
         doc.setTextColor(...(boldBg ? NAVY : INK));
         doc.text(val, lx + lw, ry, { align: 'right' });
       };
@@ -709,42 +883,30 @@ export function downloadRiepilogoScontiPdf(
       doc.setDrawColor(235, 240, 246);
       doc.line(lx, c2Body + 6.9, lx + lw, c2Body + 6.9);
       drawKvRow(c2Body + 11.1, 'Sconto KM Zero', formatEuroSafe(data.scontoKmZero));
-
-      let rowY = c2Body + 11.1;
-      for (const extra of kmZeroExtraItems) {
-        doc.setDrawColor(235, 240, 246);
-        doc.line(lx, rowY + 1.6, lx + lw, rowY + 1.6);
-        rowY += extraStepH;
-        const baseLbl = getKmZeroExtraCostLabel(extra.tipo);
-        const desc = extra.descrizione.trim();
-        const fullLbl = desc ? `+ ${baseLbl} (${desc})` : `+ ${baseLbl}`;
-        drawKvRow(rowY, fullLbl, `+ ${formatEuroSafe(extra.importo)}`, false, true);
-      }
-
-      drawKvRow(rowY + 6.1, 'TOTALE KM ZERO', formatEuroSafe(totals.prezzoKmZero), true);
+      drawKvRow(c2Body + 17.2, 'TOTALE KM ZERO', formatEuroSafe(totals.prezzoKmZero), true);
     }
 
     const c3Body = drawCardBox(
       doc,
       rightColX,
       y,
-      HALF_W,
+      MAIN_HALF_W,
       card23H,
       nextSec(),
-      'Permuta / Valutazione Usato',
-      data.rottamazione ? 'ROTTAMAZIONE' : data.usatoVgf ? 'USATO VGF' : undefined
+      hasLeftStrisciata ? 'Permuta / Usato' : 'Permuta / Valutazione Usato',
+      data.rottamazione ? 'ROTTAM.' : data.usatoVgf ? 'VGF' : undefined
     );
     {
-      const rx = rightColX + 3.2;
-      const rw = HALF_W - 6.4;
+      const rx = rightColX + (hasLeftStrisciata ? 2.6 : 3.2);
+      const rw = MAIN_HALF_W - (hasLeftStrisciata ? 5.2 : 6.4);
 
       if (data.rottamazione) {
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(6.9);
+        doc.setFontSize(hasLeftStrisciata ? 6.2 : 6.9);
         doc.setTextColor(...SLATE_700);
         doc.text('Tipologia Ritiro', rx, c3Body + 5.0);
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7.8);
+        doc.setFontSize(hasLeftStrisciata ? 7.0 : 7.8);
         doc.setTextColor(...CRIMSON);
         doc.text('ROTTAMAZIONE', rx + rw, c3Body + 5.0, { align: 'right' });
 
@@ -752,62 +914,76 @@ export function downloadRiepilogoScontiPdf(
         doc.line(rx, c3Body + 6.9, rx + rw, c3Body + 6.9);
 
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(6.9);
+        doc.setFontSize(hasLeftStrisciata ? 6.2 : 6.9);
         doc.setTextColor(...SLATE_700);
-        doc.text('Valore Usato (Fisso)', rx, c3Body + 11.1);
+        doc.text('Valore Usato', rx, c3Body + 11.1);
         doc.setFont('courier', 'bold');
-        doc.setFontSize(7.9);
+        doc.setFontSize(hasLeftStrisciata ? 7.0 : 7.9);
         doc.setTextColor(...INK);
         doc.text(formatEuroSafe(0), rx + rw, c3Body + 11.1, { align: 'right' });
 
         doc.setFillColor(...SURFACE_STRIP);
         doc.roundedRect(rx - 1, c3Body + 13.9, rw + 2, 5.4, 0.8, 0.8, 'F');
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(6.7);
+        doc.setFontSize(hasLeftStrisciata ? 6.0 : 6.7);
         doc.setTextColor(...NAVY);
-        doc.text('QUOTA USATO IN QUADRATURA', rx, c3Body + 17.2);
+        doc.text(hasLeftStrisciata ? 'QUOTA USATO' : 'QUOTA USATO IN QUADRATURA', rx, c3Body + 17.2);
         doc.setFont('courier', 'bold');
-        doc.setFontSize(8.1);
+        doc.setFontSize(hasLeftStrisciata ? 7.2 : 8.1);
         doc.setTextColor(...NAVY);
         doc.text(formatEuroSafe(0), rx + rw, c3Body + 17.2, { align: 'right' });
       } else {
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(6.9);
+        doc.setFontSize(hasLeftStrisciata ? 6.2 : 6.9);
         doc.setTextColor(...SLATE_700);
-        doc.text('Fonte Quotazione', rx, c3Body + 5.0);
+        doc.text(hasLeftStrisciata ? 'Fonte Quot.' : 'Fonte Quotazione', rx, c3Body + 5.0);
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7.8);
+        doc.setFontSize(hasLeftStrisciata ? 7.0 : 7.8);
         doc.setTextColor(...NAVY);
-        doc.text(data.fonteQuotazione || '-', rx + rw, c3Body + 5.0, { align: 'right' });
+        doc.text(clampText(doc, data.fonteQuotazione || '-', rw - 22), rx + rw, c3Body + 5.0, {
+          align: 'right',
+        });
 
         doc.setDrawColor(235, 240, 246);
         doc.line(rx, c3Body + 6.9, rx + rw, c3Body + 6.9);
 
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(6.9);
+        doc.setFontSize(hasLeftStrisciata ? 6.2 : 6.9);
         doc.setTextColor(...SLATE_700);
         doc.text(
-          data.usatoVgf ? 'Valore Lordo Usato (USATO VGF)' : 'Valore Lordo Usato',
+          hasLeftStrisciata
+            ? data.usatoVgf
+              ? 'Lordo (VGF)'
+              : 'Valore Lordo'
+            : data.usatoVgf
+              ? 'Valore Lordo Usato (USATO VGF)'
+              : 'Valore Lordo Usato',
           rx,
           c3Body + 11.1
         );
         doc.setFont('courier', 'bold');
-        doc.setFontSize(7.9);
+        doc.setFontSize(hasLeftStrisciata ? 7.0 : 7.9);
         doc.setTextColor(...(data.detrIva40 ? SLATE_500 : INK));
         doc.text(formatEuroSafe(data.permutaLordo), rx + rw, c3Body + 11.1, { align: 'right' });
 
         doc.setFillColor(...(data.detrIva40 ? AMBER_BG : SURFACE_SOFT));
         doc.roundedRect(rx - 1, c3Body + 13.9, rw + 2, 5.4, 0.8, 0.8, 'F');
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(6.7);
+        doc.setFontSize(hasLeftStrisciata ? 5.9 : 6.7);
         doc.setTextColor(...(data.detrIva40 ? AMBER_TEXT : SLATE_500));
         doc.text(
-          data.detrIva40 ? '[X] DETR. IVA 40% NETTO (ATTIVA)' : '[ ] DETR. IVA 40% NETTO',
+          hasLeftStrisciata
+            ? data.detrIva40
+              ? '[X] IVA 40% NETTO'
+              : '[ ] IVA 40% NETTO'
+            : data.detrIva40
+              ? '[X] DETR. IVA 40% NETTO (ATTIVA)'
+              : '[ ] DETR. IVA 40% NETTO',
           rx,
           c3Body + 17.2
         );
         doc.setFont('courier', 'bold');
-        doc.setFontSize(8.1);
+        doc.setFontSize(hasLeftStrisciata ? 7.2 : 8.1);
         doc.setTextColor(...(data.detrIva40 ? AMBER_TEXT : SLATE_500));
         doc.text(
           data.detrIva40 ? formatEuroSafe(data.permutaNetto) : '-',
@@ -1017,17 +1193,17 @@ export function downloadRiepilogoScontiPdf(
 
     const c4Body = drawCardBox(
       doc,
-      MARGIN_X,
+      MAIN_X,
       y,
-      CONTENT_W,
+      MAIN_W,
       cardKm0ScontiH,
       nextSec(),
       'Sconti Concessionaria',
       `${populatedExtraSconti.length} ${populatedExtraSconti.length === 1 ? 'voce' : 'voci'}`
     );
     {
-      const lx = MARGIN_X + 3.4;
-      const lw = CONTENT_W - 6.8;
+      const lx = MAIN_X + 3.0;
+      const lw = MAIN_W - 6.0;
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(5.7);
       doc.setTextColor(...SLATE_500);
@@ -1052,7 +1228,7 @@ export function downloadRiepilogoScontiPdf(
           doc.setFont('helvetica', 'normal');
           doc.setFontSize(7.0);
           doc.setTextColor(...INK);
-          doc.text(clampText(doc, item.descrizione || 'Sconto Extra', lw - 34), lx, ry);
+          doc.text(clampText(doc, item.descrizione || 'Sconto Extra', lw - 30), lx, ry);
           doc.setFont('courier', 'bold');
           doc.setFontSize(7.2);
           doc.setTextColor(...INK);
@@ -1077,16 +1253,16 @@ export function downloadRiepilogoScontiPdf(
 
       const totY = y + cardKm0ScontiH - 6.6;
       doc.setFillColor(...SURFACE_STRIP);
-      doc.rect(MARGIN_X + 0.2, totY, CONTENT_W - 0.4, 6.4, 'F');
+      doc.rect(MAIN_X + 0.2, totY, MAIN_W - 0.4, 6.4, 'F');
       doc.setDrawColor(...BORDER_LIGHT);
-      doc.line(MARGIN_X, totY, MARGIN_X + CONTENT_W, totY);
+      doc.line(MAIN_X, totY, MAIN_X + MAIN_W, totY);
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(6.7);
       doc.setTextColor(...NAVY);
       doc.text('TOTALE SCONTI CONCESSIONARIA', lx, totY + 4.3);
       doc.setFont('courier', 'bold');
-      doc.setFontSize(8.3);
+      doc.setFontSize(8.1);
       doc.setTextColor(...NAVY);
       doc.text(formatEuroSafe(totals.totaleScontiConcessionaria), lx + lw, totY + 4.3, {
         align: 'right',
@@ -1101,28 +1277,38 @@ export function downloadRiepilogoScontiPdf(
   // =========================================================================
   if (isContanti) {
     const insRows = populatedInsidea.length > 0 ? populatedInsidea.slice(0, 4) : [null];
-    const rowH6 = denseMode ? 5.2 : 5.8;
+    const rowH6 = denseMode ? 5.0 : 5.8;
     const card6H = 6.2 + 4.2 + (2 + insRows.length) * rowH6 + 6.4;
 
     const c6Body = drawCardBox(
       doc,
-      MARGIN_X,
+      MAIN_X,
       y,
-      CONTENT_W,
+      MAIN_W,
       card6H,
       nextSec(),
-      'Servizi Opzionali, Mopar, Officina & Polizze a Pacchetti',
-      data.flexyPrimoCanoneOmaggio ? '1° Canone Flexy Omaggio: SI' : 'Pagamento Contanti'
+      hasLeftStrisciata
+        ? 'Servizi Opzionali & Polizze'
+        : 'Servizi Opzionali, Mopar, Officina & Polizze a Pacchetti',
+      data.flexyPrimoCanoneOmaggio
+        ? hasLeftStrisciata
+          ? 'Flexy: SI'
+          : '1° Canone Flexy Omaggio: SI'
+        : 'Contanti'
     );
 
-    const sx = MARGIN_X + 3.4;
-    const sw = CONTENT_W - 6.8;
+    const sx = MAIN_X + 3.0;
+    const sw = MAIN_W - 6.0;
+    const descOffset = hasLeftStrisciata ? 29 : 40;
+    const durRightOffset = hasLeftStrisciata ? 21 : 34;
+    const descMaxW = sw - descOffset - durRightOffset - 12;
+
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(5.7);
+    doc.setFontSize(5.5);
     doc.setTextColor(...SLATE_500);
-    doc.text('TIPOLOGIA SERVIZIO', sx, c6Body + 3.1);
-    doc.text('DESCRIZIONE / PACCHETTO', sx + 40, c6Body + 3.1);
-    doc.text('DURATA', sx + sw - 34, c6Body + 3.1, { align: 'right' });
+    doc.text(hasLeftStrisciata ? 'SERVIZIO' : 'TIPOLOGIA SERVIZIO', sx, c6Body + 3.1);
+    doc.text('DESCRIZIONE / PACCHETTO', sx + descOffset, c6Body + 3.1);
+    doc.text('DURATA', sx + sw - durRightOffset, c6Body + 3.1, { align: 'right' });
     doc.text('IMPORTO', sx + sw, c6Body + 3.1, { align: 'right' });
     doc.setDrawColor(...BORDER_LIGHT);
     doc.line(sx, c6Body + 4.0, sx + sw, c6Body + 4.0);
@@ -1140,22 +1326,27 @@ export function downloadRiepilogoScontiPdf(
         doc.line(sx, ry - rowH6 + 1.5, sx + sw, ry - rowH6 + 1.5);
       }
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.2);
+      doc.setFontSize(hasLeftStrisciata ? 6.5 : 7.2);
       doc.setTextColor(...NAVY);
-      doc.text(cat, sx, ry);
+      doc.text(clampText(doc, cat, descOffset - 2), sx, ry);
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.2);
+      doc.setFontSize(hasLeftStrisciata ? 6.6 : 7.2);
       doc.setTextColor(...INK);
-      doc.text(clampText(doc, desc || '-', sw - 86), sx + 40, ry);
+      doc.text(clampText(doc, desc || '-', descMaxW), sx + descOffset, ry);
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.1);
+      doc.setFontSize(hasLeftStrisciata ? 6.5 : 7.1);
       doc.setTextColor(...SLATE_700);
-      doc.text(dur ? `${dur} MESI` : '-', sx + sw - 34, ry, { align: 'right' });
+      doc.text(
+        dur ? (hasLeftStrisciata ? `${dur}m` : `${dur} MESI`) : '-',
+        sx + sw - durRightOffset,
+        ry,
+        { align: 'right' }
+      );
 
       doc.setFont('courier', 'bold');
-      doc.setFontSize(7.6);
+      doc.setFontSize(hasLeftStrisciata ? 7.0 : 7.6);
       doc.setTextColor(...INK);
       doc.text(amt > 0 ? formatEuroSafe(amt) : '-', sx + sw, ry, { align: 'right' });
     };
@@ -1180,7 +1371,7 @@ export function downloadRiepilogoScontiPdf(
 
     insRows.forEach((ins, idx) => {
       ry += rowH6;
-      const label = idx === 0 ? 'POLIZZA PACCHETTO' : `POLIZZA PACCHETTO #${idx + 1}`;
+      const label = idx === 0 ? 'POLIZZA PACCHETTO' : `POLIZZA #${idx + 1}`;
       if (!ins) {
         drawServiceRow(ry, label, 'Nessuna polizza selezionata', '', 0);
       } else {
@@ -1193,13 +1384,13 @@ export function downloadRiepilogoScontiPdf(
 
     const barY = y + card6H - 5.6;
     doc.setFillColor(...SURFACE_STRIP);
-    doc.rect(MARGIN_X + 0.2, barY, CONTENT_W - 0.4, 5.4, 'F');
+    doc.rect(MAIN_X + 0.2, barY, MAIN_W - 0.4, 5.4, 'F');
     doc.setDrawColor(...BORDER_LIGHT);
-    doc.line(MARGIN_X, barY, MARGIN_X + CONTENT_W, barY);
+    doc.line(MAIN_X, barY, MAIN_X + MAIN_W, barY);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.7);
+    doc.setFontSize(hasLeftStrisciata ? 6.1 : 6.7);
     doc.setTextColor(...SLATE_700);
-    doc.text('OPZIONE AGEVOLATA CANONE FLEXY:', sx, barY + 3.7);
+    doc.text(hasLeftStrisciata ? 'CANONE FLEXY:' : 'OPZIONE AGEVOLATA CANONE FLEXY:', sx, barY + 3.7);
     doc.setTextColor(...(data.flexyPrimoCanoneOmaggio ? EMERALD : SLATE_500));
     doc.text(
       data.flexyPrimoCanoneOmaggio
@@ -1212,61 +1403,88 @@ export function downloadRiepilogoScontiPdf(
 
     y += card6H + GAP;
   } else {
-    const fidH = isFidelizzante ? (ultraDense ? 12.6 : 14.2) : 0;
+    const fidH = isFidelizzante
+      ? hasLeftStrisciata
+        ? 17.5
+        : ultraDense
+          ? 12.6
+          : 14.2
+      : 0;
     const serviziLineText =
       populatedServiziFin.length > 0 ? populatedServiziFin.join('  |  ') : 'Nessun servizio selezionato';
+    const fx = MAIN_X + 3.0;
+    const fw = MAIN_W - 6.0;
+    const srvLabelW = hasLeftStrisciata ? 27 : 34;
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.1);
-    const wrappedServizi: string[] = doc.splitTextToSize(safeText(serviziLineText), CONTENT_W - 44);
+    doc.setFontSize(hasLeftStrisciata ? 6.5 : 7.1);
+    const wrappedServizi: string[] = doc.splitTextToSize(
+      safeText(serviziLineText),
+      fw - srvLabelW - 3
+    );
     const serviziLines = wrappedServizi.slice(0, ultraDense ? 2 : 3);
-    const serviziBoxH = Math.max(ultraDense ? 7.4 : 8.2, 3.4 + serviziLines.length * 3.3);
-    const econH = ultraDense ? 10.2 : 11.4;
-    const card6H = 6.2 + (ultraDense ? 8.8 : 9.4) + fidH + serviziBoxH + econH + (ultraDense ? 4.4 : 5.6);
+    const serviziBoxH = Math.max(ultraDense ? 7.2 : 8.2, 3.4 + serviziLines.length * 3.1);
+    const econH = hasLeftStrisciata ? 16.4 : ultraDense ? 10.2 : 11.4;
+    const card6H =
+      6.2 + (ultraDense ? 8.6 : 9.4) + fidH + serviziBoxH + econH + (ultraDense ? 4.4 : 5.6);
     const finTypeStr = data.tipoFinanziamento
       ? FINANZIAMENTO_TYPE_LABELS[data.tipoFinanziamento]
       : 'NON SELEZIONATO';
 
     const c6Body = drawCardBox(
       doc,
-      MARGIN_X,
+      MAIN_X,
       y,
-      CONTENT_W,
+      MAIN_W,
       card6H,
       nextSec(),
-      'Sviluppo Finanziamenti e Noleggi',
+      hasLeftStrisciata ? 'Finanziamenti e Noleggi' : 'Sviluppo Finanziamenti e Noleggi',
       `Formula: ${finTypeStr}`
     );
 
-    const fx = MARGIN_X + 3.4;
-    const fw = CONTENT_W - 6.8;
     let fy = c6Body + 3.4;
 
-    drawField(doc, fx, fy, 52, 'Tipo Finanziamento', finTypeStr, { highlight: true, size: 8.2 });
-    drawField(
-      doc,
-      fx + 56,
-      fy,
-      62,
-      'Societa Finanziaria',
-      (data.societaFinanziaria || '-').toUpperCase(),
-      { highlight: true, size: 8.2 }
-    );
-    const grpLabel = data.gruppoServizi
-      ? groupLabelMap.get(data.gruppoServizi) || data.gruppoServizi
-      : '-';
-    drawField(doc, fx + 122, fy, 59, 'Gruppo Servizi', grpLabel, { size: 7.8 });
+    if (hasLeftStrisciata) {
+      drawField(doc, fx, fy, 34, 'Tipo Finanziamento', finTypeStr, { highlight: true, size: 7.5 });
+      drawField(
+        doc,
+        fx + 36,
+        fy,
+        42,
+        'Societa Finanziaria',
+        (data.societaFinanziaria || '-').toUpperCase(),
+        { highlight: true, size: 7.5 }
+      );
+      const grpLabel = data.gruppoServizi
+        ? groupLabelMap.get(data.gruppoServizi) || data.gruppoServizi
+        : '-';
+      drawField(doc, fx + 80, fy, 40, 'Gruppo Servizi', grpLabel, { size: 7.2 });
+    } else {
+      drawField(doc, fx, fy, 52, 'Tipo Finanziamento', finTypeStr, { highlight: true, size: 8.2 });
+      drawField(
+        doc,
+        fx + 56,
+        fy,
+        62,
+        'Societa Finanziaria',
+        (data.societaFinanziaria || '-').toUpperCase(),
+        { highlight: true, size: 8.2 }
+      );
+      const grpLabel = data.gruppoServizi
+        ? groupLabelMap.get(data.gruppoServizi) || data.gruppoServizi
+        : '-';
+      drawField(doc, fx + 122, fy, 59, 'Gruppo Servizi', grpLabel, { size: 7.8 });
+    }
 
-    fy += ultraDense ? 5.8 : 6.2;
+    fy += ultraDense ? 5.6 : 6.2;
 
     if (isFidelizzante) {
       const boxY = fy + 0.5;
-      const boxH = ultraDense ? 11.4 : 12.6;
+      const boxH = hasLeftStrisciata ? 16.2 : ultraDense ? 11.4 : 12.6;
       doc.setFillColor(...BLUE_TINT);
       doc.setDrawColor(...BLUE_BORDER);
       doc.setLineWidth(0.24);
       doc.roundedRect(fx, boxY, fw, boxH, 1.2, 1.2, 'FD');
 
-      const colW = (fw - 8) / 6;
       const fidFields: Array<[string, string, boolean?]> = [
         ['MARCA FID.', (data.fidMarca || '-').toUpperCase()],
         ['MODELLO FID.', (data.fidModello || '-').toUpperCase()],
@@ -1276,17 +1494,36 @@ export function downloadRiepilogoScontiPdf(
         ['VALORE VGF', formatEuroSafe(data.fidVgf), true],
       ];
 
-      fidFields.forEach(([lbl, val, isMono], idx) => {
-        const cx = fx + 2.4 + idx * (colW + 0.8);
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(5.3);
-        doc.setTextColor(...BLUE_TEXT);
-        doc.text(lbl, cx, boxY + (ultraDense ? 3.6 : 4.0));
-        doc.setFont(isMono ? 'courier' : 'helvetica', 'bold');
-        doc.setFontSize(7.4);
-        doc.setTextColor(...BLUE_TEXT);
-        doc.text(clampText(doc, val, colW), cx, boxY + (ultraDense ? 8.3 : 9.0));
-      });
+      if (hasLeftStrisciata) {
+        const colW = (fw - 8) / 3;
+        fidFields.forEach(([lbl, val, isMono], idx) => {
+          const col = idx % 3;
+          const row = Math.floor(idx / 3);
+          const cx = fx + 2.4 + col * (colW + 1.4);
+          const cy = boxY + row * 7.6;
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(5.0);
+          doc.setTextColor(...BLUE_TEXT);
+          doc.text(lbl, cx, cy + 3.2);
+          doc.setFont(isMono ? 'courier' : 'helvetica', 'bold');
+          doc.setFontSize(6.9);
+          doc.setTextColor(...BLUE_TEXT);
+          doc.text(clampText(doc, val, colW), cx, cy + 6.7);
+        });
+      } else {
+        const colW = (fw - 8) / 6;
+        fidFields.forEach(([lbl, val, isMono], idx) => {
+          const cx = fx + 2.4 + idx * (colW + 0.8);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(5.3);
+          doc.setTextColor(...BLUE_TEXT);
+          doc.text(lbl, cx, boxY + (ultraDense ? 3.6 : 4.0));
+          doc.setFont(isMono ? 'courier' : 'helvetica', 'bold');
+          doc.setFontSize(7.4);
+          doc.setTextColor(...BLUE_TEXT);
+          doc.text(clampText(doc, val, colW), cx, boxY + (ultraDense ? 8.3 : 9.0));
+        });
+      }
 
       fy += fidH;
     }
@@ -1298,21 +1535,18 @@ export function downloadRiepilogoScontiPdf(
     doc.roundedRect(fx, srvY, fw, serviziBoxH, 1.2, 1.2, 'FD');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(5.8);
+    doc.setFontSize(hasLeftStrisciata ? 5.4 : 5.8);
     doc.setTextColor(...SLATE_500);
-    doc.text('SERVIZI COMPRESI', fx + 2.4, srvY + 4.2);
+    doc.text('SERVIZI COMPRESI', fx + 2.2, srvY + 4.1);
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.0);
+    doc.setFontSize(hasLeftStrisciata ? 6.5 : 7.0);
     doc.setTextColor(...(populatedServiziFin.length > 0 ? NAVY : SLATE_500));
     serviziLines.forEach((line, idx) => {
-      doc.text(line, fx + 34, srvY + 4.2 + idx * 3.3);
+      doc.text(line, fx + srvLabelW, srvY + 4.1 + idx * 3.1);
     });
 
     const econY = srvY + serviziBoxH + (ultraDense ? 1.8 : 2.2);
-    const tileGap = 2.0;
-    const tileW = (fw - tileGap * 5) / 6;
-
     const econMetrics: Array<{ label: string; value: string; accent?: boolean }> = [
       { label: 'IMP. FINANZIATO', value: formatEuroSafe(data.finImporto, false) },
       { label: 'NR. RATE', value: data.finRate ? `${data.finRate}` : '-' },
@@ -1325,25 +1559,55 @@ export function downloadRiepilogoScontiPdf(
       { label: 'UTILE FINANZ.', value: formatEuroSafe(data.finUtile, false), accent: true },
     ];
 
-    econMetrics.forEach((m, i) => {
-      const tx = fx + i * (tileW + tileGap);
-      doc.setFillColor(...(m.accent ? SURFACE_STRIP : SURFACE_SOFT));
-      doc.setDrawColor(...BORDER_LIGHT);
-      doc.setLineWidth(0.22);
-      doc.roundedRect(tx, econY, tileW, econH, 1.1, 1.1, 'FD');
+    if (hasLeftStrisciata) {
+      const tileGap = 1.8;
+      const tileW = (fw - tileGap * 2) / 3;
+      const tileH = (econH - 1.6) / 2;
+      econMetrics.forEach((m, i) => {
+        const col = i % 3;
+        const row = Math.floor(i / 3);
+        const tx = fx + col * (tileW + tileGap);
+        const ty = econY + row * (tileH + 1.6);
+        doc.setFillColor(...(m.accent ? SURFACE_STRIP : SURFACE_SOFT));
+        doc.setDrawColor(...BORDER_LIGHT);
+        doc.setLineWidth(0.22);
+        doc.roundedRect(tx, ty, tileW, tileH, 1.0, 1.0, 'FD');
 
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(5.2);
-      doc.setTextColor(...SLATE_500);
-      doc.text(m.label, tx + tileW / 2, econY + (ultraDense ? 3.5 : 3.8), { align: 'center' });
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(4.9);
+        doc.setTextColor(...SLATE_500);
+        doc.text(m.label, tx + tileW / 2, ty + 2.8, { align: 'center' });
 
-      doc.setFont('courier', 'bold');
-      doc.setFontSize(7.8);
-      doc.setTextColor(...(m.accent ? NAVY : INK));
-      doc.text(clampText(doc, m.value, tileW - 2), tx + tileW / 2, econY + (ultraDense ? 8.1 : 8.9), {
-        align: 'center',
+        doc.setFont('courier', 'bold');
+        doc.setFontSize(7.4);
+        doc.setTextColor(...(m.accent ? NAVY : INK));
+        doc.text(clampText(doc, m.value, tileW - 2), tx + tileW / 2, ty + 6.2, {
+          align: 'center',
+        });
       });
-    });
+    } else {
+      const tileGap = 2.0;
+      const tileW = (fw - tileGap * 5) / 6;
+      econMetrics.forEach((m, i) => {
+        const tx = fx + i * (tileW + tileGap);
+        doc.setFillColor(...(m.accent ? SURFACE_STRIP : SURFACE_SOFT));
+        doc.setDrawColor(...BORDER_LIGHT);
+        doc.setLineWidth(0.22);
+        doc.roundedRect(tx, econY, tileW, econH, 1.1, 1.1, 'FD');
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(5.2);
+        doc.setTextColor(...SLATE_500);
+        doc.text(m.label, tx + tileW / 2, econY + (ultraDense ? 3.5 : 3.8), { align: 'center' });
+
+        doc.setFont('courier', 'bold');
+        doc.setFontSize(7.8);
+        doc.setTextColor(...(m.accent ? NAVY : INK));
+        doc.text(clampText(doc, m.value, tileW - 2), tx + tileW / 2, econY + (ultraDense ? 8.1 : 8.9), {
+          align: 'center',
+        });
+      });
+    }
 
     y += card6H + GAP;
 
@@ -1371,7 +1635,7 @@ export function downloadRiepilogoScontiPdf(
           ? cashPkgLabelMap.get(ins.pacchetto) || ins.pacchetto
           : '-';
         optRows.push({
-          cat: idx === 0 ? 'POLIZZA PACCHETTO' : `POLIZZA PACCH. #${idx + 1}`,
+          cat: idx === 0 ? 'POLIZZA PACCHETTO' : `POLIZZA #${idx + 1}`,
           desc: pkgName,
           dur: ins.durataMesi || '',
           amt: ins.importo || 0,
@@ -1386,29 +1650,39 @@ export function downloadRiepilogoScontiPdf(
         });
       }
 
-      const optRowH = ultraDense ? 4.3 : 4.8;
+      const optRowH = ultraDense ? 4.2 : 4.8;
       const cardOptH = 6.2 + 3.8 + optRows.length * optRowH + 1.4;
       const cOptBody = drawCardBox(
         doc,
-        MARGIN_X,
+        MAIN_X,
         y,
-        CONTENT_W,
+        MAIN_W,
         cardOptH,
         nextSec(),
-        'Servizi Opzionali, Mopar, Officina & Polizze a Pacchetti',
+        hasLeftStrisciata
+          ? 'Servizi Opzionali & Polizze'
+          : 'Servizi Opzionali, Mopar, Officina & Polizze a Pacchetti',
         data.flexyPrimoCanoneOmaggio
-          ? '1° Canone Flexy Omaggio: SI'
-          : 'Rateale / Leasing / Noleggio'
+          ? hasLeftStrisciata
+            ? 'Flexy: SI'
+            : '1° Canone Flexy Omaggio: SI'
+          : hasLeftStrisciata
+            ? 'Finanziato'
+            : 'Rateale / Leasing / Noleggio'
       );
 
-      const sx = MARGIN_X + 3.4;
-      const sw = CONTENT_W - 6.8;
+      const sx = MAIN_X + 3.0;
+      const sw = MAIN_W - 6.0;
+      const descOffset = hasLeftStrisciata ? 29 : 40;
+      const durRightOffset = hasLeftStrisciata ? 21 : 34;
+      const descMaxW = sw - descOffset - durRightOffset - 12;
+
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(5.5);
+      doc.setFontSize(5.4);
       doc.setTextColor(...SLATE_500);
-      doc.text('TIPOLOGIA SERVIZIO', sx, cOptBody + 2.8);
-      doc.text('DESCRIZIONE / PACCHETTO', sx + 40, cOptBody + 2.8);
-      doc.text('DURATA', sx + sw - 34, cOptBody + 2.8, { align: 'right' });
+      doc.text(hasLeftStrisciata ? 'SERVIZIO' : 'TIPOLOGIA SERVIZIO', sx, cOptBody + 2.8);
+      doc.text('DESCRIZIONE / PACCHETTO', sx + descOffset, cOptBody + 2.8);
+      doc.text('DURATA', sx + sw - durRightOffset, cOptBody + 2.8, { align: 'right' });
       doc.text('IMPORTO', sx + sw, cOptBody + 2.8, { align: 'right' });
       doc.setDrawColor(...BORDER_LIGHT);
       doc.line(sx, cOptBody + 3.6, sx + sw, cOptBody + 3.6);
@@ -1420,22 +1694,27 @@ export function downloadRiepilogoScontiPdf(
           doc.line(sx, ry - optRowH + 1.3, sx + sw, ry - optRowH + 1.3);
         }
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7.0);
+        doc.setFontSize(hasLeftStrisciata ? 6.4 : 7.0);
         doc.setTextColor(...NAVY);
-        doc.text(row.cat, sx, ry);
+        doc.text(clampText(doc, row.cat, descOffset - 2), sx, ry);
 
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7.0);
+        doc.setFontSize(hasLeftStrisciata ? 6.5 : 7.0);
         doc.setTextColor(...INK);
-        doc.text(clampText(doc, row.desc || '-', sw - 86), sx + 40, ry);
+        doc.text(clampText(doc, row.desc || '-', descMaxW), sx + descOffset, ry);
 
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(6.9);
+        doc.setFontSize(hasLeftStrisciata ? 6.4 : 6.9);
         doc.setTextColor(...SLATE_700);
-        doc.text(row.dur ? `${row.dur} MESI` : '-', sx + sw - 34, ry, { align: 'right' });
+        doc.text(
+          row.dur ? (hasLeftStrisciata ? `${row.dur}m` : `${row.dur} MESI`) : '-',
+          sx + sw - durRightOffset,
+          ry,
+          { align: 'right' }
+        );
 
         doc.setFont('courier', 'bold');
-        doc.setFontSize(7.4);
+        doc.setFontSize(hasLeftStrisciata ? 6.9 : 7.4);
         doc.setTextColor(...INK);
         doc.text(row.amt > 0 ? formatEuroSafe(row.amt) : '-', sx + sw, ry, { align: 'right' });
 
@@ -1450,12 +1729,6 @@ export function downloadRiepilogoScontiPdf(
   // MEDIAZIONE & PRESENTAZIONE (se presenti, sommati al Totale Teorico)
   // =========================================================================
   if (data.hasMediazione || data.hasPresentazione) {
-    const mpH = 10.2;
-    doc.setFillColor(...AMBER_BG);
-    doc.setDrawColor(245, 158, 11);
-    doc.setLineWidth(0.32);
-    doc.roundedRect(MARGIN_X, y, CONTENT_W, mpH, 1.4, 1.4, 'FD');
-
     const mpParts: string[] = [];
     if (data.hasMediazione) {
       const salonista = (data.mediazioneNomeSalonista || '').trim() || 'Non indicato';
@@ -1471,16 +1744,32 @@ export function downloadRiepilogoScontiPdf(
     }
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.2);
-    doc.setTextColor(...AMBER_TEXT);
-    doc.text('COSTI AGGIUNTIVI AL TOTALE (MEDIAZIONE / PRESENTAZIONE)', MARGIN_X + 3, y + 4.1);
+    doc.setFontSize(hasLeftStrisciata ? 6.5 : 7.1);
+    const mpWrapped: string[] = doc.splitTextToSize(
+      safeText(mpParts.join('   |   ')),
+      MAIN_W - 6
+    );
+    const mpLines = mpWrapped.slice(0, 2);
+    const mpH = 6.2 + mpLines.length * 3.5;
+
+    doc.setFillColor(...AMBER_BG);
+    doc.setDrawColor(245, 158, 11);
+    doc.setLineWidth(0.32);
+    doc.roundedRect(MAIN_X, y, MAIN_W, mpH, 1.4, 1.4, 'FD');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.1);
-    doc.setTextColor(...INK);
-    doc.text(clampText(doc, safeText(mpParts.join('   |   ')), CONTENT_W - 6), MARGIN_X + 3, y + 8.1);
+    doc.setFontSize(hasLeftStrisciata ? 5.6 : 6.2);
+    doc.setTextColor(...AMBER_TEXT);
+    doc.text('COSTI AGGIUNTIVI (MEDIAZIONE / PRESENTAZIONE)', MAIN_X + 2.8, y + 3.9);
 
-    y += mpH + 2.2;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(hasLeftStrisciata ? 6.5 : 7.1);
+    doc.setTextColor(...INK);
+    mpLines.forEach((line, idx) => {
+      doc.text(line, MAIN_X + 2.8, y + 7.6 + idx * 3.4);
+    });
+
+    y += mpH + 2.0;
   }
 
   // =========================================================================
@@ -1495,55 +1784,64 @@ export function downloadRiepilogoScontiPdf(
   doc.setFillColor(255, 255, 255);
   doc.setDrawColor(...NAVY);
   doc.setLineWidth(0.45);
-  doc.roundedRect(MARGIN_X, y, CONTENT_W, card7H, 1.8, 1.8, 'FD');
+  doc.roundedRect(MAIN_X, y, MAIN_W, card7H, 1.8, 1.8, 'FD');
 
   const kpiAreaH = ultraDense ? 18.8 : 20.0;
-  const colW3 = CONTENT_W / 3;
+  const colW3 = MAIN_W / 3;
 
   doc.setDrawColor(...BORDER_LIGHT);
   doc.setLineWidth(0.26);
-  doc.line(MARGIN_X + colW3, y, MARGIN_X + colW3, y + kpiAreaH);
-  doc.line(MARGIN_X + colW3 * 2, y, MARGIN_X + colW3 * 2, y + kpiAreaH);
+  doc.line(MAIN_X + colW3, y, MAIN_X + colW3, y + kpiAreaH);
+  doc.line(MAIN_X + colW3 * 2, y, MAIN_X + colW3 * 2, y + kpiAreaH);
 
   // Col 1: Totale Teorico
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.5);
+  doc.setFontSize(hasLeftStrisciata ? 5.6 : 6.5);
   doc.setTextColor(...SLATE_500);
-  doc.text('TOTALE TEORICO (CALCOLATO)', MARGIN_X + colW3 / 2, y + 5.8, { align: 'center' });
+  doc.text(
+    hasLeftStrisciata ? 'TOTALE TEORICO' : 'TOTALE TEORICO (CALCOLATO)',
+    MAIN_X + colW3 / 2,
+    y + 5.8,
+    { align: 'center' }
+  );
   doc.setFont('courier', 'bold');
-  doc.setFontSize(13.2);
+  doc.setFontSize(hasLeftStrisciata ? 10.6 : 13.2);
   doc.setTextColor(...BLUE_TEXT);
-  doc.text(formatEuroSafe(totals.totaleTeorico), MARGIN_X + colW3 / 2, y + 13.8, {
+  doc.text(formatEuroSafe(totals.totaleTeorico), MAIN_X + colW3 / 2, y + 13.4, {
     align: 'center',
   });
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(5.3);
+  doc.setFontSize(hasLeftStrisciata ? 4.8 : 5.3);
   doc.setTextColor(...SLATE_500);
   const extraMpSuffix =
     totals.costoMediazione > 0 || totals.costoPresentazione > 0 ? ' + Med./Pres.' : '';
   doc.text(
-    (isNuova ? 'Usato + Sconti Conc. + Incentivi' : 'Usato + Sconto Km0 + Sconti Conc.') +
-      extraMpSuffix,
-    MARGIN_X + colW3 / 2,
-    y + 17.8,
+    clampText(
+      doc,
+      (isNuova ? 'Usato + Sconti Conc. + Incentivi' : 'Usato + Sconto Km0 + Sconti Conc.') +
+        extraMpSuffix,
+      colW3 - 3
+    ),
+    MAIN_X + colW3 / 2,
+    y + 17.5,
     { align: 'center' }
   );
 
   // Col 2: Totale Effettivo
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.5);
+  doc.setFontSize(hasLeftStrisciata ? 5.6 : 6.5);
   doc.setTextColor(...SLATE_500);
-  doc.text('TOTALE EFFETTIVO', MARGIN_X + colW3 + colW3 / 2, y + 5.8, { align: 'center' });
+  doc.text('TOTALE EFFETTIVO', MAIN_X + colW3 + colW3 / 2, y + 5.8, { align: 'center' });
   doc.setFont('courier', 'bold');
-  doc.setFontSize(13.2);
+  doc.setFontSize(hasLeftStrisciata ? 10.6 : 13.2);
   doc.setTextColor(...INK);
-  doc.text(formatEuroSafe(data.totaleEffettivo), MARGIN_X + colW3 + colW3 / 2, y + 13.8, {
+  doc.text(formatEuroSafe(data.totaleEffettivo), MAIN_X + colW3 + colW3 / 2, y + 13.4, {
     align: 'center',
   });
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(5.5);
+  doc.setFontSize(hasLeftStrisciata ? 4.9 : 5.5);
   doc.setTextColor(...SLATE_500);
-  doc.text('Importo applicato su contratto', MARGIN_X + colW3 + colW3 / 2, y + 17.8, {
+  doc.text('Importo su contratto', MAIN_X + colW3 + colW3 / 2, y + 17.5, {
     align: 'center',
   });
 
@@ -1563,48 +1861,348 @@ export function downloadRiepilogoScontiPdf(
         : 'Quadratura Esatta';
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.5);
+  doc.setFontSize(hasLeftStrisciata ? 5.5 : 6.5);
   doc.setTextColor(...SLATE_500);
-  doc.text('DELTA (EFFETTIVO - TEORICO)', MARGIN_X + colW3 * 2 + colW3 / 2, y + 5.8, {
-    align: 'center',
-  });
+  doc.text(
+    hasLeftStrisciata ? 'DELTA (EFF. - TEOR.)' : 'DELTA (EFFETTIVO - TEORICO)',
+    MAIN_X + colW3 * 2 + colW3 / 2,
+    y + 5.8,
+    { align: 'center' }
+  );
   doc.setFont('courier', 'bold');
-  doc.setFontSize(13.2);
+  doc.setFontSize(hasLeftStrisciata ? 10.6 : 13.2);
   doc.setTextColor(...deltaColor);
-  doc.text(deltaFormatted, MARGIN_X + colW3 * 2 + colW3 / 2, y + 13.8, { align: 'center' });
+  doc.text(deltaFormatted, MAIN_X + colW3 * 2 + colW3 / 2, y + 13.4, { align: 'center' });
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(5.8);
+  doc.setFontSize(hasLeftStrisciata ? 5.1 : 5.8);
   doc.setTextColor(...deltaColor);
-  doc.text(deltaSub.toUpperCase(), MARGIN_X + colW3 * 2 + colW3 / 2, y + 17.8, {
+  doc.text(clampText(doc, deltaSub.toUpperCase(), colW3 - 3), MAIN_X + colW3 * 2 + colW3 / 2, y + 17.5, {
     align: 'center',
   });
 
   // Bottom Navy Ribbon
   doc.setFillColor(...(certification ? EMERALD : NAVY));
-  doc.rect(MARGIN_X + 0.2, y + kpiAreaH, CONTENT_W - 0.4, card7H - kpiAreaH - 0.2, 'F');
+  doc.rect(MAIN_X + 0.2, y + kpiAreaH, MAIN_W - 0.4, card7H - kpiAreaH - 0.2, 'F');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.5);
+  doc.setFontSize(hasLeftStrisciata ? 5.8 : 6.5);
   doc.setTextColor(255, 255, 255);
   const usedCertMeta = certification?.usedCertification ?? null;
-  doc.text(
-    certification
-      ? safeText(
-          usedCertMeta
-            ? `DOPPIA CERTIFICAZIONE DIGITALE: ${certification.certifiedByName.toUpperCase()} + ${usedCertMeta.certifiedByName.toUpperCase()}  |  COD. ${certification.certificateCode}`
-            : `DOCUMENTO CERTIFICATO DIGITALMENTE DA ${certification.certifiedByName.toUpperCase()}  |  COD. ${certification.certificateCode}`
-        )
-      : 'QUADRATURA VERIFICATA  |  SCHEDA PRONTA PER APPROVAZIONE RESPONSABILI',
-    MARGIN_X + CONTENT_W / 2,
-    y + kpiAreaH + 4.4,
-    { align: 'center' }
-  );
+  const ribbonText = certification
+    ? safeText(
+        usedCertMeta
+          ? `DOPPIA CERTIFICAZIONE: ${certification.certifiedByName.toUpperCase()} + ${usedCertMeta.certifiedByName.toUpperCase()}  |  COD. ${certification.certificateCode}`
+          : `CERTIFICATO DA ${certification.certifiedByName.toUpperCase()}  |  COD. ${certification.certificateCode}`
+      )
+    : 'QUADRATURA VERIFICATA  |  PRONTA PER APPROVAZIONE RESPONSABILI';
+  doc.text(clampText(doc, ribbonText, MAIN_W - 6), MAIN_X + MAIN_W / 2, y + kpiAreaH + 4.4, {
+    align: 'center',
+  });
 
   y += card7H + GAP;
+
+  const rightEndPage = doc.getNumberOfPages();
+  const rightEndY = y;
+
+  // =========================================================================
+  // LEFT-SIDE STRISCIATA DI CONTROLLO KM ZERO (lato sinistro del foglio)
+  // =========================================================================
+  let leftEndPage = 1;
+  let leftEndY = bodyStartY;
+
+  const populatedStrisciataPdf = hasLeftStrisciata
+    ? getPopulatedKmZeroStrisciataRows(data.kmZeroStrisciata)
+    : [];
+
+  if (hasLeftStrisciata) {
+    type LeftStrisciataRow = {
+      label: string;
+      desc: string;
+      amountText: string;
+      rowH: number;
+      isAuto?: boolean;
+      isNegative?: boolean;
+      isSubtotal?: boolean;
+      isPattuito?: boolean;
+    };
+
+    const allLeftRows: LeftStrisciataRow[] = [
+      {
+        label: 'Prezzo Auto KM Zero',
+        desc: 'Automatico (= Prezzo KM0)',
+        amountText: formatEuroSafe(totals.prezzoKmZero),
+        rowH: 7.4,
+        isAuto: true,
+      },
+      ...populatedStrisciataPdf.map((row) => {
+        const neg = isKmZeroStrisciataNegative(row.tipo);
+        const mag = Number.isFinite(row.importo) ? Math.abs(row.importo) : 0;
+        const cleanDesc = row.descrizione.trim();
+        return {
+          label: getKmZeroStrisciataLabel(row.tipo),
+          desc: cleanDesc,
+          amountText: neg ? `- ${formatEuroSafe(mag)}` : `+ ${formatEuroSafe(mag)}`,
+          rowH: cleanDesc ? 7.4 : 4.9,
+          isNegative: neg,
+        };
+      }),
+      {
+        label: 'TOTALE VOCI',
+        desc: '',
+        amountText: formatEuroSafe(totals.totaleStrisciataKmZero),
+        rowH: 5.5,
+        isSubtotal: true,
+      },
+      {
+        label: 'Prezzo Pattuito',
+        desc: 'Importo richiesto al cliente',
+        amountText: `- ${formatEuroSafe(totals.prezzoPattuitoStrisciataKmZero)}`,
+        rowH: 7.6,
+        isPattuito: true,
+      },
+    ];
+
+    const deltaStrisciataFormatted =
+      totals.deltaStrisciataKmZero > 0.005
+        ? `+${formatEuroSafe(totals.deltaStrisciataKmZero)}`
+        : totals.deltaStrisciataKmZero < -0.005
+          ? `-${formatEuroSafe(Math.abs(totals.deltaStrisciataKmZero))}`
+          : formatEuroSafe(0);
+
+    const strHeaderH = 9.8; // navy header (6.2) + column strip (3.6)
+    const strFooterBoxH = 17.4; // delta strisciata + delta contratto + verification badge
+    const sx = STR_X + 2.2;
+    const sw = STR_W - 4.4;
+
+    let currentStrPage = 1;
+    doc.setPage(currentStrPage);
+    let strY = bodyStartY;
+    let rowIdx = 0;
+    let partIndex = 0;
+
+    while (rowIdx < allLeftRows.length) {
+      const availH = maxFooterSafeY - strY;
+      // Pack as many rows as fit cleanly on this page
+      let consumedRowsH = 0;
+      let countHere = 0;
+      while (rowIdx + countHere < allLeftRows.length) {
+        const candidateH = allLeftRows[rowIdx + countHere].rowH;
+        const isLastIfAdded = rowIdx + countHere + 1 === allLeftRows.length;
+        const reserveBottom = isLastIfAdded ? strFooterBoxH + 1.6 : 2.2;
+        if (strHeaderH + consumedRowsH + candidateH + reserveBottom <= availH || countHere === 0) {
+          consumedRowsH += candidateH;
+          countHere += 1;
+        } else {
+          break;
+        }
+      }
+
+      const isLastChunk = rowIdx + countHere >= allLeftRows.length;
+      const chunk = allLeftRows.slice(rowIdx, rowIdx + countHere);
+      const chunkCardH = strHeaderH + consumedRowsH + (isLastChunk ? strFooterBoxH + 1.6 : 2.0);
+
+      // Card outer frame
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(...NAVY);
+      doc.setLineWidth(0.36);
+      doc.roundedRect(STR_X, strY, STR_W, chunkCardH, 1.6, 1.6, 'FD');
+
+      // Navy Header bar
+      doc.setFillColor(...NAVY);
+      doc.roundedRect(STR_X + 0.14, strY + 0.14, STR_W - 0.28, 6.2, 1.4, 1.4, 'F');
+      doc.rect(STR_X + 0.14, strY + 4.4, STR_W - 0.28, 2.0, 'F');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.4);
+      doc.setTextColor(255, 255, 255);
+      doc.text(
+        partIndex === 0 ? 'STRISCIATA CONTROLLO' : 'STRISCIATA (SEGUE)',
+        sx,
+        strY + 4.2
+      );
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(5.7);
+      doc.setTextColor(125, 211, 252);
+      doc.text('KM0', STR_X + STR_W - 2.2, strY + 4.2, { align: 'right' });
+
+      // Sub-header strip
+      const subTop = strY + 6.2;
+      doc.setFillColor(...SURFACE_SOFT);
+      doc.rect(STR_X + 0.2, subTop, STR_W - 0.4, 3.6, 'F');
+      doc.setDrawColor(...BORDER_LIGHT);
+      doc.setLineWidth(0.2);
+      doc.line(STR_X, subTop + 3.6, STR_X + STR_W, subTop + 3.6);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(5.0);
+      doc.setTextColor(...SLATE_500);
+      doc.text('VOCE', sx, subTop + 2.5);
+      doc.text('IMPORTO', sx + sw, subTop + 2.5, { align: 'right' });
+
+      // Rows
+      let ry = subTop + 3.6;
+      chunk.forEach((r, idx) => {
+        if (r.isAuto) {
+          doc.setFillColor(...BLUE_TINT);
+          doc.rect(STR_X + 0.25, ry + 0.1, STR_W - 0.5, r.rowH - 0.2, 'F');
+        } else if (r.isSubtotal) {
+          doc.setFillColor(...SURFACE_STRIP);
+          doc.rect(STR_X + 0.25, ry + 0.1, STR_W - 0.5, r.rowH - 0.2, 'F');
+        } else if (r.isPattuito) {
+          doc.setFillColor(...AMBER_BG);
+          doc.rect(STR_X + 0.25, ry + 0.1, STR_W - 0.5, r.rowH - 0.2, 'F');
+        } else if (r.isNegative) {
+          doc.setFillColor(254, 242, 242);
+          doc.rect(STR_X + 0.25, ry + 0.1, STR_W - 0.5, r.rowH - 0.2, 'F');
+        } else if (idx % 2 === 1) {
+          doc.setFillColor(...SURFACE_SOFT);
+          doc.rect(STR_X + 0.25, ry + 0.1, STR_W - 0.5, r.rowH - 0.2, 'F');
+        }
+
+        const line1Y = ry + 3.5;
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(r.isSubtotal || r.isPattuito ? 6.4 : 6.2);
+        const lblColor: [number, number, number] = r.isNegative
+          ? CRIMSON
+          : r.isAuto
+            ? BLUE_TEXT
+            : r.isPattuito
+              ? AMBER_TEXT
+              : NAVY;
+        doc.setTextColor(...lblColor);
+        doc.text(clampText(doc, r.label, sw - 18.5), sx, line1Y);
+
+        doc.setFont('courier', 'bold');
+        doc.setFontSize(r.isSubtotal || r.isPattuito ? 6.9 : 6.5);
+        const amtColor: [number, number, number] = r.isNegative
+          ? CRIMSON
+          : r.isAuto
+            ? BLUE_TEXT
+            : r.isPattuito
+              ? AMBER_TEXT
+              : r.isSubtotal
+                ? NAVY
+                : INK;
+        doc.setTextColor(...amtColor);
+        doc.text(r.amountText, sx + sw, line1Y, { align: 'right' });
+
+        if (r.desc) {
+          doc.setFont('helvetica', 'italic');
+          doc.setFontSize(5.3);
+          const dColor: [number, number, number] = r.isNegative
+            ? [153, 27, 27]
+            : r.isAuto
+              ? BLUE_TEXT
+              : r.isPattuito
+                ? AMBER_TEXT
+                : SLATE_500;
+          doc.setTextColor(...dColor);
+          doc.text(clampText(doc, r.desc, sw), sx, line1Y + 2.8);
+        }
+
+        doc.setDrawColor(232, 238, 245);
+        doc.setLineWidth(0.16);
+        doc.line(STR_X + 0.3, ry + r.rowH, STR_X + STR_W - 0.3, ry + r.rowH);
+        ry += r.rowH;
+      });
+
+      // Verification Footer Box on final chunk
+      if (isLastChunk) {
+        const boxY = ry + 1.0;
+        const boxH = strFooterBoxH - 1.2;
+        const okMatch = totals.strisciataQuadraConDelta;
+        const sumBg: [number, number, number] = okMatch ? [236, 253, 245] : [254, 242, 242];
+        const sumBorder: [number, number, number] = okMatch ? EMERALD : CRIMSON;
+        const sumText: [number, number, number] = okMatch ? [6, 95, 70] : CRIMSON;
+
+        doc.setFillColor(...sumBg);
+        doc.setDrawColor(...sumBorder);
+        doc.setLineWidth(0.32);
+        doc.roundedRect(sx - 0.8, boxY, sw + 1.6, boxH, 1.1, 1.1, 'FD');
+
+        // Row 1: Delta Strisciata
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(5.2);
+        doc.setTextColor(...SLATE_700);
+        doc.text('DELTA STRISCIATA', sx + 0.6, boxY + 3.8);
+        doc.setFont('courier', 'bold');
+        doc.setFontSize(7.1);
+        doc.setTextColor(...NAVY);
+        doc.text(deltaStrisciataFormatted, sx + sw - 0.6, boxY + 3.8, { align: 'right' });
+
+        // Row 2: Delta Contratto
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(5.2);
+        doc.setTextColor(...SLATE_700);
+        doc.text('DELTA CONTRATTO', sx + 0.6, boxY + 8.0);
+        doc.setFont('courier', 'bold');
+        doc.setFontSize(7.1);
+        doc.setTextColor(...deltaColor);
+        doc.text(deltaFormatted, sx + sw - 0.6, boxY + 8.0, { align: 'right' });
+
+        // Divider
+        doc.setDrawColor(...(okMatch ? [167, 243, 208] as [number, number, number] : [254, 202, 202] as [number, number, number]));
+        doc.setLineWidth(0.22);
+        doc.line(sx + 0.4, boxY + 10.0, sx + sw - 0.4, boxY + 10.0);
+
+        // Status line
+        const diffSign =
+          totals.scostamentoStrisciataDelta > 0.005
+            ? '+'
+            : totals.scostamentoStrisciataDelta < -0.005
+              ? '-'
+              : '';
+        const diffFormatted = `${diffSign}${formatEuroSafe(
+          Math.abs(totals.scostamentoStrisciataDelta)
+        )}`;
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(6.2);
+        doc.setTextColor(...sumText);
+        doc.text(
+          okMatch ? 'VERIFICA OK (= DELTA)' : `SCOST.: ${diffFormatted}`,
+          STR_X + STR_W / 2,
+          boxY + 14.0,
+          { align: 'center' }
+        );
+      }
+
+      strY += chunkCardH + GAP;
+      rowIdx += countHere;
+      partIndex += 1;
+
+      leftEndPage = currentStrPage;
+      leftEndY = strY;
+
+      if (rowIdx < allLeftRows.length) {
+        currentStrPage += 1;
+        if (currentStrPage <= doc.getNumberOfPages()) {
+          doc.setPage(currentStrPage);
+          strY = bodyStartY;
+        } else {
+          doc.addPage();
+          strY = drawHeader(doc, data, certification);
+        }
+      }
+    }
+  }
+
+  // Sync cursor to the lowest point across left & right columns before drawing full-width signatures
+  const finalPage = Math.max(rightEndPage, leftEndPage);
+  doc.setPage(finalPage);
+  if (rightEndPage === leftEndPage) {
+    y = Math.max(rightEndY, leftEndY);
+  } else if (rightEndPage > leftEndPage) {
+    y = rightEndY;
+  } else {
+    y = leftEndY;
+  }
 
   // =========================================================================
   // AUTORIZZAZIONI & FIRME (Con Firma Digitale Certificata + Firma Digitale Referente Usato se Usato di Valore)
   // =========================================================================
   const showRespUsato = hasRiepilogoUsatoOrRottamazione(data) || Boolean(usedCertMeta);
+  if (y + 24.0 > maxFooterSafeY) {
+    doc.addPage();
+    y = drawHeader(doc, data, certification);
+  }
   const sigCardH = Math.min(31.0, Math.max(24.0, maxFooterSafeY - y));
 
   const leftW = CONTENT_W * 0.34;
@@ -1801,33 +2399,37 @@ export function downloadRiepilogoScontiPdf(
   }
 
   // =========================================================================
-  // FOOTER (Pag. 1 di 1)
+  // FOOTER (su tutte le pagine: Pag. X di N)
   // =========================================================================
-  doc.setDrawColor(...BORDER_LIGHT);
-  doc.setLineWidth(0.24);
-  doc.line(MARGIN_X, PAGE_H - 10.5, PAGE_W - MARGIN_X, PAGE_H - 10.5);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.5);
-  doc.setTextColor(...SLATE_500);
-  doc.text(
-    safeText(
-      certification
-        ? usedCertMeta
-          ? `${data.societa}  |  Cert. ${certification.certificateCode}  |  Firme: ${certification.certifiedByName} & ${usedCertMeta.certifiedByName}`
-          : `${data.societa}  |  Certificato ${certification.certificateCode}  |  Firmato digitalmente da ${certification.certifiedByName}`
-        : `${data.societa}  |  Riepilogo Sconti Nuovo Km Zero  |  Venditore: ${data.venditore || '-'}`
-    ),
-    MARGIN_X,
-    PAGE_H - 6.2
+  const totalPages = doc.getNumberOfPages();
+  const footerLeftText = safeText(
+    certification
+      ? usedCertMeta
+        ? `${data.societa}  |  Cert. ${certification.certificateCode}  |  Firme: ${certification.certifiedByName} & ${usedCertMeta.certifiedByName}`
+        : `${data.societa}  |  Certificato ${certification.certificateCode}  |  Firmato digitalmente da ${certification.certifiedByName}`
+      : `${data.societa}  |  Riepilogo Sconti Nuovo Km Zero  |  Venditore: ${data.venditore || '-'}`
   );
+  for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+    doc.setPage(pageNum);
+    doc.setDrawColor(...BORDER_LIGHT);
+    doc.setLineWidth(0.24);
+    doc.line(MARGIN_X, PAGE_H - 10.5, PAGE_W - MARGIN_X, PAGE_H - 10.5);
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.5);
-  doc.setTextColor(...NAVY);
-  doc.text(`Data ${formatDateIt(data.dataContratto)}  |  Pag. 1 di 1`, PAGE_W - MARGIN_X, PAGE_H - 6.2, {
-    align: 'right',
-  });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.5);
+    doc.setTextColor(...SLATE_500);
+    doc.text(footerLeftText, MARGIN_X, PAGE_H - 6.2);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.5);
+    doc.setTextColor(...NAVY);
+    doc.text(
+      `Data ${formatDateIt(data.dataContratto)}  |  Pag. ${pageNum} di ${totalPages}`,
+      PAGE_W - MARGIN_X,
+      PAGE_H - 6.2,
+      { align: 'right' }
+    );
+  }
 
   const safeCompany = safeText(data.societa)
     .replace(/[^a-zA-Z0-9]+/g, '_')

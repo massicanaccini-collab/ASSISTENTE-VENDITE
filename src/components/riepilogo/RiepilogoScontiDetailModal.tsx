@@ -75,8 +75,10 @@ import {
   computeRiepilogoScontiTotals,
   downloadRiepilogoScontiPdf,
   FINANZIAMENTO_TYPE_LABELS,
-  getKmZeroExtraCostLabel,
+  getKmZeroStrisciataLabel,
+  getPopulatedKmZeroStrisciataRows,
   hasRiepilogoUsatoOrRottamazione,
+  isKmZeroStrisciataNegative,
 } from '../../utils/riepilogoScontiPdfGenerator';
 import { downloadRiepilogoScontiUsatoPdf } from '../../utils/riepilogoScontiUsatoPdfGenerator';
 import { getClientEntityLabel } from '../ClientTypeSelector';
@@ -483,7 +485,13 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
 
         {/* Full-Screen Scrollable Content */}
         <div className="flex-1 overflow-y-auto bg-[#F8FAFC] px-4 sm:px-8 py-6 sm:py-8">
-          <div className="max-w-7xl mx-auto w-full space-y-5">
+          <div
+            className={`${
+              summary.tipoVettura === 'KMZERO' && totals.hasKmZeroStrisciata
+                ? 'max-w-[1620px]'
+                : 'max-w-7xl'
+            } mx-auto w-full space-y-5`}
+          >
           {/* Feedback Banners */}
           {actionError && (
             <div className="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-[#B00014] text-xs font-semibold">
@@ -1213,7 +1221,173 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
               )}
             </>
           ) : (
-            <>
+            <div
+              className={
+                summary.tipoVettura === 'KMZERO' && totals.hasKmZeroStrisciata
+                  ? 'grid grid-cols-1 xl:grid-cols-[340px_minmax(0,1fr)] gap-5 items-start'
+                  : 'space-y-5'
+              }
+            >
+              {/* LEFT SIDE: Strisciata di Controllo KM Zero (se compilata) */}
+              {summary.tipoVettura === 'KMZERO' && totals.hasKmZeroStrisciata && (
+                <aside className="xl:sticky xl:top-0">
+                  <div className="bg-white border-2 border-[#0B1F42]/20 rounded-xl overflow-hidden shadow-xs">
+                    <div className="px-3.5 py-2.5 bg-[#0B1F42] text-white space-y-1.5">
+                      <div className="text-xs font-extrabold uppercase tracking-wider">
+                        Strisciata di Controllo KM Zero
+                      </div>
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                          totals.strisciataQuadraConDelta
+                            ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'
+                            : 'bg-red-500/25 text-red-100 border border-red-400/40'
+                        }`}
+                      >
+                        {totals.strisciataQuadraConDelta ? (
+                          <CheckCircle2 className="w-3 h-3 shrink-0" />
+                        ) : (
+                          <AlertTriangle className="w-3 h-3 shrink-0" />
+                        )}
+                        <span>
+                          {totals.strisciataQuadraConDelta
+                            ? 'Verifica OK · Uguale al Delta'
+                            : `Scostamento: ${
+                                totals.scostamentoStrisciataDelta > 0 ? '+' : '-'
+                              }${formatEuro(Math.abs(totals.scostamentoStrisciataDelta))}`}
+                        </span>
+                      </span>
+                    </div>
+
+                    <div className="p-3 space-y-1.5 text-xs">
+                      {/* Auto row: Prezzo auto km zero */}
+                      <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-blue-50/90 border border-blue-200">
+                        <div className="min-w-0">
+                          <div className="font-extrabold text-[#0B1F42] leading-tight">
+                            Prezzo Auto KM Zero
+                          </div>
+                          <div className="text-[10px] font-semibold text-blue-800/80">
+                            Automatico = Prezzo KM0
+                          </div>
+                        </div>
+                        <span className="font-mono tabular-nums font-extrabold text-[#0B1F42] shrink-0">
+                          {formatEuro(totals.prezzoKmZero)}
+                        </span>
+                      </div>
+
+                      {/* Compiled rows */}
+                      {getPopulatedKmZeroStrisciataRows(data.kmZeroStrisciata).map((row) => {
+                        const isNeg = isKmZeroStrisciataNegative(row.tipo);
+                        const mag = Math.abs(Number(row.importo) || 0);
+                        return (
+                          <div
+                            key={row.id}
+                            className={`flex items-start justify-between gap-2 px-2.5 py-1.5 rounded-lg border ${
+                              isNeg
+                                ? 'bg-red-50/60 border-red-200 text-[#B00014]'
+                                : 'bg-slate-50/70 border-slate-200 text-slate-800'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="font-bold leading-snug">
+                                {getKmZeroStrisciataLabel(row.tipo)}
+                              </div>
+                              {row.descrizione.trim() && (
+                                <div
+                                  className={`text-[10px] leading-snug mt-0.5 ${
+                                    isNeg ? 'text-red-800' : 'text-slate-500'
+                                  }`}
+                                >
+                                  {row.descrizione.trim()}
+                                </div>
+                              )}
+                            </div>
+                            <span
+                              className={`font-mono tabular-nums font-extrabold shrink-0 ${
+                                isNeg ? 'text-[#B00014]' : 'text-slate-900'
+                              }`}
+                            >
+                              {isNeg ? `- ${formatEuro(mag)}` : `+ ${formatEuro(mag)}`}
+                            </span>
+                          </div>
+                        );
+                      })}
+
+                      {/* Subtotal: Totale Voci Strisciata */}
+                      <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-slate-100/90 border border-slate-200 text-[#0B1F42]">
+                        <span className="font-extrabold uppercase tracking-wide text-[10px]">
+                          Totale Voci Strisciata
+                        </span>
+                        <span className="font-mono tabular-nums font-extrabold shrink-0">
+                          {formatEuro(totals.totaleStrisciataKmZero)}
+                        </span>
+                      </div>
+
+                      {/* Fixed last row: Prezzo Pattuito */}
+                      <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-amber-50/90 border border-amber-300 text-[#0B1F42]">
+                        <div className="min-w-0">
+                          <div className="font-extrabold leading-tight">Prezzo Pattuito</div>
+                          <div className="text-[10px] font-semibold text-amber-900">
+                            Importo richiesto al cliente
+                          </div>
+                        </div>
+                        <span className="font-mono tabular-nums font-extrabold text-amber-950 shrink-0">
+                          − {formatEuro(totals.prezzoPattuitoStrisciataKmZero)}
+                        </span>
+                      </div>
+
+                      {/* Compact Verification Footer */}
+                      <div
+                        className={`mt-2 rounded-xl p-2.5 border space-y-1.5 ${
+                          totals.strisciataQuadraConDelta
+                            ? 'bg-emerald-50/80 border-emerald-200'
+                            : 'bg-red-50/80 border-red-200'
+                        }`}
+                      >
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="bg-white/90 rounded-lg px-2 py-1.5 border border-slate-200/80">
+                            <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
+                              Delta Strisciata
+                            </div>
+                            <div className="font-mono tabular-nums text-xs font-extrabold text-[#0B1F42]">
+                              {totals.deltaStrisciataKmZero > 0.005
+                                ? `+${formatEuro(totals.deltaStrisciataKmZero)}`
+                                : totals.deltaStrisciataKmZero < -0.005
+                                  ? `-${formatEuro(Math.abs(totals.deltaStrisciataKmZero))}`
+                                  : formatEuro(0)}
+                            </div>
+                          </div>
+                          <div className="bg-white/90 rounded-lg px-2 py-1.5 border border-slate-200/80">
+                            <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
+                              Delta Contratto
+                            </div>
+                            <div className={`font-mono tabular-nums text-xs font-extrabold ${deltaColor}`}>
+                              {totals.delta > 0.005
+                                ? `+${formatEuro(totals.delta)}`
+                                : totals.delta < -0.005
+                                  ? `-${formatEuro(Math.abs(totals.delta))}`
+                                  : formatEuro(0)}
+                            </div>
+                          </div>
+                        </div>
+                        <div
+                          className={`text-[11px] font-extrabold text-center pt-0.5 ${
+                            totals.strisciataQuadraConDelta ? 'text-emerald-700' : 'text-[#B00014]'
+                          }`}
+                        >
+                          {totals.strisciataQuadraConDelta
+                            ? 'Quadratura Esatta (= Delta)'
+                            : `Scostamento: ${
+                                totals.scostamentoStrisciataDelta > 0 ? '+' : '-'
+                              }${formatEuro(Math.abs(totals.scostamentoStrisciataDelta))}`}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </aside>
+              )}
+
+              {/* MAIN CONTENT COLUMN */}
+              <div className="space-y-5 min-w-0">
               {/* Quadratura Summary Strip */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div className="bg-white border border-slate-200 rounded-xl p-4">
@@ -1342,25 +1516,9 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                             {formatEuro(data.listinoKmZero)} − {formatEuro(data.scontoKmZero)}
                           </dd>
                         </div>
-                        {(data.kmZeroAltriCosti ?? [])
-                          .filter((c) => c.importo > 0 || c.descrizione.trim() !== '')
-                          .map((c) => (
-                            <div
-                              key={c.id}
-                              className="flex items-center justify-between gap-2 text-[11px] text-slate-600"
-                            >
-                              <span className="truncate">
-                                + {getKmZeroExtraCostLabel(c.tipo)}
-                                {c.descrizione.trim() ? ` (${c.descrizione.trim()})` : ''}
-                              </span>
-                              <span className="font-mono font-bold text-slate-900 shrink-0">
-                                + {formatEuro(c.importo)}
-                              </span>
-                            </div>
-                          ))}
                         <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
                           <dt className="text-[#0B1F42] font-extrabold uppercase tracking-wide text-[11px]">
-                            Totale KM Zero
+                            Prezzo KM Zero
                           </dt>
                           <dd className="font-mono font-extrabold text-[#0B1F42]">
                             {formatEuro(totals.prezzoKmZero)}
@@ -1696,7 +1854,8 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                   </div>
                 </div>
               </div>
-            </>
+              </div>
+            </div>
           )}
 
           {/* ================================================================= */}
