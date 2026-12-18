@@ -698,39 +698,114 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
           </div>
         </div>
 
-        {/* 4-Card KPI Strip */}
+        {/* 4-Card Interactive Clickable KPI Strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-5 pt-5 border-t border-slate-100">
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-            <div className="text-xs text-slate-500">Campagne &amp; Premi Previsti</div>
-            <div className="font-mono tabular-nums text-xl font-extrabold text-[#0B1F42] mt-1">
-              {formatEuro(kpis.previstoTot)}
-            </div>
-          </div>
-          <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200/80">
-            <div className="text-xs text-emerald-800">Totale Incassato</div>
-            <div className="font-mono tabular-nums text-xl font-extrabold text-emerald-700 mt-1">
-              {formatEuro(kpis.incassatoTot)}
-            </div>
-          </div>
-          <div className="p-3.5 rounded-xl bg-red-50/60 border border-red-200/80">
-            <div className="text-xs text-slate-600">Da Incassare (Ratei/Risconti)</div>
-            <div
-              className={`font-mono tabular-nums text-xl font-extrabold mt-1 ${
-                kpis.residuoTot > 0 ? 'text-[#B00014]' : 'text-emerald-700'
-              }`}
-            >
-              {formatEuro(kpis.residuoTot)}
-            </div>
-          </div>
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-            <div className="text-xs text-slate-500">Contratti con Incasso Aperto</div>
-            <div className="font-mono tabular-nums text-xl font-extrabold text-amber-700 mt-1">
-              {kpis.contrattiAperti}
-              <span className="text-xs font-sans font-semibold text-slate-500 ml-1.5">
-                ({kpis.contrattiSaldati} saldati)
-              </span>
-            </div>
-          </div>
+          {(
+            [
+              {
+                id: 'previsti',
+                target: 'TUTTI' as CollectionViewFilter,
+                title: 'Campagne & Premi Previsti',
+                valueNode: formatEuro(kpis.previstoTot),
+                subtitle: 'Tutti i contratti con campagne',
+                baseCls: 'bg-white border-slate-200/90 hover:border-[#0B1F42]/50',
+                activeCls: 'bg-slate-100/90 border-[#0B1F42] ring-2 ring-[#0B1F42]/20 shadow-sm',
+                titleCls: 'text-slate-600',
+                valueCls: 'text-[#0B1F42]',
+                subCls: 'text-slate-500',
+              },
+              {
+                id: 'incassato',
+                target: 'SALDATI' as CollectionViewFilter,
+                title: 'Totale Incassato',
+                valueNode: formatEuro(kpis.incassatoTot),
+                subtitle: `Contratti saldati (${kpis.contrattiSaldati})`,
+                baseCls: 'bg-white border-emerald-200 hover:border-emerald-400',
+                activeCls: 'bg-emerald-50 border-emerald-600 ring-2 ring-emerald-400/30 shadow-sm',
+                titleCls: 'text-emerald-800',
+                valueCls: 'text-emerald-700',
+                subCls: 'text-emerald-700/80',
+              },
+              {
+                id: 'residuo',
+                target: 'DA_INCASSARE' as CollectionViewFilter,
+                title: 'Da Incassare (Ratei/Risconti)',
+                valueNode: formatEuro(kpis.residuoTot),
+                subtitle: 'Contratti con residuo aperto',
+                baseCls: 'bg-white border-red-200 hover:border-[#B00014]/60',
+                activeCls: 'bg-red-50 border-[#B00014] ring-2 ring-[#B00014]/25 shadow-sm',
+                titleCls: 'text-[#B00014]',
+                valueCls: kpis.residuoTot > 0 ? 'text-[#B00014]' : 'text-emerald-700',
+                subCls: 'text-red-700/80',
+              },
+              {
+                id: 'aperti',
+                target: 'DA_INCASSARE' as CollectionViewFilter,
+                title: 'Contratti con Incasso Aperto',
+                valueNode: (
+                  <>
+                    {kpis.contrattiAperti}
+                    <span className="text-xs font-sans font-semibold text-slate-500 ml-1.5">
+                      ({kpis.contrattiSaldati} saldati)
+                    </span>
+                  </>
+                ),
+                subtitle: 'Da incassare o parziali',
+                baseCls: 'bg-white border-amber-200 hover:border-amber-400',
+                activeCls: 'bg-amber-50 border-amber-500 ring-2 ring-amber-400/30 shadow-sm',
+                titleCls: 'text-amber-800',
+                valueCls: 'text-amber-700',
+                subCls: 'text-amber-700/80',
+              },
+            ] as const
+          ).map((card) => {
+            const isActive = viewFilter === card.target;
+            return (
+              <button
+                key={card.id}
+                type="button"
+                onClick={() => {
+                  setViewFilter((prev) =>
+                    card.target === 'TUTTI'
+                      ? 'TUTTI'
+                      : prev === card.target
+                        ? 'TUTTI'
+                        : card.target
+                  );
+                  window.setTimeout(() => {
+                    document
+                      .getElementById('bo-campaigns-registry-table')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                  }, 40);
+                }}
+                aria-pressed={isActive}
+                className={`text-left p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                  isActive ? card.activeCls : card.baseCls
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span
+                    className={`text-[11px] font-bold uppercase tracking-wider ${card.titleCls}`}
+                  >
+                    {card.title}
+                  </span>
+                  {isActive && card.target !== 'TUTTI' && (
+                    <span className="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#0B1F42] text-white shrink-0">
+                      Attivo
+                    </span>
+                  )}
+                </div>
+                <div className={`font-mono tabular-nums text-xl font-extrabold mt-1 ${card.valueCls}`}>
+                  {card.valueNode}
+                </div>
+                <div className={`text-[11px] mt-0.5 ${card.subCls}`}>
+                  {isActive && card.target !== 'TUTTI'
+                    ? 'Clicca di nuovo per mostrare tutti'
+                    : card.subtitle}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </section>
 
@@ -1639,7 +1714,10 @@ export const BackOfficeCampaignsCollectionWorkspace: React.FC<
       )}
 
       {/* Contracts Registry Table for Campaigns & Prizes */}
-      <section className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+      <section
+        id="bo-campaigns-registry-table"
+        className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden"
+      >
         <div className="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 self-start">
             {(

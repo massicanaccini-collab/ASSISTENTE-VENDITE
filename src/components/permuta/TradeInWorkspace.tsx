@@ -8,6 +8,7 @@ import {
   Lock,
   MessageCircle,
   Plus,
+  RotateCcw,
   Search,
   Settings,
   Snowflake,
@@ -250,19 +251,27 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
     [tradeIns, selectedTradeInId]
   );
 
-  const stats = useMemo(() => {
-    const total = tradeIns.length;
-    const pending = tradeIns.filter((t) => t.status === 'IN ATTESA' && !t.isFrozen).length;
-    const certified = tradeIns.filter((t) => t.status === 'CERTIFICATO' && !t.isFrozen).length;
-    const frozen = tradeIns.filter((t) => t.isFrozen).length;
-    return { total, pending, certified, frozen };
-  }, [tradeIns]);
-
-  const filteredTradeIns = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+  const scopedTradeIns = useMemo(() => {
     return tradeIns.filter((item) => {
       if (onlyMine && item.sellerUid !== userProfile.uid) return false;
       if (companyFilter !== 'ALL' && item.company !== companyFilter) return false;
+      return true;
+    });
+  }, [tradeIns, companyFilter, onlyMine, userProfile.uid]);
+
+  const stats = useMemo(() => {
+    const total = scopedTradeIns.length;
+    const pending = scopedTradeIns.filter((t) => t.status === 'IN ATTESA' && !t.isFrozen).length;
+    const certified = scopedTradeIns.filter(
+      (t) => t.status === 'CERTIFICATO' && !t.isFrozen
+    ).length;
+    const frozen = scopedTradeIns.filter((t) => t.isFrozen).length;
+    return { total, pending, certified, frozen };
+  }, [scopedTradeIns]);
+
+  const filteredTradeIns = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return scopedTradeIns.filter((item) => {
       if (statusFilter === 'FROZEN' && !item.isFrozen) return false;
       if (statusFilter === 'IN ATTESA' && (item.status !== 'IN ATTESA' || item.isFrozen))
         return false;
@@ -278,7 +287,21 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
         (item.certificateCode || '').toLowerCase().includes(q)
       );
     });
-  }, [tradeIns, searchQuery, statusFilter, companyFilter, onlyMine, userProfile.uid]);
+  }, [scopedTradeIns, searchQuery, statusFilter]);
+
+  const toggleKpiFilter = (target: StatusFilter) => {
+    if (target === 'ALL') {
+      setStatusFilter('ALL');
+      return;
+    }
+    setStatusFilter((prev) => (prev === target ? 'ALL' : target));
+  };
+
+  const hasActiveFilters =
+    statusFilter !== 'ALL' ||
+    companyFilter !== 'ALL' ||
+    onlyMine ||
+    Boolean(searchQuery.trim());
 
   const handleSaveWhatsApp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -369,49 +392,104 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* Tabular KPI Strip */}
+        {/* Interactive Clickable KPI Filter Cards */}
         <div
-          className={`grid gap-4 ${
+          className={`grid gap-3 ${
             isAddettoRitiroPermute ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2 lg:grid-cols-4'
           }`}
         >
-          <div className="p-3.5 rounded-lg bg-[#F8FAFC] border border-slate-200/80">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              {isAddettoRitiroPermute ? 'Permute Certificate' : 'Pratiche Totali'}
-            </div>
-            <div className="font-display text-2xl font-extrabold text-[#0B1F42] tabular-nums mt-1">
-              {stats.total}
-            </div>
-          </div>
-
-          {!isAddettoRitiroPermute && (
-            <div className="p-3.5 rounded-lg bg-[#F8FAFC] border border-slate-200/80">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-800">
-                In Attesa Resp. Usato
-              </div>
-              <div className="font-display text-2xl font-extrabold text-amber-700 tabular-nums mt-1">
-                {stats.pending}
-              </div>
-            </div>
-          )}
-
-          <div className="p-3.5 rounded-lg bg-[#F8FAFC] border border-slate-200/80">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
-              {isAddettoRitiroPermute ? 'Stampabili PDF' : 'Certificate (Stampabili)'}
-            </div>
-            <div className="font-display text-2xl font-extrabold text-emerald-700 tabular-nums mt-1">
-              {stats.certified}
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-lg bg-[#F8FAFC] border border-slate-200/80">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#B00014]">
-              Congelate Direzione
-            </div>
-            <div className="font-display text-2xl font-extrabold text-[#B00014] tabular-nums mt-1">
-              {stats.frozen}
-            </div>
-          </div>
+          {(
+            [
+              {
+                key: 'ALL' as StatusFilter,
+                title: isAddettoRitiroPermute ? 'Permute Certificate' : 'Pratiche Totali',
+                count: stats.total,
+                subtitle: isAddettoRitiroPermute
+                  ? 'Tutte le permute certificate'
+                  : 'Tutte le schede permuta',
+                baseCls: 'bg-white border-slate-200/90 hover:border-[#0B1F42]/50',
+                activeCls: 'bg-slate-100/90 border-[#0B1F42] ring-2 ring-[#0B1F42]/20 shadow-sm',
+                titleCls: 'text-slate-600',
+                countCls: 'text-[#0B1F42]',
+                subCls: 'text-slate-500',
+                visible: true,
+              },
+              {
+                key: 'IN ATTESA' as StatusFilter,
+                title: 'In Attesa Resp. Usato',
+                count: stats.pending,
+                subtitle: 'In attesa di valutazione',
+                baseCls: 'bg-white border-amber-200 hover:border-amber-400',
+                activeCls: 'bg-amber-50 border-amber-500 ring-2 ring-amber-400/30 shadow-sm',
+                titleCls: 'text-amber-800',
+                countCls: 'text-amber-700',
+                subCls: 'text-amber-700/80',
+                visible: !isAddettoRitiroPermute,
+              },
+              {
+                key: 'CERTIFICATO' as StatusFilter,
+                title: isAddettoRitiroPermute ? 'Stampabili PDF' : 'Certificate (Stampabili)',
+                count: stats.certified,
+                subtitle: 'Valore certificato e stampabile',
+                baseCls: 'bg-white border-emerald-200 hover:border-emerald-400',
+                activeCls: 'bg-emerald-50 border-emerald-600 ring-2 ring-emerald-400/30 shadow-sm',
+                titleCls: 'text-emerald-800',
+                countCls: 'text-emerald-700',
+                subCls: 'text-emerald-700/80',
+                visible: true,
+              },
+              {
+                key: 'FROZEN' as StatusFilter,
+                title: 'Congelate Direzione',
+                count: stats.frozen,
+                subtitle: 'Bloccate dalla Direzione',
+                baseCls: 'bg-white border-red-200 hover:border-[#B00014]/60',
+                activeCls: 'bg-red-50 border-[#B00014] ring-2 ring-[#B00014]/25 shadow-sm',
+                titleCls: 'text-[#B00014]',
+                countCls: 'text-[#B00014]',
+                subCls: 'text-red-700/80',
+                visible: true,
+              },
+            ] as const
+          )
+            .filter((card) => card.visible)
+            .map((card) => {
+              const isActive = statusFilter === card.key;
+              return (
+                <button
+                  key={card.key}
+                  type="button"
+                  onClick={() => toggleKpiFilter(card.key)}
+                  aria-pressed={isActive}
+                  className={`text-left rounded-2xl border p-3.5 transition-all cursor-pointer ${
+                    isActive ? card.activeCls : card.baseCls
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span
+                      className={`text-[11px] font-bold uppercase tracking-wider ${card.titleCls}`}
+                    >
+                      {card.title}
+                    </span>
+                    {isActive && card.key !== 'ALL' && (
+                      <span className="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#0B1F42] text-white shrink-0">
+                        Attivo
+                      </span>
+                    )}
+                  </div>
+                  <div
+                    className={`font-display text-2xl font-extrabold mt-1 tabular-nums ${card.countCls}`}
+                  >
+                    {card.count}
+                  </div>
+                  <div className={`text-[11px] mt-0.5 ${card.subCls}`}>
+                    {isActive && card.key !== 'ALL'
+                      ? 'Clicca di nuovo per mostrare tutte'
+                      : card.subtitle}
+                  </div>
+                </button>
+              );
+            })}
         </div>
       </section>
 
@@ -467,6 +545,22 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
                 />
                 <span>Solo le mie</span>
               </label>
+            )}
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter('ALL');
+                  setCompanyFilter('ALL');
+                  setOnlyMine(false);
+                  setSearchQuery('');
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[#0B1F42] cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Mostra tutte ({tradeIns.length})</span>
+              </button>
             )}
           </div>
 

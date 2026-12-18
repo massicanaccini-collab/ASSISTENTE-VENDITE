@@ -9,6 +9,7 @@ import {
   Lock,
   MessageCircle,
   Plus,
+  RotateCcw,
   Search,
   Trash2,
   X,
@@ -61,6 +62,13 @@ interface VgfWorkspaceProps {
   onDeepLinkConsumed?: () => void;
 }
 
+type VgfStatusFilter =
+  | 'ALL'
+  | VgfStatus
+  | 'PENDING_GROUP'
+  | 'CERTIFICATI_UFFICIALI'
+  | 'CONGELATE_RESPINTE';
+
 export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
   userProfile,
   initialRequestId,
@@ -74,7 +82,7 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [companyFilter, setCompanyFilter] = useState<TradeInCompany | 'ALL'>('ALL');
-  const [statusFilter, setStatusFilter] = useState<VgfStatus | 'ALL'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<VgfStatusFilter>('ALL');
   const [typeFilter, setTypeFilter] = useState<VgfType | 'ALL'>('ALL');
 
   // Modals
@@ -187,12 +195,28 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
     [requests, selectedRequestId]
   );
 
+  const companyScopedRequests = useMemo(() => {
+    if (companyFilter === 'ALL') return requests;
+    return requests.filter((r) => (r.azienda || 'PALMUCCI SPA') === companyFilter);
+  }, [requests, companyFilter]);
+
   const filteredRequests = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return requests.filter((r) => {
-      const resolvedCompany = r.azienda || 'PALMUCCI SPA';
-      if (companyFilter !== 'ALL' && resolvedCompany !== companyFilter) return false;
-      if (statusFilter !== 'ALL' && r.stato !== statusFilter) return false;
+    return companyScopedRequests.filter((r) => {
+      if (statusFilter === 'PENDING_GROUP') {
+        if (
+          r.congelato ||
+          (r.stato !== 'IN_ATTESA' && r.stato !== 'PARZIALE' && r.stato !== 'RETTIFICA_RICHIESTA')
+        ) {
+          return false;
+        }
+      } else if (statusFilter === 'CERTIFICATI_UFFICIALI') {
+        if (!r.isUfficiale || r.congelato) return false;
+      } else if (statusFilter === 'CONGELATE_RESPINTE') {
+        if (!r.congelato && r.stato !== 'RESPINTO') return false;
+      } else if (statusFilter !== 'ALL' && r.stato !== statusFilter) {
+        return false;
+      }
       if (typeFilter !== 'ALL' && r.tipoVgf !== typeFilter) return false;
       if (!q) return true;
       return (
@@ -205,14 +229,21 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
         getSuiteCompanyMeta(r.azienda).label.toLowerCase().includes(q)
       );
     });
-  }, [requests, searchQuery, companyFilter, statusFilter, typeFilter]);
+  }, [companyScopedRequests, searchQuery, statusFilter, typeFilter]);
 
   const kpis = useMemo(() => {
     let pending = 0;
     let certified = 0;
+    let frozenOrRejected = 0;
     let certifiedTotal = 0;
-    requests.forEach((r) => {
-      if (r.stato === 'IN_ATTESA' || r.stato === 'PARZIALE' || r.stato === 'RETTIFICA_RICHIESTA') {
+    companyScopedRequests.forEach((r) => {
+      if (r.congelato || r.stato === 'RESPINTO') {
+        frozenOrRejected += 1;
+      } else if (
+        r.stato === 'IN_ATTESA' ||
+        r.stato === 'PARZIALE' ||
+        r.stato === 'RETTIFICA_RICHIESTA'
+      ) {
         pending += 1;
       }
       if (r.isUfficiale && !r.congelato) {
@@ -221,12 +252,27 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
       }
     });
     return {
-      total: requests.length,
+      total: companyScopedRequests.length,
       pending,
       certified,
+      frozenOrRejected,
       certifiedTotal,
     };
-  }, [requests]);
+  }, [companyScopedRequests]);
+
+  const toggleKpiFilter = (target: VgfStatusFilter) => {
+    if (target === 'ALL') {
+      setStatusFilter('ALL');
+      return;
+    }
+    setStatusFilter((prev) => (prev === target ? 'ALL' : target));
+  };
+
+  const hasActiveFilters =
+    statusFilter !== 'ALL' ||
+    companyFilter !== 'ALL' ||
+    typeFilter !== 'ALL' ||
+    Boolean(searchQuery.trim());
 
   const handleCreateOrUpdate = async (input: VgfRequestFormInput) => {
     if (editingRequest) {
@@ -353,40 +399,118 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* KPI Summary Strip */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-5">
-          <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200/80">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Pratiche Totali
+        {/* Interactive Clickable KPI Filter Cards */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 pt-5">
+          {(
+            [
+              {
+                key: 'ALL' as VgfStatusFilter,
+                title: 'Pratiche Totali',
+                displayValue: String(kpis.total),
+                subtitle: 'Tutte le richieste VGF',
+                baseCls: 'bg-white border-slate-200/90 hover:border-[#0B1F42]/50',
+                activeCls: 'bg-slate-100/90 border-[#0B1F42] ring-2 ring-[#0B1F42]/20 shadow-sm',
+                titleCls: 'text-slate-600',
+                countCls: 'text-[#0B1F42]',
+                subCls: 'text-slate-500',
+              },
+              {
+                key: 'PENDING_GROUP' as VgfStatusFilter,
+                title: 'In Attesa / Parziali',
+                displayValue: String(kpis.pending),
+                subtitle: 'In attesa firme o rettifica',
+                baseCls: 'bg-white border-amber-200 hover:border-amber-400',
+                activeCls: 'bg-amber-50 border-amber-500 ring-2 ring-amber-400/30 shadow-sm',
+                titleCls: 'text-amber-800',
+                countCls: 'text-amber-700',
+                subCls: 'text-amber-700/80',
+              },
+              {
+                key: 'CERTIFICATI_UFFICIALI' as VgfStatusFilter,
+                title: 'Certificati Ufficiali',
+                displayValue: String(kpis.certified),
+                subtitle: 'Doppia firma completata',
+                baseCls: 'bg-white border-emerald-200 hover:border-emerald-400',
+                activeCls: 'bg-emerald-50 border-emerald-600 ring-2 ring-emerald-400/30 shadow-sm',
+                titleCls: 'text-emerald-800',
+                countCls: 'text-emerald-700',
+                subCls: 'text-emerald-700/80',
+              },
+              {
+                key: 'CONGELATE_RESPINTE' as VgfStatusFilter,
+                title: 'Congelate / Respinte',
+                displayValue: String(kpis.frozenOrRejected),
+                subtitle: 'Bloccate Direzione o respinte',
+                baseCls: 'bg-white border-red-200 hover:border-[#B00014]/60',
+                activeCls: 'bg-red-50 border-[#B00014] ring-2 ring-[#B00014]/25 shadow-sm',
+                titleCls: 'text-[#B00014]',
+                countCls: 'text-[#B00014]',
+                subCls: 'text-red-700/80',
+              },
+            ] as const
+          ).map((card) => {
+            const isActive = statusFilter === card.key;
+            return (
+              <button
+                key={card.key}
+                type="button"
+                onClick={() => toggleKpiFilter(card.key)}
+                aria-pressed={isActive}
+                className={`text-left rounded-2xl border p-3.5 transition-all cursor-pointer ${
+                  isActive ? card.activeCls : card.baseCls
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className={`text-[11px] font-bold uppercase tracking-wider ${card.titleCls}`}>
+                    {card.title}
+                  </span>
+                  {isActive && card.key !== 'ALL' && (
+                    <span className="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#0B1F42] text-white shrink-0">
+                      Attivo
+                    </span>
+                  )}
+                </div>
+                <div className={`font-display text-2xl font-extrabold mt-1 tabular-nums ${card.countCls}`}>
+                  {card.displayValue}
+                </div>
+                <div className={`text-[11px] mt-0.5 ${card.subCls}`}>
+                  {isActive && card.key !== 'ALL'
+                    ? 'Clicca di nuovo per mostrare tutte'
+                    : card.subtitle}
+                </div>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => toggleKpiFilter('CERTIFICATI_UFFICIALI')}
+            aria-pressed={statusFilter === 'CERTIFICATI_UFFICIALI'}
+            className={`text-left rounded-2xl border p-3.5 transition-all cursor-pointer col-span-2 sm:col-span-1 ${
+              statusFilter === 'CERTIFICATI_UFFICIALI'
+                ? 'bg-emerald-50 border-emerald-600 ring-2 ring-emerald-400/30 shadow-sm'
+                : 'bg-white border-slate-200/90 hover:border-emerald-400'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                Valore VGF Certificato
+              </span>
+              {statusFilter === 'CERTIFICATI_UFFICIALI' && (
+                <span className="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#0B1F42] text-white shrink-0">
+                  Attivo
+                </span>
+              )}
             </div>
-            <div className="font-display text-2xl font-extrabold text-[#0B1F42] tabular-nums mt-0.5">
-              {kpis.total}
-            </div>
-          </div>
-          <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200/80">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              In Attesa / Parziali
-            </div>
-            <div className="font-display text-2xl font-extrabold text-amber-700 tabular-nums mt-0.5">
-              {kpis.pending}
-            </div>
-          </div>
-          <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200/80">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Certificati Ufficiali
-            </div>
-            <div className="font-display text-2xl font-extrabold text-emerald-700 tabular-nums mt-0.5">
-              {kpis.certified}
-            </div>
-          </div>
-          <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200/80">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Valore VGF Certificato
-            </div>
-            <div className="font-display text-2xl font-extrabold text-[#0B1F42] tabular-nums mt-0.5">
+            <div className="font-display text-xl xl:text-2xl font-extrabold text-[#0B1F42] tabular-nums mt-1">
               {formatEuro(kpis.certifiedTotal)}
             </div>
-          </div>
+            <div className="text-[11px] text-slate-500 mt-0.5">
+              {statusFilter === 'CERTIFICATI_UFFICIALI'
+                ? 'Clicca di nuovo per mostrare tutte'
+                : 'Clicca per filtrare i certificati'}
+            </div>
+          </button>
         </div>
       </section>
 
@@ -444,19 +568,26 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
           <div className="md:col-span-2">
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as VgfStatus | 'ALL')}
+              onChange={(e) => setStatusFilter(e.target.value as VgfStatusFilter)}
               className="w-full px-3 py-2 text-xs font-semibold bg-[#F8FAFC] border border-slate-300 rounded-lg text-slate-700"
             >
-              <option value="ALL">Tutti gli stati</option>
-              <option value="IN_ATTESA">In attesa doppia firma</option>
-              <option value="PARZIALE">Validazione parziale (1/2)</option>
-              <option value="RETTIFICA_RICHIESTA">Rettifica in verifica</option>
-              <option value="CERTIFICATO">Certificato ufficiale</option>
-              <option value="RESPINTO">Respinto</option>
+              <option value="ALL">Tutti gli stati ({companyScopedRequests.length})</option>
+              <option value="PENDING_GROUP">In Attesa / Parziali ({kpis.pending})</option>
+              <option value="IN_ATTESA">— Solo in attesa doppia firma</option>
+              <option value="PARZIALE">— Solo validazione parziale (1/2)</option>
+              <option value="RETTIFICA_RICHIESTA">— Solo rettifica in verifica</option>
+              <option value="CERTIFICATI_UFFICIALI">
+                Certificati ufficiali ({kpis.certified})
+              </option>
+              <option value="CERTIFICATO">— Tutti certificati (incl. congelati)</option>
+              <option value="CONGELATE_RESPINTE">
+                Congelate / Respinte ({kpis.frozenOrRejected})
+              </option>
+              <option value="RESPINTO">— Solo respinti</option>
             </select>
           </div>
 
-          <div className="md:col-span-3">
+          <div className="md:col-span-3 flex items-center gap-2">
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value as VgfType | 'ALL')}
@@ -469,6 +600,22 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
                 </option>
               ))}
             </select>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter('ALL');
+                  setCompanyFilter('ALL');
+                  setTypeFilter('ALL');
+                  setSearchQuery('');
+                }}
+                title="Ripristina tutti i filtri"
+                className="inline-flex items-center gap-1 px-2.5 py-2 text-[11px] font-bold rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[#0B1F42] cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Tutte</span>
+              </button>
+            )}
           </div>
         </div>
 

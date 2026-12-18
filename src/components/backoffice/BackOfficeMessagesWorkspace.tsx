@@ -44,7 +44,7 @@ interface BackOfficeMessagesWorkspaceProps {
   userProfile: UserProfileDoc;
 }
 
-type StatusFilter = 'ACTIVE' | 'ALL' | BackOfficeMessageStatus;
+type StatusFilter = 'ACTIVE' | 'ALL' | 'URGENTI_APERTI' | BackOfficeMessageStatus;
 
 const QUICK_SELLER_REPLIES = [
   'Documentazione inviata / caricata',
@@ -99,13 +99,21 @@ export const BackOfficeMessagesWorkspace: React.FC<BackOfficeMessagesWorkspacePr
     return () => unsub();
   }, [userProfile]);
 
+  const scopedMessages = useMemo(() => {
+    return messages.filter((m) => {
+      if (departmentFilter !== 'ALL' && m.reparto !== departmentFilter) return false;
+      if (categoryFilter !== 'ALL' && m.categoria !== categoryFilter) return false;
+      return true;
+    });
+  }, [messages, departmentFilter, categoryFilter]);
+
   const stats = useMemo(() => {
     let open = 0;
     let read = 0;
     let replied = 0;
     let resolved = 0;
     let urgentOpen = 0;
-    messages.forEach((m) => {
+    scopedMessages.forEach((m) => {
       if (m.status === 'APERTO') open += 1;
       else if (m.status === 'LETTO') read += 1;
       else if (m.status === 'RISPOSTO') replied += 1;
@@ -113,24 +121,31 @@ export const BackOfficeMessagesWorkspace: React.FC<BackOfficeMessagesWorkspacePr
       if (m.status !== 'RISOLTO' && m.priorita === 'URGENTE') urgentOpen += 1;
     });
     return {
-      total: messages.length,
+      total: scopedMessages.length,
+      active: open + read + replied,
       open,
       read,
       replied,
       resolved,
       urgentOpen,
     };
-  }, [messages]);
+  }, [scopedMessages]);
 
   const filteredMessages = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return messages.filter((m) => {
+    return scopedMessages.filter((m) => {
       if (statusFilter === 'ACTIVE' && m.status === 'RISOLTO') return false;
-      if (statusFilter !== 'ALL' && statusFilter !== 'ACTIVE' && m.status !== statusFilter) {
+      if (statusFilter === 'URGENTI_APERTI' && (m.status === 'RISOLTO' || m.priorita !== 'URGENTE')) {
         return false;
       }
-      if (departmentFilter !== 'ALL' && m.reparto !== departmentFilter) return false;
-      if (categoryFilter !== 'ALL' && m.categoria !== categoryFilter) return false;
+      if (
+        statusFilter !== 'ALL' &&
+        statusFilter !== 'ACTIVE' &&
+        statusFilter !== 'URGENTI_APERTI' &&
+        m.status !== statusFilter
+      ) {
+        return false;
+      }
       if (!q) return true;
       const haystack = [
         m.oggetto,
@@ -150,7 +165,21 @@ export const BackOfficeMessagesWorkspace: React.FC<BackOfficeMessagesWorkspacePr
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [messages, statusFilter, departmentFilter, categoryFilter, searchQuery]);
+  }, [scopedMessages, statusFilter, searchQuery]);
+
+  const toggleKpiFilter = (target: StatusFilter) => {
+    if (target === 'ACTIVE') {
+      setStatusFilter('ACTIVE');
+      return;
+    }
+    setStatusFilter((prev) => (prev === target ? 'ACTIVE' : target));
+  };
+
+  const hasActiveFilters =
+    statusFilter !== 'ACTIVE' ||
+    departmentFilter !== 'ALL' ||
+    categoryFilter !== 'ALL' ||
+    Boolean(searchQuery.trim());
 
   const handleMarkRead = async (msg: BackOfficeMessageDoc) => {
     setBusyMessageId(msg.id);
@@ -277,40 +306,103 @@ export const BackOfficeMessagesWorkspace: React.FC<BackOfficeMessagesWorkspacePr
           )}
         </div>
 
-        {/* KPI Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
-          <div className="bg-red-50/75 border border-red-200/80 rounded-xl px-3.5 py-2.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#B00014]">
-              Da Leggere (Aperti)
-            </div>
-            <div className="font-mono text-xl font-extrabold text-[#B00014] mt-0.5 tabular-nums">
-              {stats.open}
-            </div>
-          </div>
-          <div className="bg-sky-50/75 border border-sky-200/80 rounded-xl px-3.5 py-2.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-sky-700">
-              Risposti dal Venditore
-            </div>
-            <div className="font-mono text-xl font-extrabold text-sky-900 mt-0.5 tabular-nums">
-              {stats.replied}
-            </div>
-          </div>
-          <div className="bg-amber-50/75 border border-amber-200/80 rounded-xl px-3.5 py-2.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
-              Urgenti Aperti
-            </div>
-            <div className="font-mono text-xl font-extrabold text-amber-900 mt-0.5 tabular-nums">
-              {stats.urgentOpen}
-            </div>
-          </div>
-          <div className="bg-emerald-50/75 border border-emerald-200/80 rounded-xl px-3.5 py-2.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-              Risolti / Chiusi
-            </div>
-            <div className="font-mono text-xl font-extrabold text-emerald-900 mt-0.5 tabular-nums">
-              {stats.resolved}
-            </div>
-          </div>
+        {/* Interactive Clickable KPI Filter Cards */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 pt-2 border-t border-slate-100">
+          {(
+            [
+              {
+                key: 'ACTIVE' as StatusFilter,
+                title: 'In Corso (Attive)',
+                count: stats.active,
+                subtitle: 'Segnalazioni non risolte',
+                baseCls: 'bg-white border-slate-200/90 hover:border-[#0B1F42]/50',
+                activeCls: 'bg-slate-100/90 border-[#0B1F42] ring-2 ring-[#0B1F42]/20 shadow-sm',
+                titleCls: 'text-slate-600',
+                countCls: 'text-[#0B1F42]',
+                subCls: 'text-slate-500',
+              },
+              {
+                key: 'APERTO' as StatusFilter,
+                title: 'Da Leggere (Aperti)',
+                count: stats.open,
+                subtitle: 'In attesa di presa visione',
+                baseCls: 'bg-white border-red-200 hover:border-[#B00014]/60',
+                activeCls: 'bg-red-50 border-[#B00014] ring-2 ring-[#B00014]/25 shadow-sm',
+                titleCls: 'text-[#B00014]',
+                countCls: 'text-[#B00014]',
+                subCls: 'text-red-700/80',
+              },
+              {
+                key: 'RISPOSTO' as StatusFilter,
+                title: 'Risposti dal Venditore',
+                count: stats.replied,
+                subtitle: 'Con riscontro ricevuto',
+                baseCls: 'bg-white border-sky-200 hover:border-sky-400',
+                activeCls: 'bg-sky-50 border-sky-600 ring-2 ring-sky-400/30 shadow-sm',
+                titleCls: 'text-sky-700',
+                countCls: 'text-sky-900',
+                subCls: 'text-sky-700/80',
+              },
+              {
+                key: 'URGENTI_APERTI' as StatusFilter,
+                title: 'Urgenti Aperti',
+                count: stats.urgentOpen,
+                subtitle: 'Priorità alta in corso',
+                baseCls: 'bg-white border-amber-200 hover:border-amber-400',
+                activeCls: 'bg-amber-50 border-amber-500 ring-2 ring-amber-400/30 shadow-sm',
+                titleCls: 'text-amber-800',
+                countCls: 'text-amber-900',
+                subCls: 'text-amber-700/80',
+              },
+              {
+                key: 'RISOLTO' as StatusFilter,
+                title: 'Risolti / Chiusi',
+                count: stats.resolved,
+                subtitle: 'Segnalazioni completate',
+                baseCls: 'bg-white border-emerald-200 hover:border-emerald-400',
+                activeCls: 'bg-emerald-50 border-emerald-600 ring-2 ring-emerald-400/30 shadow-sm',
+                titleCls: 'text-emerald-700',
+                countCls: 'text-emerald-900',
+                subCls: 'text-emerald-700/80',
+              },
+            ] as const
+          ).map((card) => {
+            const isActive = statusFilter === card.key;
+            return (
+              <button
+                key={card.key}
+                type="button"
+                onClick={() => toggleKpiFilter(card.key)}
+                aria-pressed={isActive}
+                className={`text-left rounded-2xl border px-3.5 py-3 transition-all cursor-pointer ${
+                  isActive ? card.activeCls : card.baseCls
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span
+                    className={`text-[10px] font-bold uppercase tracking-wider leading-tight ${card.titleCls}`}
+                  >
+                    {card.title}
+                  </span>
+                  {isActive && card.key !== 'ACTIVE' && (
+                    <span className="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#0B1F42] text-white shrink-0">
+                      Attivo
+                    </span>
+                  )}
+                </div>
+                <div
+                  className={`font-mono text-2xl font-extrabold mt-1 tabular-nums ${card.countCls}`}
+                >
+                  {card.count}
+                </div>
+                <div className={`text-[10px] mt-0.5 leading-tight ${card.subCls}`}>
+                  {isActive && card.key !== 'ACTIVE'
+                    ? 'Clicca di nuovo per in corso'
+                    : card.subtitle}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </section>
 
@@ -351,17 +443,34 @@ export const BackOfficeMessagesWorkspace: React.FC<BackOfficeMessagesWorkspacePr
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter('ACTIVE');
+                setDepartmentFilter('ALL');
+                setCategoryFilter('ALL');
+                setSearchQuery('');
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-2 text-[11px] font-bold rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[#0B1F42] cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Ripristina</span>
+            </button>
+          )}
+
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
             className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-[#0B1F42]"
           >
-            <option value="ACTIVE">In corso (Non risolti)</option>
-            <option value="ALL">Tutti gli stati</option>
-            <option value="APERTO">Da Leggere</option>
-            <option value="LETTO">Letti dal Venditore</option>
-            <option value="RISPOSTO">Risposti dal Venditore</option>
-            <option value="RISOLTO">Risolti / Chiusi</option>
+            <option value="ACTIVE">In corso (Non risolti · {stats.active})</option>
+            <option value="ALL">Tutti gli stati ({stats.total})</option>
+            <option value="APERTO">Da Leggere ({stats.open})</option>
+            <option value="LETTO">Letti dal Venditore ({stats.read})</option>
+            <option value="RISPOSTO">Risposti dal Venditore ({stats.replied})</option>
+            <option value="URGENTI_APERTI">Urgenti Aperti ({stats.urgentOpen})</option>
+            <option value="RISOLTO">Risolti / Chiusi ({stats.resolved})</option>
           </select>
 
           <select

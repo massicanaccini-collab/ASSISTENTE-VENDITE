@@ -79,7 +79,13 @@ interface BackOfficeImmatricolatoWorkspaceProps {
   userProfile: UserProfileDoc;
 }
 
-type RegistrationViewFilter = 'IMMATRICOLATE' | 'MANUALI' | 'KM0_DEMO' | 'IN_ATTESA' | 'TUTTE';
+type RegistrationViewFilter =
+  | 'IMMATRICOLATE'
+  | 'MANUALI'
+  | 'KM0_DEMO'
+  | 'IN_ATTESA'
+  | 'CON_CCF'
+  | 'TUTTE';
 
 function formatEuro(value: number): string {
   return new Intl.NumberFormat('it-IT', {
@@ -299,6 +305,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
   const [saveError, setSaveError] = useState<string | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const recallPanelRef = useRef<HTMLDivElement | null>(null);
+  const tableSectionRef = useRef<HTMLElement | null>(null);
 
   // Table filter state
   const [viewFilter, setViewFilter] = useState<RegistrationViewFilter>('IMMATRICOLATE');
@@ -704,6 +711,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
         if (viewFilter === 'MANUALI' && !manualImm) return false;
         if (viewFilter === 'KM0_DEMO' && !autoReg) return false;
         if (viewFilter === 'IN_ATTESA' && imm) return false;
+        if (viewFilter === 'CON_CCF' && !(s.numeroCcf?.trim() || s.dataCcf?.trim())) return false;
 
         if (monthFilter !== 'ALL') {
           const refMonth =
@@ -868,32 +876,96 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
           </div>
         </div>
 
-        {/* 4-Card Registration KPI Strip */}
+        {/* 4-Card Interactive Clickable Registration KPI Strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-5 pt-5 border-t border-slate-100">
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-            <div className="text-xs text-slate-500">Veicoli Immatricolati / Targati</div>
-            <div className="font-mono tabular-nums text-2xl font-extrabold text-[#0B1F42] mt-1">
-              {kpis.immatricolate}
-            </div>
-          </div>
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-            <div className="text-xs text-slate-500">KM0 / Demo Aziendali</div>
-            <div className="font-mono tabular-nums text-2xl font-extrabold text-[#B00014] mt-1">
-              {kpis.km0Demo}
-            </div>
-          </div>
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-            <div className="text-xs text-slate-500">Contratti da Immatricolare</div>
-            <div className="font-mono tabular-nums text-2xl font-extrabold text-amber-700 mt-1">
-              {kpis.inAttesa}
-            </div>
-          </div>
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-            <div className="text-xs text-slate-500">Pratiche con CCF Registrato</div>
-            <div className="font-mono tabular-nums text-2xl font-extrabold text-emerald-700 mt-1">
-              {kpis.conCcf}
-            </div>
-          </div>
+          {(
+            [
+              {
+                key: 'IMMATRICOLATE' as RegistrationViewFilter,
+                title: 'Veicoli Immatricolati / Targati',
+                count: kpis.immatricolate,
+                subtitle: 'Con targa o CCF registrato',
+                baseCls: 'bg-white border-slate-200/90 hover:border-[#0B1F42]/50',
+                activeCls: 'bg-slate-100/90 border-[#0B1F42] ring-2 ring-[#0B1F42]/20 shadow-sm',
+                titleCls: 'text-slate-600',
+                countCls: 'text-[#0B1F42]',
+                subCls: 'text-slate-500',
+              },
+              {
+                key: 'KM0_DEMO' as RegistrationViewFilter,
+                title: 'KM0 / Demo Aziendali',
+                count: kpis.km0Demo,
+                subtitle: 'Auto-immatricolazioni aziendali',
+                baseCls: 'bg-white border-red-200 hover:border-[#B00014]/60',
+                activeCls: 'bg-red-50 border-[#B00014] ring-2 ring-[#B00014]/25 shadow-sm',
+                titleCls: 'text-[#B00014]',
+                countCls: 'text-[#B00014]',
+                subCls: 'text-red-700/80',
+              },
+              {
+                key: 'IN_ATTESA' as RegistrationViewFilter,
+                title: 'Contratti da Immatricolare',
+                count: kpis.inAttesa,
+                subtitle: 'In attesa di targa / CCF',
+                baseCls: 'bg-white border-amber-200 hover:border-amber-400',
+                activeCls: 'bg-amber-50 border-amber-500 ring-2 ring-amber-400/30 shadow-sm',
+                titleCls: 'text-amber-800',
+                countCls: 'text-amber-700',
+                subCls: 'text-amber-700/80',
+              },
+              {
+                key: 'CON_CCF' as RegistrationViewFilter,
+                title: 'Pratiche con CCF Registrato',
+                count: kpis.conCcf,
+                subtitle: 'Numero o data CCF inserito',
+                baseCls: 'bg-white border-emerald-200 hover:border-emerald-400',
+                activeCls: 'bg-emerald-50 border-emerald-600 ring-2 ring-emerald-400/30 shadow-sm',
+                titleCls: 'text-emerald-800',
+                countCls: 'text-emerald-700',
+                subCls: 'text-emerald-700/80',
+              },
+            ] as const
+          ).map((card) => {
+            const isActive = viewFilter === card.key;
+            return (
+              <button
+                key={card.key}
+                type="button"
+                onClick={() => {
+                  setViewFilter((prev) => (prev === card.key ? 'TUTTE' : card.key));
+                  window.setTimeout(() => {
+                    tableSectionRef.current?.scrollIntoView({
+                      behavior: 'smooth',
+                      block: 'nearest',
+                    });
+                  }, 40);
+                }}
+                aria-pressed={isActive}
+                className={`text-left p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                  isActive ? card.activeCls : card.baseCls
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className={`text-[11px] font-bold uppercase tracking-wider ${card.titleCls}`}>
+                    {card.title}
+                  </span>
+                  {isActive && (
+                    <span className="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#0B1F42] text-white shrink-0">
+                      Attivo
+                    </span>
+                  )}
+                </div>
+                <div
+                  className={`font-mono tabular-nums text-2xl font-extrabold mt-1 ${card.countCls}`}
+                >
+                  {card.count}
+                </div>
+                <div className={`text-[11px] mt-0.5 ${card.subCls}`}>
+                  {isActive ? 'Clicca di nuovo per mostrare tutti' : card.subtitle}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </section>
 
@@ -1433,7 +1505,10 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
       )}
 
       {/* Registry Table */}
-      <section className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+      <section
+        ref={tableSectionRef}
+        className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden"
+      >
         <div className="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="inline-flex flex-wrap items-center p-1 bg-slate-100 rounded-xl border border-slate-200 self-start">
             {(
@@ -1442,6 +1517,7 @@ export const BackOfficeImmatricolatoWorkspace: React.FC<BackOfficeImmatricolatoW
                 ['MANUALI', `Imm. Manuali (${kpis.manuali})`],
                 ['KM0_DEMO', `KM0 / Demo Aziendali (${kpis.km0Demo})`],
                 ['IN_ATTESA', `Da immatricolare (${kpis.inAttesa})`],
+                ['CON_CCF', `Con CCF (${kpis.conCcf})`],
                 ['TUTTE', `Tutti (${activeSales.length})`],
               ] as Array<[RegistrationViewFilter, string]>
             ).map(([key, label]) => (

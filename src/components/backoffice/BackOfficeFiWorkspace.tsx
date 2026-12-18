@@ -222,6 +222,7 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
   const [liqStatusFilter, setLiqStatusFilter] = useState<'ALL' | 'DA_LIQUIDARE' | 'LIQUIDATA'>(
     'ALL'
   );
+  const [vendutoFiFilter, setVendutoFiFilter] = useState<'ALL' | 'COMPILATE'>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Full-screen operational sheets
@@ -411,15 +412,11 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [modeScopedSales, mode, activeSectionClosures]);
 
-  const filteredRows = useMemo(() => {
+  const baseFilteredRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return modeScopedSales.filter((s) => {
       if (monthFilter !== 'ALL' && getRowMonth(s) !== monthFilter) return false;
       if (paymentFilter !== 'ALL' && s.modalitaPagamento !== paymentFilter) return false;
-      if (mode === 'fatturato') {
-        if (liqStatusFilter === 'LIQUIDATA' && !s.fiLiquidazioneRegistrata) return false;
-        if (liqStatusFilter === 'DA_LIQUIDARE' && s.fiLiquidazioneRegistrata) return false;
-      }
       if (!q) return true;
       const tokens = q.split(/\s+/).filter(Boolean);
       const haystack = [
@@ -452,7 +449,19 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
         .toLowerCase();
       return tokens.every((t) => haystack.includes(t));
     });
-  }, [modeScopedSales, monthFilter, paymentFilter, liqStatusFilter, searchQuery, mode]);
+  }, [modeScopedSales, monthFilter, paymentFilter, searchQuery, mode]);
+
+  const filteredRows = useMemo(() => {
+    return baseFilteredRows.filter((s) => {
+      if (mode === 'fatturato') {
+        if (liqStatusFilter === 'LIQUIDATA' && !s.fiLiquidazioneRegistrata) return false;
+        if (liqStatusFilter === 'DA_LIQUIDARE' && s.fiLiquidazioneRegistrata) return false;
+      } else if (mode === 'venduto') {
+        if (vendutoFiFilter === 'COMPILATE' && !isFiFinancingRegistered(s)) return false;
+      }
+      return true;
+    });
+  }, [baseFilteredRows, liqStatusFilter, vendutoFiFilter, mode]);
 
   const kpis = useMemo(() => {
     let volumeFinanziato = 0;
@@ -461,7 +470,7 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
     let compilateFi = 0;
     let liquidateCount = 0;
 
-    for (const s of filteredRows) {
+    for (const s of baseFilteredRows) {
       const importo = s.fiCapitaleFinanziato || s.fiImportoDaLiquidare || s.fiImportoFinanziato || 0;
       const mn = computeFiMargineNettoPratica(s, {
         excludeInsideaServices: mode === 'fatturato',
@@ -484,16 +493,16 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
         : 0;
 
     return {
-      pratiche: filteredRows.length,
+      pratiche: baseFilteredRows.length,
       compilateFi,
       liquidateCount,
-      daLiquidareCount: Math.max(0, filteredRows.length - liquidateCount),
+      daLiquidareCount: Math.max(0, baseFilteredRows.length - liquidateCount),
       volumeFinanziato,
       totaleLiquidato,
       remunerativitaTot,
       penetrationPct,
     };
-  }, [filteredRows, activeNonCancelled, modeScopedSales.length, mode]);
+  }, [baseFilteredRows, activeNonCancelled, modeScopedSales.length, mode]);
 
   const pendingInsideaCount = useMemo(
     () =>
@@ -792,82 +801,215 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* KPI Strip (only for Venduto & Fatturato) */}
-        {mode !== 'insidea' && (mode === 'fatturato' ? (
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mt-5 pt-5 border-t border-slate-100">
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-              <div className="text-xs text-slate-500">Finanziamenti Registrati</div>
-              <div className="font-mono tabular-nums text-2xl font-extrabold text-[#0B1F42] mt-1">
-                {kpis.pratiche}
-              </div>
-            </div>
-            <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
-              <div className="text-xs text-emerald-800">Liquidazioni Registrate</div>
-              <div className="font-mono tabular-nums text-2xl font-extrabold text-emerald-700 mt-1">
-                {kpis.liquidateCount}
-              </div>
-            </div>
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-              <div className="text-xs text-slate-500">In Attesa Liquidazione</div>
-              <div className="font-mono tabular-nums text-2xl font-extrabold text-[#0B1F42] mt-1">
-                {kpis.daLiquidareCount}
-              </div>
-            </div>
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-              <div className="text-xs text-slate-500">Totale Liquidato</div>
-              <div className="font-mono tabular-nums text-lg font-extrabold text-[#0B1F42] mt-1.5">
-                {formatEuro(kpis.totaleLiquidato)}
-              </div>
-            </div>
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 col-span-2 lg:col-span-1">
-              <div className="text-xs text-slate-500">Margine Netto F&amp;I</div>
-              <div
-                className={`font-mono tabular-nums text-lg font-extrabold mt-1.5 ${
-                  kpis.remunerativitaTot < 0 ? 'text-[#B00014]' : 'text-emerald-700'
+        {/* Interactive Clickable KPI Strip (only for Venduto & Fatturato) */}
+        {mode !== 'insidea' &&
+          (mode === 'fatturato' ? (
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mt-5 pt-5 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setLiqStatusFilter('ALL')}
+                aria-pressed={liqStatusFilter === 'ALL'}
+                className={`text-left p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                  liqStatusFilter === 'ALL'
+                    ? 'bg-slate-100/90 border-[#0B1F42] ring-2 ring-[#0B1F42]/20 shadow-sm'
+                    : 'bg-white border-slate-200/90 hover:border-[#0B1F42]/50'
                 }`}
               >
-                {formatEuro(kpis.remunerativitaTot)}
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mt-5 pt-5 border-t border-slate-100">
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-              <div className="text-xs text-slate-500">Pratiche Venduto</div>
-              <div className="font-mono tabular-nums text-2xl font-extrabold text-[#0B1F42] mt-1">
-                {kpis.pratiche}
-              </div>
-            </div>
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-              <div className="text-xs text-slate-500">Finanziamenti Registrati</div>
-              <div className="font-mono tabular-nums text-2xl font-extrabold text-[#0B1F42] mt-1">
-                {kpis.compilateFi}
-              </div>
-            </div>
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-              <div className="text-xs text-slate-500">Penetrazione Finanziaria</div>
-              <div className="font-mono tabular-nums text-2xl font-extrabold text-[#0B1F42] mt-1">
-                {kpis.penetrationPct.toFixed(1)}%
-              </div>
-            </div>
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-              <div className="text-xs text-slate-500">Volume Finanziato</div>
-              <div className="font-mono tabular-nums text-lg font-extrabold text-[#0B1F42] mt-1.5">
-                {formatEuro(kpis.volumeFinanziato)}
-              </div>
-            </div>
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 col-span-2 lg:col-span-1">
-              <div className="text-xs text-slate-500">Margine Netto F&amp;I</div>
-              <div
-                className={`font-mono tabular-nums text-lg font-extrabold mt-1.5 ${
-                  kpis.remunerativitaTot < 0 ? 'text-[#B00014]' : 'text-emerald-700'
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  Finanziamenti Registrati
+                </div>
+                <div className="font-mono tabular-nums text-2xl font-extrabold text-[#0B1F42] mt-1">
+                  {kpis.pratiche}
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5">Tutte le pratiche</div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setLiqStatusFilter((prev) => (prev === 'LIQUIDATA' ? 'ALL' : 'LIQUIDATA'))
+                }
+                aria-pressed={liqStatusFilter === 'LIQUIDATA'}
+                className={`text-left p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                  liqStatusFilter === 'LIQUIDATA'
+                    ? 'bg-emerald-50 border-emerald-600 ring-2 ring-emerald-400/30 shadow-sm'
+                    : 'bg-white border-emerald-200 hover:border-emerald-400'
                 }`}
               >
-                {formatEuro(kpis.remunerativitaTot)}
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+                    Liquidazioni Registrate
+                  </span>
+                  {liqStatusFilter === 'LIQUIDATA' && (
+                    <span className="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#0B1F42] text-white shrink-0">
+                      Attivo
+                    </span>
+                  )}
+                </div>
+                <div className="font-mono tabular-nums text-2xl font-extrabold text-emerald-700 mt-1">
+                  {kpis.liquidateCount}
+                </div>
+                <div className="text-[11px] text-emerald-700/80 mt-0.5">
+                  {liqStatusFilter === 'LIQUIDATA'
+                    ? 'Clicca di nuovo per tutte'
+                    : 'Filtra solo liquidate'}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setLiqStatusFilter((prev) => (prev === 'DA_LIQUIDARE' ? 'ALL' : 'DA_LIQUIDARE'))
+                }
+                aria-pressed={liqStatusFilter === 'DA_LIQUIDARE'}
+                className={`text-left p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                  liqStatusFilter === 'DA_LIQUIDARE'
+                    ? 'bg-amber-50 border-amber-500 ring-2 ring-amber-400/30 shadow-sm'
+                    : 'bg-white border-amber-200 hover:border-amber-400'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+                    In Attesa Liquidazione
+                  </span>
+                  {liqStatusFilter === 'DA_LIQUIDARE' && (
+                    <span className="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#0B1F42] text-white shrink-0">
+                      Attivo
+                    </span>
+                  )}
+                </div>
+                <div className="font-mono tabular-nums text-2xl font-extrabold text-amber-700 mt-1">
+                  {kpis.daLiquidareCount}
+                </div>
+                <div className="text-[11px] text-amber-700/80 mt-0.5">
+                  {liqStatusFilter === 'DA_LIQUIDARE'
+                    ? 'Clicca di nuovo per tutte'
+                    : 'Filtra da liquidare'}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setLiqStatusFilter((prev) => (prev === 'LIQUIDATA' ? 'ALL' : 'LIQUIDATA'))
+                }
+                aria-pressed={liqStatusFilter === 'LIQUIDATA'}
+                className={`text-left p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                  liqStatusFilter === 'LIQUIDATA'
+                    ? 'bg-emerald-50 border-emerald-600 ring-2 ring-emerald-400/30 shadow-sm'
+                    : 'bg-white border-slate-200/90 hover:border-emerald-400'
+                }`}
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  Totale Liquidato
+                </div>
+                <div className="font-mono tabular-nums text-lg font-extrabold text-[#0B1F42] mt-1.5">
+                  {formatEuro(kpis.totaleLiquidato)}
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5">Clicca per dettaglio</div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setLiqStatusFilter('ALL')}
+                className="text-left p-3.5 rounded-2xl bg-white border border-slate-200/90 hover:border-[#0B1F42]/50 transition-all cursor-pointer col-span-2 lg:col-span-1"
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  Margine Netto F&amp;I
+                </div>
+                <div
+                  className={`font-mono tabular-nums text-lg font-extrabold mt-1.5 ${
+                    kpis.remunerativitaTot < 0 ? 'text-[#B00014]' : 'text-emerald-700'
+                  }`}
+                >
+                  {formatEuro(kpis.remunerativitaTot)}
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5">Tutte le pratiche</div>
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mt-5 pt-5 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setVendutoFiFilter('ALL')}
+                aria-pressed={vendutoFiFilter === 'ALL'}
+                className={`text-left p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                  vendutoFiFilter === 'ALL'
+                    ? 'bg-slate-100/90 border-[#0B1F42] ring-2 ring-[#0B1F42]/20 shadow-sm'
+                    : 'bg-white border-slate-200/90 hover:border-[#0B1F42]/50'
+                }`}
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  Pratiche Venduto
+                </div>
+                <div className="font-mono tabular-nums text-2xl font-extrabold text-[#0B1F42] mt-1">
+                  {kpis.pratiche}
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5">Tutte le pratiche F&amp;I</div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setVendutoFiFilter((prev) => (prev === 'COMPILATE' ? 'ALL' : 'COMPILATE'))
+                }
+                aria-pressed={vendutoFiFilter === 'COMPILATE'}
+                className={`text-left p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                  vendutoFiFilter === 'COMPILATE'
+                    ? 'bg-emerald-50 border-emerald-600 ring-2 ring-emerald-400/30 shadow-sm'
+                    : 'bg-white border-emerald-200 hover:border-emerald-400'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+                    Finanziamenti Registrati
+                  </span>
+                  {vendutoFiFilter === 'COMPILATE' && (
+                    <span className="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#0B1F42] text-white shrink-0">
+                      Attivo
+                    </span>
+                  )}
+                </div>
+                <div className="font-mono tabular-nums text-2xl font-extrabold text-emerald-700 mt-1">
+                  {kpis.compilateFi}
+                </div>
+                <div className="text-[11px] text-emerald-700/80 mt-0.5">
+                  {vendutoFiFilter === 'COMPILATE'
+                    ? 'Clicca di nuovo per tutte'
+                    : 'Filtra schede compilate'}
+                </div>
+              </button>
+
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Penetrazione Finanziaria
+                </div>
+                <div className="font-mono tabular-nums text-2xl font-extrabold text-[#0B1F42] mt-1">
+                  {kpis.penetrationPct.toFixed(1)}%
+                </div>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Volume Finanziato
+                </div>
+                <div className="font-mono tabular-nums text-lg font-extrabold text-[#0B1F42] mt-1.5">
+                  {formatEuro(kpis.volumeFinanziato)}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 col-span-2 lg:col-span-1">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Margine Netto F&amp;I
+                </div>
+                <div
+                  className={`font-mono tabular-nums text-lg font-extrabold mt-1.5 ${
+                    kpis.remunerativitaTot < 0 ? 'text-[#B00014]' : 'text-emerald-700'
+                  }`}
+                >
+                  {formatEuro(kpis.remunerativitaTot)}
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          ))}
       </section>
 
       {(mode === 'venduto' || mode === 'fatturato') && (

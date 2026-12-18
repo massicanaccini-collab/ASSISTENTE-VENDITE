@@ -107,7 +107,7 @@ interface RiepilogoScontiWorkspaceProps {
   onDeepLinkConsumed?: () => void;
 }
 
-type StatusFilter = 'ALL' | DiscountSummaryStatus | 'FROZEN';
+type StatusFilter = 'ALL' | DiscountSummaryStatus | 'RIAPERTI_MOD_RESP' | 'FROZEN';
 type RiepilogoSection = 'nuovo_km0' | 'usato';
 
 export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> = ({
@@ -250,6 +250,11 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
   );
   const sectionSummaries = activeSection === 'usato' ? usatoSummaries : nuovoSummaries;
 
+  const companyScopedSummaries = useMemo(() => {
+    if (companyFilter === 'ALL') return sectionSummaries;
+    return sectionSummaries.filter((s) => s.company === companyFilter);
+  }, [sectionSummaries, companyFilter]);
+
   const stats = useMemo(() => {
     let boVerify = 0;
     let reopened = 0;
@@ -258,7 +263,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
     let boMod = 0;
     let rejected = 0;
     let frozen = 0;
-    sectionSummaries.forEach((s) => {
+    companyScopedSummaries.forEach((s) => {
       if (s.isFrozen) frozen += 1;
       if (s.status === 'IN_VERIFICA_BO') boVerify += 1;
       else if (s.status === 'RIAPERTO_VENDITORE') reopened += 1;
@@ -268,7 +273,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
       else if (s.status === 'RESPINTO') rejected += 1;
     });
     return {
-      total: sectionSummaries.length,
+      total: companyScopedSummaries.length,
       boVerify,
       reopened,
       pending,
@@ -277,14 +282,21 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
       rejected,
       frozen,
     };
-  }, [sectionSummaries]);
+  }, [companyScopedSummaries]);
 
   const filteredSummaries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return sectionSummaries.filter((item) => {
-      if (companyFilter !== 'ALL' && item.company !== companyFilter) return false;
+    return companyScopedSummaries.filter((item) => {
       if (statusFilter === 'FROZEN') {
         if (!item.isFrozen) return false;
+      } else if (statusFilter === 'RIAPERTI_MOD_RESP') {
+        if (
+          item.status !== 'RIAPERTO_VENDITORE' &&
+          item.status !== 'MODIFICATO_BO' &&
+          item.status !== 'RESPINTO'
+        ) {
+          return false;
+        }
       } else if (statusFilter !== 'ALL' && item.status !== statusFilter) {
         return false;
       }
@@ -308,7 +320,18 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [sectionSummaries, searchQuery, companyFilter, statusFilter]);
+  }, [companyScopedSummaries, searchQuery, statusFilter]);
+
+  const toggleKpiFilter = (target: StatusFilter) => {
+    if (target === 'ALL') {
+      setStatusFilter('ALL');
+      return;
+    }
+    setStatusFilter((prev) => (prev === target ? 'ALL' : target));
+  };
+
+  const hasActiveFilters =
+    statusFilter !== 'ALL' || companyFilter !== 'ALL' || Boolean(searchQuery.trim());
 
   const roleSummaryBanner = useMemo(() => {
     if (isDirAmmNuova4m) {
@@ -685,56 +708,114 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
           </div>
         </div>
 
-        {/* KPI Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 pt-2 border-t border-slate-100">
-          <div className="bg-slate-50 border border-slate-200/80 rounded-xl px-3.5 py-2.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-              Totale Pratiche
-            </div>
-            <div className="font-mono text-xl font-extrabold text-[#0B1F42] mt-0.5 tabular-nums">
-              {stats.total}
-            </div>
-          </div>
-          <div className="bg-indigo-50/70 border border-indigo-200/80 rounded-xl px-3.5 py-2.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-700">
-              In Verifica BO
-            </div>
-            <div className="font-mono text-xl font-extrabold text-indigo-900 mt-0.5 tabular-nums">
-              {stats.boVerify}
-            </div>
-          </div>
-          <div className="bg-sky-50/70 border border-sky-200/80 rounded-xl px-3.5 py-2.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-sky-700">
-              In Attesa Firma
-            </div>
-            <div className="font-mono text-xl font-extrabold text-sky-900 mt-0.5 tabular-nums">
-              {stats.pending}
-            </div>
-          </div>
-          <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-xl px-3.5 py-2.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-              Certificate
-            </div>
-            <div className="font-mono text-xl font-extrabold text-emerald-900 mt-0.5 tabular-nums">
-              {stats.certified}
-            </div>
-          </div>
-          <div className="bg-amber-50/70 border border-amber-200/80 rounded-xl px-3.5 py-2.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-amber-700">
-              Riaperti / Modif. / Resp.
-            </div>
-            <div className="font-mono text-xl font-extrabold text-amber-900 mt-0.5 tabular-nums">
-              {stats.reopened + stats.boMod + stats.rejected}
-            </div>
-          </div>
-          <div className="bg-red-50/70 border border-red-200/80 rounded-xl px-3.5 py-2.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#B00014]">
-              Congelate Direz.
-            </div>
-            <div className="font-mono text-xl font-extrabold text-[#B00014] mt-0.5 tabular-nums">
-              {stats.frozen}
-            </div>
-          </div>
+        {/* Interactive Clickable KPI Filter Cards */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-2 border-t border-slate-100">
+          {(
+            [
+              {
+                key: 'ALL' as StatusFilter,
+                title: 'Totale Pratiche',
+                count: stats.total,
+                subtitle: 'Tutti i riepiloghi',
+                baseCls: 'bg-white border-slate-200/90 hover:border-[#0B1F42]/50',
+                activeCls: 'bg-slate-100/90 border-[#0B1F42] ring-2 ring-[#0B1F42]/20 shadow-sm',
+                titleCls: 'text-slate-600',
+                countCls: 'text-[#0B1F42]',
+                subCls: 'text-slate-500',
+              },
+              {
+                key: 'IN_VERIFICA_BO' as StatusFilter,
+                title: 'In Verifica BO',
+                count: stats.boVerify,
+                subtitle: 'In controllo Back Office',
+                baseCls: 'bg-white border-indigo-200 hover:border-indigo-400',
+                activeCls: 'bg-indigo-50 border-indigo-600 ring-2 ring-indigo-400/30 shadow-sm',
+                titleCls: 'text-indigo-700',
+                countCls: 'text-indigo-900',
+                subCls: 'text-indigo-700/80',
+              },
+              {
+                key: 'IN_ATTESA' as StatusFilter,
+                title: 'In Attesa Firma',
+                count: stats.pending,
+                subtitle: 'In attesa certificazione',
+                baseCls: 'bg-white border-sky-200 hover:border-sky-400',
+                activeCls: 'bg-sky-50 border-sky-600 ring-2 ring-sky-400/30 shadow-sm',
+                titleCls: 'text-sky-700',
+                countCls: 'text-sky-900',
+                subCls: 'text-sky-700/80',
+              },
+              {
+                key: 'CERTIFICATO' as StatusFilter,
+                title: 'Certificate',
+                count: stats.certified,
+                subtitle: 'Certificazione completata',
+                baseCls: 'bg-white border-emerald-200 hover:border-emerald-400',
+                activeCls: 'bg-emerald-50 border-emerald-600 ring-2 ring-emerald-400/30 shadow-sm',
+                titleCls: 'text-emerald-700',
+                countCls: 'text-emerald-900',
+                subCls: 'text-emerald-700/80',
+              },
+              {
+                key: 'RIAPERTI_MOD_RESP' as StatusFilter,
+                title: 'Riaperti / Modif. / Resp.',
+                count: stats.reopened + stats.boMod + stats.rejected,
+                subtitle: 'Da rivedere o respinte',
+                baseCls: 'bg-white border-amber-200 hover:border-amber-400',
+                activeCls: 'bg-amber-50 border-amber-500 ring-2 ring-amber-400/30 shadow-sm',
+                titleCls: 'text-amber-700',
+                countCls: 'text-amber-900',
+                subCls: 'text-amber-700/80',
+              },
+              {
+                key: 'FROZEN' as StatusFilter,
+                title: 'Congelate Direz.',
+                count: stats.frozen,
+                subtitle: 'Bloccate Direzione',
+                baseCls: 'bg-white border-red-200 hover:border-[#B00014]/60',
+                activeCls: 'bg-red-50 border-[#B00014] ring-2 ring-[#B00014]/25 shadow-sm',
+                titleCls: 'text-[#B00014]',
+                countCls: 'text-[#B00014]',
+                subCls: 'text-red-700/80',
+              },
+            ] as const
+          ).map((card) => {
+            const isActive = statusFilter === card.key;
+            return (
+              <button
+                key={card.key}
+                type="button"
+                onClick={() => toggleKpiFilter(card.key)}
+                aria-pressed={isActive}
+                className={`text-left rounded-2xl border px-3.5 py-3 transition-all cursor-pointer ${
+                  isActive ? card.activeCls : card.baseCls
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span
+                    className={`text-[10px] font-bold uppercase tracking-wider leading-tight ${card.titleCls}`}
+                  >
+                    {card.title}
+                  </span>
+                  {isActive && card.key !== 'ALL' && (
+                    <span className="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#0B1F42] text-white shrink-0">
+                      Attivo
+                    </span>
+                  )}
+                </div>
+                <div
+                  className={`font-mono text-2xl font-extrabold mt-1 tabular-nums ${card.countCls}`}
+                >
+                  {card.count}
+                </div>
+                <div className={`text-[10px] mt-0.5 leading-tight ${card.subCls}`}>
+                  {isActive && card.key !== 'ALL'
+                    ? 'Clicca di nuovo per tutte'
+                    : card.subtitle}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </section>
 
@@ -941,20 +1022,38 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
             );
           })()}
 
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter('ALL');
+                setCompanyFilter('ALL');
+                setSearchQuery('');
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-2 text-[11px] font-bold rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[#0B1F42] cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Mostra tutte ({sectionSummaries.length})</span>
+            </button>
+          )}
+
           <select
             aria-label="Filtra per stato"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
             className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 outline-none focus:border-[#0B1F42] cursor-pointer"
           >
-            <option value="ALL">Tutti gli Stati</option>
-            <option value="IN_VERIFICA_BO">In Verifica Back Office</option>
-            <option value="RIAPERTO_VENDITORE">Riaperti per Correzione Venditore</option>
-            <option value="IN_ATTESA">In Attesa Certificazione</option>
-            <option value="CERTIFICATO">Certificate</option>
-            <option value="MODIFICATO_BO">Modificate BO (Da Inviare)</option>
-            <option value="RESPINTO">Respinte</option>
-            <option value="FROZEN">Congelate Direzione</option>
+            <option value="ALL">Tutti gli Stati ({companyScopedSummaries.length})</option>
+            <option value="IN_VERIFICA_BO">In Verifica Back Office ({stats.boVerify})</option>
+            <option value="IN_ATTESA">In Attesa Certificazione ({stats.pending})</option>
+            <option value="CERTIFICATO">Certificate ({stats.certified})</option>
+            <option value="RIAPERTI_MOD_RESP">
+              Riaperti / Modificate BO / Respinte ({stats.reopened + stats.boMod + stats.rejected})
+            </option>
+            <option value="RIAPERTO_VENDITORE">— Solo Riaperti per Correzione Venditore</option>
+            <option value="MODIFICATO_BO">— Solo Modificate BO (Da Inviare)</option>
+            <option value="RESPINTO">— Solo Respinte</option>
+            <option value="FROZEN">Congelate Direzione ({stats.frozen})</option>
           </select>
         </div>
       </section>
