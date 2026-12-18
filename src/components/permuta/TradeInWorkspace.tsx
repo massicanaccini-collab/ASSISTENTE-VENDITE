@@ -129,10 +129,12 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
   const isDirAmmNuova4m = userProfile.role === 'direttore_amministrativo_nuova4m';
   const isDirettoreAmministrativo =
     userProfile.role === 'direttore_amministrativo' || isDirAmmNuova4m;
+  const isAddettoRitiroPermute = userProfile.role === 'addetto_ritiro_permute';
   const canCreate =
     userProfile.role !== 'titolare' &&
     !isDirettoreAmministrativo &&
     userProfile.role !== 'referente_bdc' &&
+    !isAddettoRitiroPermute &&
     !isAnyBackOffice;
   const isNuova4mUser = isNuova4mOnlyProfile(userProfile);
   const scopedCompanies = useMemo(() => {
@@ -141,15 +143,19 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
   }, [userProfile]);
   const isRespUsato = userProfile.role === 'resp_usato' && !isNuova4mUser;
   const isPalmucciCertifier =
-    !isDirettoreAmministrativo && isPalmucciTradeInCertifierEmail(userProfile.email);
+    !isDirettoreAmministrativo &&
+    !isAddettoRitiroPermute &&
+    isPalmucciTradeInCertifierEmail(userProfile.email);
   const isNuova4mCertifier =
     !isDirettoreAmministrativo &&
+    !isAddettoRitiroPermute &&
     (isNuova4mCertifierEmail(userProfile.email) ||
       isRespUsatoNuova4mRole(userProfile.role) ||
       isRespNuovoNuova4mRole(userProfile.role));
   const canFreeze = userProfile.role === 'titolare';
   const canManageWhatsApp =
     !isDirettoreAmministrativo &&
+    !isAddettoRitiroPermute &&
     (isRespUsato || isPalmucciCertifier || userProfile.role === 'admin' || isNuova4mCertifier);
   const canDeleteTestRows = isBootstrappedAdminEmail(userProfile.email);
   const canViewAllTradeIns = canUserViewAllTradeIns(userProfile);
@@ -157,6 +163,9 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
     canCreate && (canViewAllTradeIns || isNuova4mUser || isPalmucciOnlyProfile(userProfile));
 
   const roleCapabilityNote = useMemo(() => {
+    if (isAddettoRitiroPermute) {
+      return 'Addetto Ritiro Permute · Consultazione in sola lettura riservata esclusivamente alle permute certificate, con download PDF del certificato.';
+    }
     if (isDirAmmNuova4m) {
       return 'Direttore Amministrativo Nuova 4M S.r.l. · Consultazione in sola lettura riservata esclusivamente alle permute Nuova 4M S.r.l.';
     }
@@ -186,6 +195,7 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
     }
     return 'Consulente Vendite · Inserimento schede permuta (3 aziende), invio WhatsApp e stampa certificati post-approvazione.';
   }, [
+    isAddettoRitiroPermute,
     isDirAmmNuova4m,
     isDirettoreAmministrativo,
     isNuova4mCertifier,
@@ -211,18 +221,20 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
       }
     );
 
-    const unsubWa = subscribeTradeInWhatsAppConfig(
-      (cfg) => {
-        setWhatsAppConfig(cfg);
-      },
-      () => {}
-    );
+    const unsubWa = isAddettoRitiroPermute
+      ? () => {}
+      : subscribeTradeInWhatsAppConfig(
+          (cfg) => {
+            setWhatsAppConfig(cfg);
+          },
+          () => {}
+        );
 
     return () => {
       unsubList();
       unsubWa();
     };
-  }, [userProfile]);
+  }, [userProfile, isAddettoRitiroPermute]);
 
   useEffect(() => {
     if (!initialTradeInId || loading) return;
@@ -357,29 +369,35 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* 4-Column Tabular KPI Strip */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Tabular KPI Strip */}
+        <div
+          className={`grid gap-4 ${
+            isAddettoRitiroPermute ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2 lg:grid-cols-4'
+          }`}
+        >
           <div className="p-3.5 rounded-lg bg-[#F8FAFC] border border-slate-200/80">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Pratiche Totali
+              {isAddettoRitiroPermute ? 'Permute Certificate' : 'Pratiche Totali'}
             </div>
             <div className="font-display text-2xl font-extrabold text-[#0B1F42] tabular-nums mt-1">
               {stats.total}
             </div>
           </div>
 
-          <div className="p-3.5 rounded-lg bg-[#F8FAFC] border border-slate-200/80">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-800">
-              In Attesa Resp. Usato
+          {!isAddettoRitiroPermute && (
+            <div className="p-3.5 rounded-lg bg-[#F8FAFC] border border-slate-200/80">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-800">
+                In Attesa Resp. Usato
+              </div>
+              <div className="font-display text-2xl font-extrabold text-amber-700 tabular-nums mt-1">
+                {stats.pending}
+              </div>
             </div>
-            <div className="font-display text-2xl font-extrabold text-amber-700 tabular-nums mt-1">
-              {stats.pending}
-            </div>
-          </div>
+          )}
 
           <div className="p-3.5 rounded-lg bg-[#F8FAFC] border border-slate-200/80">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
-              Certificate (Stampabili)
+              {isAddettoRitiroPermute ? 'Stampabili PDF' : 'Certificate (Stampabili)'}
             </div>
             <div className="font-display text-2xl font-extrabold text-emerald-700 tabular-nums mt-1">
               {stats.certified}
@@ -411,13 +429,18 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
           {/* Status Filter Tabs */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200">
-              {(
-                [
-                  { id: 'ALL', label: `Tutte (${stats.total})` },
-                  { id: 'IN ATTESA', label: `In Attesa (${stats.pending})` },
-                  { id: 'CERTIFICATO', label: `Certificate (${stats.certified})` },
-                  { id: 'FROZEN', label: `Congelate (${stats.frozen})` },
-                ] as Array<{ id: StatusFilter; label: string }>
+              {(isAddettoRitiroPermute
+                ? ([
+                    { id: 'ALL', label: `Tutte Certificate (${stats.total})` },
+                    { id: 'CERTIFICATO', label: `Stampabili (${stats.certified})` },
+                    { id: 'FROZEN', label: `Congelate (${stats.frozen})` },
+                  ] as Array<{ id: StatusFilter; label: string }>)
+                : ([
+                    { id: 'ALL', label: `Tutte (${stats.total})` },
+                    { id: 'IN ATTESA', label: `In Attesa (${stats.pending})` },
+                    { id: 'CERTIFICATO', label: `Certificate (${stats.certified})` },
+                    { id: 'FROZEN', label: `Congelate (${stats.frozen})` },
+                  ] as Array<{ id: StatusFilter; label: string }>)
               ).map((tab) => (
                 <button
                   key={tab.id}
@@ -514,9 +537,11 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
                     </p>
                     <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
                       {tradeIns.length === 0
-                        ? canCreate
-                          ? 'Inserisci la prima scheda di valutazione permuta per avviare il flusso di certificazione con il Responsabile Usato.'
-                          : 'Non sono ancora presenti pratiche di permuta archiviate.'
+                        ? isAddettoRitiroPermute
+                          ? 'Non sono ancora presenti permute certificate disponibili per la consultazione.'
+                          : canCreate
+                            ? 'Inserisci la prima scheda di valutazione permuta per avviare il flusso di certificazione con il Responsabile Usato.'
+                            : 'Non sono ancora presenti pratiche di permuta archiviate.'
                         : 'Prova a modificare i filtri di ricerca o lo stato selezionato.'}
                     </p>
                     {tradeIns.length === 0 && canCreate && (

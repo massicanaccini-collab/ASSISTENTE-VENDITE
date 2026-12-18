@@ -117,6 +117,7 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
     userProfile.role !== 'direttore_amministrativo' &&
     !isDirAmmNuova4m &&
     userProfile.role !== 'referente_bdc' &&
+    userProfile.role !== 'addetto_ritiro_permute' &&
     userProfile.role !== 'back_office' &&
     userProfile.role !== 'back_office_palmucci' &&
     userProfile.role !== 'back_office_nuova4m';

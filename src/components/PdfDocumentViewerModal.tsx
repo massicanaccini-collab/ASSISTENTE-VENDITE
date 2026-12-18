@@ -14,6 +14,8 @@ interface PdfDocumentViewerModalProps {
   subtitle?: string;
   fileName: string;
   blobUrl: string;
+  pdfBytes?: Uint8Array;
+  onDownload?: () => void;
   onClose: () => void;
 }
 
@@ -29,6 +31,8 @@ export const PdfDocumentViewerModal: React.FC<PdfDocumentViewerModalProps> = ({
   subtitle,
   fileName,
   blobUrl,
+  pdfBytes,
+  onDownload,
   onClose,
 }) => {
   const [pages, setPages] = useState<RenderedPdfPage[]>([]);
@@ -48,23 +52,30 @@ export const PdfDocumentViewerModal: React.FC<PdfDocumentViewerModalProps> = ({
       setTotalPages(0);
 
       try {
-        const [response, pdfjs, workerModule] = await Promise.all([
-          fetch(blobUrl),
+        const [pdfjs, workerModule] = await Promise.all([
           import('pdfjs-dist'),
           import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
         ]);
-
-        if (!response.ok) {
-          throw new Error('Impossibile leggere il contenuto del file PDF.');
-        }
 
         if (!pdfjs.GlobalWorkerOptions.workerSrc) {
           pdfjs.GlobalWorkerOptions.workerSrc = workerModule.default;
         }
 
-        const buffer = await response.arrayBuffer();
+        let pdfData: Uint8Array;
+        if (pdfBytes && pdfBytes.byteLength > 0) {
+          // Copy buffer so pdf.js worker transfer never detaches caller's Uint8Array
+          pdfData = pdfBytes.slice();
+        } else {
+          const response = await fetch(blobUrl);
+          if (!response.ok) {
+            throw new Error('Impossibile leggere il contenuto del file PDF.');
+          }
+          const buffer = await response.arrayBuffer();
+          pdfData = new Uint8Array(buffer);
+        }
+
         const loadingTask = pdfjs.getDocument({
-          data: new Uint8Array(buffer),
+          data: pdfData,
         });
 
         try {
@@ -138,7 +149,7 @@ export const PdfDocumentViewerModal: React.FC<PdfDocumentViewerModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [blobUrl]);
+  }, [blobUrl, pdfBytes]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -178,6 +189,9 @@ export const PdfDocumentViewerModal: React.FC<PdfDocumentViewerModalProps> = ({
         )
         .join('');
 
+      const firstPage = pages[0];
+      const isLandscape = firstPage ? firstPage.width > firstPage.height : false;
+
       frameDoc.open();
       frameDoc.write(`<!DOCTYPE html>
 <html lang="it">
@@ -185,7 +199,7 @@ export const PdfDocumentViewerModal: React.FC<PdfDocumentViewerModalProps> = ({
   <meta charset="utf-8" />
   <title>${title.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</title>
   <style>
-    @page { size: A4; margin: 0; }
+    @page { size: A4 ${isLandscape ? 'landscape' : 'portrait'}; margin: 0; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body { background: #ffffff; width: 100%; }
     .pdf-print-page {
@@ -305,14 +319,25 @@ export const PdfDocumentViewerModal: React.FC<PdfDocumentViewerModalProps> = ({
               <span>{printing ? 'Preparazione...' : 'Stampa PDF'}</span>
             </button>
 
-            <a
-              href={blobUrl}
-              download={fileName}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-colors whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Scarica</span>
-            </a>
+            {onDownload ? (
+              <button
+                type="button"
+                onClick={onDownload}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Scarica</span>
+              </button>
+            ) : (
+              <a
+                href={blobUrl}
+                download={fileName}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-colors whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Scarica</span>
+              </a>
+            )}
 
             <button
               type="button"
@@ -334,14 +359,25 @@ export const PdfDocumentViewerModal: React.FC<PdfDocumentViewerModalProps> = ({
                 Anteprima PDF non disponibile
               </div>
               <p className="text-xs text-slate-600">{error}</p>
-              <a
-                href={blobUrl}
-                download={fileName}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B1F42] text-white text-xs font-bold"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Scarica comunque il PDF</span>
-              </a>
+              {onDownload ? (
+                <button
+                  type="button"
+                  onClick={onDownload}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B1F42] text-white text-xs font-bold cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Scarica comunque il PDF</span>
+                </button>
+              ) : (
+                <a
+                  href={blobUrl}
+                  download={fileName}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B1F42] text-white text-xs font-bold"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Scarica comunque il PDF</span>
+                </a>
+              )}
             </div>
           ) : (
             <div className="flex flex-col items-center gap-5">

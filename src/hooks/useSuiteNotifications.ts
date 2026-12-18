@@ -184,15 +184,17 @@ export function useSuiteNotifications({
   }, [userProfile?.uid]);
 
   const isBdcOnlyRole = userProfile?.role === 'referente_bdc';
+  const isAddettoRitiroPermute = userProfile?.role === 'addetto_ritiro_permute';
   const isNotificationsMuted = isBootstrappedAdminEmail(userProfile?.email);
   const isFinancingOnlyNotifications = isFinancingPalmucciEvaluatorEmail(userProfile?.email);
 
-  // Live subscription: Riepilogo Sconti (all active Suite users except Referente BDC, muted profile, or financing-only profile)
+  // Live subscription: Riepilogo Sconti (all active Suite users except Referente BDC, Addetto Ritiro Permute, muted profile, or financing-only profile)
   useEffect(() => {
     if (
       !userProfile ||
       !userProfile.active ||
       isBdcOnlyRole ||
+      isAddettoRitiroPermute ||
       isNotificationsMuted ||
       isFinancingOnlyNotifications
     ) {
@@ -207,7 +209,13 @@ export function useSuiteNotifications({
       }
     );
     return () => unsub();
-  }, [userProfile, isBdcOnlyRole, isNotificationsMuted, isFinancingOnlyNotifications]);
+  }, [
+    userProfile,
+    isBdcOnlyRole,
+    isAddettoRitiroPermute,
+    isNotificationsMuted,
+    isFinancingOnlyNotifications,
+  ]);
 
   // Live subscription: Certificazione VGF (only if user has VGF access)
   useEffect(() => {
@@ -216,6 +224,7 @@ export function useSuiteNotifications({
       !userProfile.active ||
       !canUseVgf ||
       isBdcOnlyRole ||
+      isAddettoRitiroPermute ||
       isNotificationsMuted ||
       isFinancingOnlyNotifications
     ) {
@@ -230,7 +239,14 @@ export function useSuiteNotifications({
       }
     );
     return () => unsub();
-  }, [userProfile, canUseVgf, isBdcOnlyRole, isNotificationsMuted, isFinancingOnlyNotifications]);
+  }, [
+    userProfile,
+    canUseVgf,
+    isBdcOnlyRole,
+    isAddettoRitiroPermute,
+    isNotificationsMuted,
+    isFinancingOnlyNotifications,
+  ]);
 
   // Live subscription: Certificazione Permuta (only if user has Permuta access)
   useEffect(() => {
@@ -261,6 +277,7 @@ export function useSuiteNotifications({
       !userProfile ||
       !userProfile.active ||
       isBdcOnlyRole ||
+      isAddettoRitiroPermute ||
       isNotificationsMuted ||
       isFinancingOnlyNotifications
     ) {
@@ -275,11 +292,23 @@ export function useSuiteNotifications({
       }
     );
     return () => unsub();
-  }, [userProfile, isBdcOnlyRole, isNotificationsMuted, isFinancingOnlyNotifications]);
+  }, [
+    userProfile,
+    isBdcOnlyRole,
+    isAddettoRitiroPermute,
+    isNotificationsMuted,
+    isFinancingOnlyNotifications,
+  ]);
 
   // Live subscription: Gestione Finanziamenti & Comunicazione Finanziamenti
   useEffect(() => {
-    if (!userProfile || !userProfile.active || isBdcOnlyRole || isNotificationsMuted) {
+    if (
+      !userProfile ||
+      !userProfile.active ||
+      isBdcOnlyRole ||
+      isAddettoRitiroPermute ||
+      isNotificationsMuted
+    ) {
       setFinancingApps([]);
       setFinancingComms([]);
       return;
@@ -302,7 +331,7 @@ export function useSuiteNotifications({
       unsubApps();
       unsubComms();
     };
-  }, [userProfile, isBdcOnlyRole, isNotificationsMuted]);
+  }, [userProfile, isBdcOnlyRole, isAddettoRitiroPermute, isNotificationsMuted]);
 
   const reopenedSummaries = useMemo(() => {
     if (!userProfile || isNotificationsMuted || isFinancingOnlyNotifications) return [];
@@ -915,7 +944,11 @@ export function useSuiteNotifications({
             timestampMs: ts,
             read: readSignatures.has(sig),
           });
-        } else if (t.status === 'CERTIFICATO' && (isOwn || isRelevantBo || isExecutive)) {
+        } else if (
+          t.status === 'CERTIFICATO' &&
+          !t.isFrozen &&
+          (isOwn || isRelevantBo || isExecutive || isAddettoRitiroPermute)
+        ) {
           const sig = `ti:cert:${t.id}:${t.certificateCode || ts}`;
           items.push({
             id: `ti-certified-${t.id}`,
@@ -983,6 +1016,7 @@ export function useSuiteNotifications({
     });
   }, [
     userProfile,
+    isAddettoRitiroPermute,
     isNotificationsMuted,
     isFinancingOnlyNotifications,
     summaries,

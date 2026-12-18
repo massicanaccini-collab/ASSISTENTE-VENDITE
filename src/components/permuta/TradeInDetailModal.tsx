@@ -100,6 +100,7 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
   //    Admin / Titolare / Back Office / Sellers are strictly denied for all 3 companies!
   const isNuova4m = tradeIn.company === 'NUOVA 4M SRL';
   const isPalmucciSpa = tradeIn.company === 'PALMUCCI SPA';
+  const isAddettoRitiroPermute = userProfile.role === 'addetto_ritiro_permute';
   const canCertify = canUserCertifyTradeIn(userProfile, tradeIn.company);
   const canReopen = canUserReopenTradeIn(userProfile, tradeIn.company);
   // 2. ONLY Titolare (role === 'titolare') can freeze / unfreeze!
@@ -333,21 +334,23 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              {waRecipients.map((rec) => (
-                <a
-                  key={rec.key}
-                  href={buildTradeInWhatsAppUrl(tradeIn, rec.phone)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title={rec.label}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{rec.shortLabel}</span>
-                </a>
-              ))}
-            </div>
+            {!isAddettoRitiroPermute && (
+              <div className="flex items-center gap-2 shrink-0">
+                {waRecipients.map((rec) => (
+                  <a
+                    key={rec.key}
+                    href={buildTradeInWhatsAppUrl(tradeIn, rec.phone)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={rec.label}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">{rec.shortLabel}</span>
+                  </a>
+                ))}
+              </div>
+            )}
           </div>
         </header>
 

@@ -363,6 +363,7 @@ export function canUserCreateDiscountSummary(
     userProfile.role !== 'direttore_amministrativo' &&
     userProfile.role !== 'direttore_amministrativo_nuova4m' &&
     userProfile.role !== 'referente_bdc' &&
+    userProfile.role !== 'addetto_ritiro_permute' &&
     !isAnyBackOfficeRole(userProfile.role)
   );
 }

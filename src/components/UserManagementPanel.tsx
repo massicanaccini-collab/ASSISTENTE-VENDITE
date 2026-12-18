@@ -141,15 +141,19 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
       const isInviteDirAmm =
         inviteRole === 'direttore_amministrativo' ||
         inviteRole === 'direttore_amministrativo_nuova4m';
-      const isInviteReadOnlyOrBdc = isInviteDirAmm || inviteRole === 'referente_bdc';
+      const isInviteAddettoPermute = inviteRole === 'addetto_ritiro_permute';
+      const isInviteReadOnlyOrRestricted =
+        isInviteDirAmm || inviteRole === 'referente_bdc' || isInviteAddettoPermute;
       const resolvedInviteApps: SuiteAppId[] =
         inviteRole === 'admin' || isInviteDirAmm
           ? ALL_SUITE_APPS
           : inviteRole === 'referente_bdc'
             ? []
-            : inviteApps;
+            : isInviteAddettoPermute
+              ? ['certificazione_permuta']
+              : inviteApps;
       const resolvedInviteExcel =
-        inviteRole === 'admin' ? true : isInviteReadOnlyOrBdc ? false : inviteExcel;
+        inviteRole === 'admin' ? true : isInviteReadOnlyOrRestricted ? false : inviteExcel;
 
       // If user already exists in /users, update their user record directly!
       const existingUser = users.find((u) => u.email.toLowerCase() === cleanEmail);
@@ -228,15 +232,19 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
       const isEditDirAmm =
         editRole === 'direttore_amministrativo' ||
         editRole === 'direttore_amministrativo_nuova4m';
-      const isEditReadOnlyOrBdc = isEditDirAmm || editRole === 'referente_bdc';
+      const isEditAddettoPermute = editRole === 'addetto_ritiro_permute';
+      const isEditReadOnlyOrRestricted =
+        isEditDirAmm || editRole === 'referente_bdc' || isEditAddettoPermute;
       const resolvedEditApps: SuiteAppId[] =
         editRole === 'admin' || isEditDirAmm
           ? ALL_SUITE_APPS
           : editRole === 'referente_bdc'
             ? []
-            : editApps;
+            : isEditAddettoPermute
+              ? ['certificazione_permuta']
+              : editApps;
       const resolvedEditExcel =
-        editRole === 'admin' ? true : isEditReadOnlyOrBdc ? false : editExcel;
+        editRole === 'admin' ? true : isEditReadOnlyOrRestricted ? false : editExcel;
 
       await updateManagedUser(editingUser, {
         displayName: editName,
@@ -528,14 +536,20 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                   const isInviteDirAmm =
                     inviteRole === 'direttore_amministrativo' ||
                     inviteRole === 'direttore_amministrativo_nuova4m';
+                  const isInviteAddettoPermute = inviteRole === 'addetto_ritiro_permute';
                   const lockedApps =
-                    inviteRole === 'admin' || isInviteDirAmm || inviteRole === 'referente_bdc';
+                    inviteRole === 'admin' ||
+                    isInviteDirAmm ||
+                    inviteRole === 'referente_bdc' ||
+                    isInviteAddettoPermute;
                   const checked =
                     inviteRole === 'admin' || isInviteDirAmm
                       ? true
                       : inviteRole === 'referente_bdc'
                         ? false
-                        : inviteApps.includes(appId);
+                        : isInviteAddettoPermute
+                          ? appId === 'certificazione_permuta'
+                          : inviteApps.includes(appId);
                   return (
                     <label
                       key={appId}
@@ -561,7 +575,8 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                         ? true
                         : inviteRole === 'direttore_amministrativo' ||
                             inviteRole === 'direttore_amministrativo_nuova4m' ||
-                            inviteRole === 'referente_bdc'
+                            inviteRole === 'referente_bdc' ||
+                            inviteRole === 'addetto_ritiro_permute'
                           ? false
                           : inviteExcel
                     }
@@ -569,7 +584,8 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                       inviteRole === 'admin' ||
                       inviteRole === 'direttore_amministrativo' ||
                       inviteRole === 'direttore_amministrativo_nuova4m' ||
-                      inviteRole === 'referente_bdc'
+                      inviteRole === 'referente_bdc' ||
+                      inviteRole === 'addetto_ritiro_permute'
                     }
                     onChange={(e) => setInviteExcel(e.target.checked)}
                     className="w-4 h-4 rounded border-slate-300 text-[#B00014] focus:ring-[#B00014]"
@@ -968,14 +984,20 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                         const isEditDirAmm =
                           editRole === 'direttore_amministrativo' ||
                           editRole === 'direttore_amministrativo_nuova4m';
+                        const isEditAddettoPermute = editRole === 'addetto_ritiro_permute';
                         const lockedApps =
-                          editRole === 'admin' || isEditDirAmm || editRole === 'referente_bdc';
+                          editRole === 'admin' ||
+                          isEditDirAmm ||
+                          editRole === 'referente_bdc' ||
+                          isEditAddettoPermute;
                         const checked =
                           editRole === 'admin' || isEditDirAmm
                             ? true
                             : editRole === 'referente_bdc'
                               ? false
-                              : editApps.includes(appId);
+                              : isEditAddettoPermute
+                                ? appId === 'certificazione_permuta'
+                                : editApps.includes(appId);
                         return (
                           <label
                             key={appId}
@@ -1000,7 +1022,8 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                               ? true
                               : editRole === 'direttore_amministrativo' ||
                                   editRole === 'direttore_amministrativo_nuova4m' ||
-                                  editRole === 'referente_bdc'
+                                  editRole === 'referente_bdc' ||
+                                  editRole === 'addetto_ritiro_permute'
                                 ? false
                                 : editExcel
                           }
@@ -1008,7 +1031,8 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                             editRole === 'admin' ||
                             editRole === 'direttore_amministrativo' ||
                             editRole === 'direttore_amministrativo_nuova4m' ||
-                            editRole === 'referente_bdc'
+                            editRole === 'referente_bdc' ||
+                            editRole === 'addetto_ritiro_permute'
                           }
                           onChange={(e) => setEditExcel(e.target.checked)}
                           className="w-4 h-4 rounded border-slate-300 text-[#B00014]"

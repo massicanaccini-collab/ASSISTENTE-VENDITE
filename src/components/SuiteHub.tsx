@@ -61,16 +61,21 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
   const isDirettoreAmministrativo =
     userProfile.role === 'direttore_amministrativo' || isDirettoreAmministrativoNuova4m;
   const isReferenteBdc = userProfile.role === 'referente_bdc';
+  const isAddettoRitiroPermute = userProfile.role === 'addetto_ritiro_permute';
   const canUseNuovo =
     !isReferenteBdc &&
+    !isAddettoRitiroPermute &&
     (isAdmin || isDirettoreAmministrativo || userProfile.allowedApps.includes('assistente_nuovo'));
   const canUseUsato =
     !isReferenteBdc &&
+    !isAddettoRitiroPermute &&
     (isAdmin || isDirettoreAmministrativo || userProfile.allowedApps.includes('assistente_usato'));
   const canUseAssistente = canUseNuovo || canUseUsato;
-  const canUseGestioneFinanziamenti = !isReferenteBdc && Boolean(userProfile.active);
+  const canUseGestioneFinanziamenti =
+    !isReferenteBdc && !isAddettoRitiroPermute && Boolean(userProfile.active);
   const canUseVgf =
     !isReferenteBdc &&
+    !isAddettoRitiroPermute &&
     (isAdmin ||
       isDirettoreAmministrativo ||
       userProfile.role === 'resp_nuovo' ||
@@ -84,8 +89,10 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
       userProfile.allowedApps.includes('certificazione_vgf') ||
       isNuova4mCertifierEmail(userProfile.email));
   const canUsePermuta = !isReferenteBdc && Boolean(userProfile.active);
-  const canUseRiepilogoSconti = !isReferenteBdc && Boolean(userProfile.active);
-  const canUseBackOfficeMessages = !isReferenteBdc && Boolean(userProfile.active);
+  const canUseRiepilogoSconti =
+    !isReferenteBdc && !isAddettoRitiroPermute && Boolean(userProfile.active);
+  const canUseBackOfficeMessages =
+    !isReferenteBdc && !isAddettoRitiroPermute && Boolean(userProfile.active);
   const isBackOfficeMessageManager = canUserManageBackOfficeMessages(userProfile);
   const canUseBackOfficeSales = canAccessBackOfficeSales(userProfile);
   const hasAnyStandardModule =
@@ -120,13 +127,15 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
               Gruppo Palmucci - Suite Operativa
             </h1>
             <p className="text-sm text-slate-300 mt-1.5 max-w-2xl leading-relaxed">
-              {isReferenteBdc
-                ? 'Profilo Referente BDC attivo: accedi direttamente alla piattaforma dedicata 3° Gestione BDC nella Suite Reparto Back Office.'
-                : isDirettoreAmministrativoNuova4m
-                  ? 'Profilo Direttore Amministrativo Nuova 4M S.r.l.: consultazione in sola lettura riservata esclusivamente a Nuova 4M S.r.l. e accesso a Report & Statistiche Nuova 4M.'
-                  : isDirettoreAmministrativo
-                    ? 'Profilo Direttore Amministrativo Palmucci S.p.A.: consultazione integrale in sola lettura su Palmucci S.p.A., Palmucci S.r.l. e Nuova 4M S.r.l., con accesso a Report & Statistiche Back Office.'
-                    : 'Seleziona l’applicativo abilitato per il tuo profilo. Il tuo nominativo e i tuoi permessi sono già attivi automaticamente in ogni modulo senza ulteriori accessi.'}
+              {isAddettoRitiroPermute
+                ? 'Profilo Addetto Ritiro Permute attivo: consultazione in sola lettura riservata esclusivamente alle permute certificate.'
+                : isReferenteBdc
+                  ? 'Profilo Referente BDC attivo: accedi direttamente alla piattaforma dedicata 3° Gestione BDC nella Suite Reparto Back Office.'
+                  : isDirettoreAmministrativoNuova4m
+                    ? 'Profilo Direttore Amministrativo Nuova 4M S.r.l.: consultazione in sola lettura riservata esclusivamente a Nuova 4M S.r.l. e accesso a Report & Statistiche Nuova 4M.'
+                    : isDirettoreAmministrativo
+                      ? 'Profilo Direttore Amministrativo Palmucci S.p.A.: consultazione integrale in sola lettura su Palmucci S.p.A., Palmucci S.r.l. e Nuova 4M S.r.l., con accesso a Report & Statistiche Back Office.'
+                      : 'Seleziona l’applicativo abilitato per il tuo profilo. Il tuo nominativo e i tuoi permessi sono già attivi automaticamente in ogni modulo senza ulteriori accessi.'}
             </p>
           </div>
         </div>
@@ -142,7 +151,7 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
       </section>
 
       {/* Live Seller Notification Banner for Reopened Riepilogo Sconti */}
-      {!isReferenteBdc && reopenedSummaries.length > 0 && (
+      {!isReferenteBdc && !isAddettoRitiroPermute && reopenedSummaries.length > 0 && (
         <section className="bg-orange-50 border-2 border-orange-400 rounded-2xl p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5 min-w-0">
             <div className="w-11 h-11 rounded-xl bg-orange-600 text-white flex items-center justify-center shrink-0">
@@ -178,7 +187,7 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
       )}
 
       {/* Live Seller Notification Banner for Unread Back Office Messages */}
-      {!isReferenteBdc && unreadBackOfficeMessages.length > 0 && (
+      {!isReferenteBdc && !isAddettoRitiroPermute && unreadBackOfficeMessages.length > 0 && (
         <section className="bg-red-50/90 border-2 border-[#B00014]/60 rounded-2xl p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5 min-w-0">
             <div className="w-11 h-11 rounded-xl bg-[#B00014] text-white flex items-center justify-center shrink-0">

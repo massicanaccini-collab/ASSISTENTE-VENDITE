@@ -737,7 +737,9 @@ export function printBackOfficeSingleContract(
                 ? 'In Stock'
                 : sale.disponibilitaVeicolo === 'DA_ORDINARE'
                   ? 'Da Ordinare'
-                  : '-',
+                  : sale.disponibilitaVeicolo === 'VETTURA_VIRTUALE'
+                    ? 'Vettura Virtuale'
+                    : '-',
           },
         ]
       : []),

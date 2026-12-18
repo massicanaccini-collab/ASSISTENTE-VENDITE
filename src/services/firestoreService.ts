@@ -53,6 +53,7 @@ const VALID_SUITE_ROLES: SuiteRole[] = [
   'direttore_amministrativo',
   'direttore_amministrativo_nuova4m',
   'referente_bdc',
+  'addetto_ritiro_permute',
   'resp_nuovo',
   'resp_usato',
   'resp_nuovo_nuova4m',

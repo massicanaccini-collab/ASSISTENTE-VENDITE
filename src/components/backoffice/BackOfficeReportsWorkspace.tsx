@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
+  CalendarDays,
   Download,
   Printer,
   RotateCcw,
@@ -27,10 +28,13 @@ import type {
   UserProfileDoc,
 } from '../../types';
 import { DealershipCompanyLogo } from '../BrandLogos';
+import { BackOfficePalmucciDailyReportView } from './BackOfficePalmucciDailyReportView';
 
 interface BackOfficeReportsWorkspaceProps {
   userProfile: UserProfileDoc;
 }
+
+type ReportSectionMode = 'direzionale' | 'giornaliero_palmucci';
 
 type AnalyticsTab =
   | 'panoramica'
@@ -411,6 +415,7 @@ export const BackOfficeReportsWorkspace: React.FC<BackOfficeReportsWorkspaceProp
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const [reportSection, setReportSection] = useState<ReportSectionMode>('direzionale');
   const [activeTab, setActiveTab] = useState<AnalyticsTab>('panoramica');
   const [filters, setFilters] = useState<BackOfficeAnalyticsFilters>({
     year: 'ALL',
@@ -423,6 +428,12 @@ export const BackOfficeReportsWorkspace: React.FC<BackOfficeReportsWorkspaceProp
       setActiveCompany(allowedCompanies[0]);
     }
   }, [allowedCompanies, activeCompany]);
+
+  useEffect(() => {
+    if (activeCompany !== 'PALMUCCI SPA' && reportSection !== 'direzionale') {
+      setReportSection('direzionale');
+    }
+  }, [activeCompany, reportSection]);
 
   useEffect(() => {
     if (!allowedCompanies.includes(activeCompany)) {
@@ -498,30 +509,31 @@ export const BackOfficeReportsWorkspace: React.FC<BackOfficeReportsWorkspaceProp
     analytics.nuovoDaImmatricolare > 0 ||
     analytics.campagnePreviste > 0;
 
+  const isPalmucciDailyMode =
+    activeCompany === 'PALMUCCI SPA' && reportSection === 'giornaliero_palmucci';
+
   return (
     <div className="max-w-[1640px] mx-auto space-y-5">
-      {/* Header & Controls */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="text-xs font-medium text-slate-500">
-              1° Gestione Contratti Back Office <span aria-hidden="true">/</span> d) Report &amp;
-              Statistiche <span aria-hidden="true">·</span> {filterSummaryText}
+      {/* Dedicated Top Section Switcher for Palmucci S.p.A. (Clearly Separated from Direzionale Reports) */}
+      {activeCompany === 'PALMUCCI SPA' && (
+        <section
+          aria-label="Sezioni Report Palmucci S.p.A."
+          className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                1° Gestione Contratti Back Office <span aria-hidden="true">/</span> d) Report &amp;
+                Statistiche — Palmucci S.p.A.
+              </div>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Seleziona la sezione di reportistica desiderata: le analisi direzionali generali o
+                il Report Giornaliero Venduto dedicato.
+              </p>
             </div>
-            <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#0B1F42] tracking-tight">
-              Report &amp; Statistiche Direzionali — {companyMeta.shortLabel}
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-600 max-w-3xl">
-              Analisi integrata di <strong>Venduto Netto</strong>,{' '}
-              <strong>Immatricolato Effettivo</strong> (Nuovo + auto-immatricolazioni KM0/Demo,
-              con esclusione automatica di Km Zero vendute e Usato), margini servizi accessori e
-              stato campagne.
-            </p>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             {allowedCompanies.length > 1 && (
-              <div className="inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200">
+              <div className="inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 shrink-0">
                 {allowedCompanies.map((comp) => (
                   <button
                     key={comp}
@@ -546,6 +558,158 @@ export const BackOfficeReportsWorkspace: React.FC<BackOfficeReportsWorkspaceProp
                 ))}
               </div>
             )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => setReportSection('direzionale')}
+              className={`group text-left rounded-xl border p-4 transition-all cursor-pointer flex items-start gap-3.5 ${
+                reportSection === 'direzionale'
+                  ? 'bg-[#0B1F42] border-[#0B1F42] text-white shadow-sm'
+                  : 'bg-slate-50/70 border-slate-200 text-[#0B1F42] hover:bg-white hover:border-[#0B1F42]/50'
+              }`}
+            >
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                  reportSection === 'direzionale'
+                    ? 'bg-white/15 text-white'
+                    : 'bg-white border border-slate-200 text-[#0B1F42]'
+                }`}
+              >
+                <BarChart3 className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-display text-sm sm:text-base font-extrabold tracking-tight">
+                    Report &amp; Statistiche Direzionali
+                  </span>
+                  <span
+                    className={`text-[11px] font-bold whitespace-nowrap ${
+                      reportSection === 'direzionale' ? 'text-slate-200' : 'text-slate-400'
+                    }`}
+                  >
+                    {reportSection === 'direzionale' ? 'Sezione attiva' : 'Apri'}
+                  </span>
+                </div>
+                <p
+                  className={`text-xs mt-1 leading-relaxed ${
+                    reportSection === 'direzionale' ? 'text-slate-200' : 'text-slate-600'
+                  }`}
+                >
+                  Panoramica storica, Immatricolato Effettivo, Brand &amp; Modelli, Venditori,
+                  Servizi Accessori e Campagne.
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setReportSection('giornaliero_palmucci')}
+              className={`group text-left rounded-xl border p-4 transition-all cursor-pointer flex items-start gap-3.5 ${
+                reportSection === 'giornaliero_palmucci'
+                  ? 'bg-[#B00014] border-[#B00014] text-white shadow-sm'
+                  : 'bg-[#FFF5F6]/70 border-[#B00014]/30 text-[#0B1F42] hover:bg-[#FFF5F6] hover:border-[#B00014]'
+              }`}
+            >
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                  reportSection === 'giornaliero_palmucci'
+                    ? 'bg-white/15 text-white'
+                    : 'bg-white border border-[#B00014]/25 text-[#B00014]'
+                }`}
+              >
+                <CalendarDays className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-display text-sm sm:text-base font-extrabold tracking-tight">
+                    Report Giornaliero Venduto — Palmucci S.p.A.
+                  </span>
+                  <span
+                    className={`text-[11px] font-bold whitespace-nowrap ${
+                      reportSection === 'giornaliero_palmucci' ? 'text-red-100' : 'text-[#B00014]'
+                    }`}
+                  >
+                    {reportSection === 'giornaliero_palmucci' ? 'Sezione attiva' : 'Apri report'}
+                  </span>
+                </div>
+                <p
+                  className={`text-xs mt-1 leading-relaxed ${
+                    reportSection === 'giornaliero_palmucci' ? 'text-red-50' : 'text-slate-600'
+                  }`}
+                >
+                  Giorni lavorativi, Delta Spese, Vendite VN/VD &amp; Usato (Imperdibili, Stock
+                  Locator, Usato) con sottototali, Dettaglio Giornaliero · PDF &amp; Excel.
+                </p>
+              </div>
+            </button>
+          </div>
+        </section>
+      )}
+
+      {isPalmucciDailyMode ? (
+        <>
+          {loadError && (
+            <div className="bg-red-50 border border-red-200 text-[#B00014] rounded-xl px-4 py-3 text-xs font-medium flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{loadError}</span>
+            </div>
+          )}
+          <BackOfficePalmucciDailyReportView
+            sales={scopedSales}
+            loadingSales={loading}
+            userProfile={userProfile}
+          />
+        </>
+      ) : (
+        <>
+          {/* Header & Controls */}
+          <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="text-xs font-medium text-slate-500">
+                  1° Gestione Contratti Back Office <span aria-hidden="true">/</span> d) Report &amp;
+                  Statistiche <span aria-hidden="true">·</span> {filterSummaryText}
+                </div>
+                <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#0B1F42] tracking-tight">
+                  Report &amp; Statistiche Direzionali — {companyMeta.shortLabel}
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-600 max-w-3xl">
+                  Analisi integrata di <strong>Venduto Netto</strong>,{' '}
+                  <strong>Immatricolato Effettivo</strong> (Nuovo + auto-immatricolazioni KM0/Demo,
+                  con esclusione automatica di Km Zero vendute e Usato), margini servizi accessori e
+                  stato campagne.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                {allowedCompanies.length > 1 && activeCompany !== 'PALMUCCI SPA' && (
+                  <div className="inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200">
+                    {allowedCompanies.map((comp) => (
+                      <button
+                        key={comp}
+                        type="button"
+                        onClick={() => {
+                          setActiveCompany(comp);
+                          handleResetFilters();
+                        }}
+                        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                          activeCompany === comp
+                            ? 'bg-[#0B1F42] text-white'
+                            : 'text-slate-600 hover:text-[#0B1F42]'
+                        }`}
+                      >
+                        <DealershipCompanyLogo
+                          companyId={comp === 'PALMUCCI SPA' ? 'palmucci' : 'nuova-4m'}
+                          size="sm"
+                          className="h-3.5"
+                        />
+                        <span>{BO_SALE_COMPANY_META[comp].shortLabel}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
 
             <button
               type="button"
@@ -1715,6 +1879,8 @@ export const BackOfficeReportsWorkspace: React.FC<BackOfficeReportsWorkspaceProp
               </section>
             </div>
           )}
+        </>
+      )}
         </>
       )}
     </div>

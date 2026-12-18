@@ -97,7 +97,8 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
   const isReadOnlyRole =
     userProfile.role === 'direttore_amministrativo' ||
     userProfile.role === 'direttore_amministrativo_nuova4m' ||
-    userProfile.role === 'referente_bdc';
+    userProfile.role === 'referente_bdc' ||
+    userProfile.role === 'addetto_ritiro_permute';
   const isNuova4mUser = isNuova4mOnlyProfile(userProfile);
   const isRespNuovo = userProfile.role === 'resp_nuovo' && !isNuova4mUser;
   const isRespUsato =

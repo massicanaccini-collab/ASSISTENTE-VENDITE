@@ -128,6 +128,15 @@ export const SUITE_ROLE_META: Record<
     defaultApps: [],
     defaultCanManageExcel: false,
   },
+  addetto_ritiro_permute: {
+    role: 'addetto_ritiro_permute',
+    label: 'Addetto Ritiro Permute',
+    shortLabel: 'Addetto Ritiro Permute',
+    description:
+      'Accesso esclusivo in sola consultazione alla sezione Certificazione Permuta, limitato alle sole permute certificate (nessun inserimento o modifica).',
+    defaultApps: ['certificazione_permuta'],
+    defaultCanManageExcel: false,
+  },
   resp_nuovo: {
     role: 'resp_nuovo',
     label: 'Resp. Vendite Nuovo Palmucci',
@@ -229,6 +238,7 @@ export const SUITE_ROLE_ORDER: SuiteRole[] = [
   'back_office_nuova4m',
   'back_office',
   'referente_bdc',
+  'addetto_ritiro_permute',
   'direttore_amministrativo',
   'direttore_amministrativo_nuova4m',
   'titolare',
@@ -260,6 +270,10 @@ export function isDirettoreAmministrativoNuova4mRole(role?: SuiteRole | null): b
 
 export function isReferenteBdcRole(role?: SuiteRole | null): boolean {
   return role === 'referente_bdc';
+}
+
+export function isAddettoRitiroPermuteRole(role?: SuiteRole | null): boolean {
+  return role === 'addetto_ritiro_permute';
 }
 
 export function isAnyBackOfficeRole(role: SuiteRole): boolean {

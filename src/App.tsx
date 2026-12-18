@@ -245,15 +245,20 @@ function SuiteMadreShell() {
   const isReferenteBdc = Boolean(
     userProfile?.active && userProfile.role === 'referente_bdc' && !isOwnerAdmin
   );
+  const isAddettoRitiroPermute = Boolean(
+    userProfile?.active && userProfile.role === 'addetto_ritiro_permute' && !isOwnerAdmin
+  );
   const canManageExcel = Boolean(
     userProfile?.active &&
       !isDirettoreAmministrativo &&
       !isReferenteBdc &&
+      !isAddettoRitiroPermute &&
       (userProfile.role === 'admin' || userProfile.canManageExcel)
   );
   const canUseNuovo = Boolean(
     userProfile?.active &&
       !isReferenteBdc &&
+      !isAddettoRitiroPermute &&
       (userProfile.role === 'admin' ||
         isDirettoreAmministrativo ||
         userProfile.allowedApps.includes('assistente_nuovo'))
@@ -261,12 +266,15 @@ function SuiteMadreShell() {
   const canUseUsato = Boolean(
     userProfile?.active &&
       !isReferenteBdc &&
+      !isAddettoRitiroPermute &&
       (userProfile.role === 'admin' ||
         isDirettoreAmministrativo ||
         userProfile.allowedApps.includes('assistente_usato'))
   );
   const canUseAssistente = canUseNuovo || canUseUsato;
-  const canUseGestioneFinanziamenti = Boolean(userProfile?.active && !isReferenteBdc);
+  const canUseGestioneFinanziamenti = Boolean(
+    userProfile?.active && !isReferenteBdc && !isAddettoRitiroPermute
+  );
   const lockedDealershipCompany = useMemo(
     () => (userProfile?.active ? getLockedDealershipCompanyId(userProfile) : null),
     [userProfile]
@@ -274,6 +282,7 @@ function SuiteMadreShell() {
   const canUseVgf = Boolean(
     userProfile?.active &&
       !isReferenteBdc &&
+      !isAddettoRitiroPermute &&
       (userProfile.role === 'admin' ||
         isDirettoreAmministrativo ||
         userProfile.role === 'resp_nuovo' ||
@@ -288,11 +297,22 @@ function SuiteMadreShell() {
         isNuova4mCertifierEmail(userProfile.email))
   );
   const canUsePermuta = Boolean(userProfile?.active && !isReferenteBdc);
-  const canUseRiepilogoSconti = Boolean(userProfile?.active && !isReferenteBdc);
-  const canUseBoMessages = Boolean(userProfile?.active && !isReferenteBdc);
-  const canUseDip = Boolean(userProfile?.active && !isReferenteBdc);
-  const canUseManuale = Boolean(userProfile?.active && !isReferenteBdc);
+  const canUseRiepilogoSconti = Boolean(
+    userProfile?.active && !isReferenteBdc && !isAddettoRitiroPermute
+  );
+  const canUseBoMessages = Boolean(
+    userProfile?.active && !isReferenteBdc && !isAddettoRitiroPermute
+  );
+  const canUseDip = Boolean(userProfile?.active && !isReferenteBdc && !isAddettoRitiroPermute);
+  const canUseManuale = Boolean(userProfile?.active && !isReferenteBdc && !isAddettoRitiroPermute);
   const canUseBackOfficeSales = canAccessBackOfficeSales(userProfile);
+
+  // Force Addetto Ritiro Permute directly onto Certificazione Permuta
+  useEffect(() => {
+    if (isAddettoRitiroPermute && activeModule !== 'permuta') {
+      setActiveModule('permuta');
+    }
+  }, [isAddettoRitiroPermute, activeModule]);
 
   // Resolve incoming WhatsApp certification deep link as soon as the user profile is active
   useEffect(() => {
@@ -382,7 +402,7 @@ function SuiteMadreShell() {
 
   // 3. Real-time Firestore brands & settings subscription (active for authenticated verified Suite users)
   useEffect(() => {
-    if (!userProfile?.active) return;
+    if (!userProfile?.active || isReferenteBdc || isAddettoRitiroPermute) return;
 
     const unsubSettings = subscribeDealershipSettings((docData) => {
       setSettings(docData);
@@ -408,7 +428,7 @@ function SuiteMadreShell() {
       unsubBrands();
       unsubSettings();
     };
-  }, [userProfile?.active, canUseAssistente]);
+  }, [userProfile?.active, canUseAssistente, isReferenteBdc, isAddettoRitiroPermute]);
 
   // 4. Auto-seed FIAT November 2026 & FAW brand when Excel Manager logs in
   useEffect(() => {
@@ -769,6 +789,11 @@ function SuiteMadreShell() {
   // ========================================================================
 
   const openModule = (nextModule: SuiteModuleView) => {
+    if (isAddettoRitiroPermute) {
+      setActiveModule('permuta');
+      setMobileSidebarOpen(false);
+      return;
+    }
     setActiveModule(nextModule);
     setMobileSidebarOpen(false);
     if (nextModule === 'assistente') {
@@ -1094,8 +1119,12 @@ function SuiteMadreShell() {
             )}
             <button
               type="button"
-              onClick={() => openModule('hub')}
-              title="Torna alla Scrivania Suite Madre"
+              onClick={() => openModule(isAddettoRitiroPermute ? 'permuta' : 'hub')}
+              title={
+                isAddettoRitiroPermute
+                  ? 'Certificazione Permuta'
+                  : 'Torna alla Scrivania Suite Madre'
+              }
               className="cursor-pointer whitespace-nowrap shrink-0"
             >
               <PalmucciLogo variant="compact" />
@@ -1104,17 +1133,19 @@ function SuiteMadreShell() {
 
           {/* Zone 2: Clean Single-Line Suite Module Navigation */}
           <nav className="hidden md:flex items-center gap-4 lg:gap-5 text-[13px] font-semibold text-slate-600">
-            <button
-              type="button"
-              onClick={() => openModule('hub')}
-              className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 ${
-                activeModule === 'hub'
-                  ? 'text-[#0B1F42] border-[#B00014]'
-                  : 'border-transparent hover:text-[#0B1F42]'
-              }`}
-            >
-              Scrivania Suite
-            </button>
+            {!isAddettoRitiroPermute && (
+              <button
+                type="button"
+                onClick={() => openModule('hub')}
+                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 ${
+                  activeModule === 'hub'
+                    ? 'text-[#0B1F42] border-[#B00014]'
+                    : 'border-transparent hover:text-[#0B1F42]'
+                }`}
+              >
+                Scrivania Suite
+              </button>
+            )}
             {canUseAssistente && (
               <button
                 type="button"
@@ -1401,15 +1432,17 @@ function SuiteMadreShell() {
 
         {/* Mobile Suite Module Switcher */}
         <div className="md:hidden border-t border-slate-200 px-3 py-2 bg-[#F8FAFC] flex items-center gap-1.5 overflow-x-auto">
-          <button
-            type="button"
-            onClick={() => openModule('hub')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
-              activeModule === 'hub' ? 'bg-[#0B1F42] text-white' : 'text-slate-600'
-            }`}
-          >
-            Suite
-          </button>
+          {!isAddettoRitiroPermute && (
+            <button
+              type="button"
+              onClick={() => openModule('hub')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
+                activeModule === 'hub' ? 'bg-[#0B1F42] text-white' : 'text-slate-600'
+              }`}
+            >
+              Suite
+            </button>
+          )}
           {canUseAssistente && (
             <button
               type="button"
@@ -1681,7 +1714,7 @@ function SuiteMadreShell() {
       </header>
 
       {/* Main Content Area */}
-      {activeModule === 'hub' ? (
+      {activeModule === 'hub' && !isAddettoRitiroPermute ? (
         <main className="flex-1 px-4 sm:px-6 py-4">
           <SuiteHub
             userProfile={userProfile}
@@ -1986,6 +2019,14 @@ function SuiteMadreShell() {
             </main>
           </div>
         )
+      ) : isAddettoRitiroPermute ? (
+        <main className="flex-1 px-4 sm:px-6 py-5">
+          <TradeInWorkspace
+            userProfile={userProfile}
+            initialTradeInId={pendingDeepLink?.module === 'permuta' ? pendingDeepLink.id : null}
+            onDeepLinkConsumed={handleConsumeDeepLink}
+          />
+        </main>
       ) : (
         <main className="flex-1 px-4 sm:px-6 py-4">
           <SuiteHub

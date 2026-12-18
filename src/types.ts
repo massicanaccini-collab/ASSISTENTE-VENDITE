@@ -6,6 +6,7 @@ export type SuiteRole =
   | 'direttore_amministrativo'
   | 'direttore_amministrativo_nuova4m'
   | 'referente_bdc'
+  | 'addetto_ritiro_permute'
   | 'resp_nuovo'
   | 'resp_usato'
   | 'resp_nuovo_nuova4m'
@@ -1380,7 +1381,7 @@ export type BackOfficeUsedOwnerCompany = 'DOTT.M.PALMUCCI SPA' | 'PALMUCCI SRL';
 
 export type BackOfficeNuova4mSaleType = 'VENDITA_DIRETTA' | 'DOTT_M_PALMUCCI_SPA';
 
-export type BackOfficeVehicleAvailability = 'STOCK' | 'DA_ORDINARE';
+export type BackOfficeVehicleAvailability = 'STOCK' | 'DA_ORDINARE' | 'VETTURA_VIRTUALE';
 
 export type BackOfficeTradeInDestination = 'VENDITA' | 'ROTTAMAZIONE';
 
@@ -1622,6 +1623,25 @@ export interface BackOfficeCatalogFiTariffaItem {
   meseValidita?: string; // YYYY-MM o '' (sempre valida)
 }
 
+export type BackOfficeDailyReportWorkWeekMode = 'MON_SAT' | 'MON_FRI';
+
+export interface BackOfficeDailyReportBrandManualEntry {
+  brand: string;
+  deltaPrevYear: number; // Delta progressivo mese in essere anno precedente (€)
+  monthSalesPrevYear: number; // Totale vendite (Nuovo + KM0) mese anno precedente
+  prevMonthClosingPrevYear: number; // Consuntivo fine mese precedente anno scorso
+  prevMonthClosingCurrentYearManual?: number | null; // Override manuale opzionale consuntivo fine mese prec. anno in essere
+}
+
+export interface BackOfficeDailyReportMonthConfig {
+  month: string; // YYYY-MM
+  workWeekMode: BackOfficeDailyReportWorkWeekMode;
+  overrideTotalWorkingDays: number | null;
+  overrideCurrentWorkingDays: number | null;
+  brandEntries: BackOfficeDailyReportBrandManualEntry[];
+  updatedAtIso?: string;
+}
+
 export interface BackOfficeSalesCatalogDoc {
   id: string; // 'palmucci_spa' | 'nuova_4m_srl'
   company: BackOfficeSaleCompany;
@@ -1633,6 +1653,7 @@ export interface BackOfficeSalesCatalogDoc {
   fiAssicurazioni: string[];
   fiTariffe: BackOfficeCatalogFiTariffaItem[];
   fiStellantisMultipliers: BackOfficeFiStellantisMultiplierItem[];
+  dailyReportConfigs?: BackOfficeDailyReportMonthConfig[];
   updatedByUid: string;
   updatedByName: string;
   updatedAt?: unknown;

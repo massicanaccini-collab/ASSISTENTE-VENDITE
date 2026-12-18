@@ -39,6 +39,7 @@
             "direttore_amministrativo",
             "direttore_amministrativo_nuova4m",
             "referente_bdc",
+            "addetto_ritiro_permute",
             "admin"
           ]
         },
@@ -125,6 +126,7 @@
             "direttore_amministrativo",
             "direttore_amministrativo_nuova4m",
             "referente_bdc",
+            "addetto_ritiro_permute",
             "admin"
           ]
         },
@@ -190,6 +192,7 @@
             "direttore_amministrativo",
             "direttore_amministrativo_nuova4m",
             "referente_bdc",
+            "addetto_ritiro_permute",
             "admin"
           ]
         },
@@ -769,6 +772,7 @@
             "direttore_amministrativo",
             "direttore_amministrativo_nuova4m",
             "referente_bdc",
+            "addetto_ritiro_permute",
             "admin"
           ]
         },
@@ -2355,7 +2359,7 @@
         },
         "disponibilitaVeicolo": {
           "type": "string",
-          "enum": ["", "STOCK", "DA_ORDINARE"]
+          "enum": ["", "STOCK", "DA_ORDINARE", "VETTURA_VIRTUALE"]
         },
         "telaio": {
           "type": "string",
@@ -2851,6 +2855,10 @@
         },
         "fiStellantisMultipliers": {
           "type": "array"
+        },
+        "dailyReportConfigs": {
+          "type": "array",
+          "description": "Configurazioni mensili del Report Giornaliero Palmucci S.p.A. (giorni lavorativi e dati anno precedente inseriti a mano per brand)."
         },
         "updatedByUid": {
           "type": "string",

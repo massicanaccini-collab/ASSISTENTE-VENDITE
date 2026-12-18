@@ -15,6 +15,7 @@ import {
 import {
   TRADE_IN_PHOTO_SLOTS,
   getSuiteCompanyMeta,
+  isAddettoRitiroPermuteRole,
   isGlobalCrossCompanyProfile,
   isNuova4mCertifierEmail,
   isNuova4mOnlyProfile,
@@ -62,7 +63,8 @@ export function canUserCertifyTradeIn(
 ): boolean {
   if (
     userProfile.role === 'direttore_amministrativo' ||
-    userProfile.role === 'direttore_amministrativo_nuova4m'
+    userProfile.role === 'direttore_amministrativo_nuova4m' ||
+    isAddettoRitiroPermuteRole(userProfile.role)
   ) {
     return false;
   }
@@ -97,7 +99,8 @@ export function canUserReopenTradeIn(
 ): boolean {
   if (
     userProfile.role === 'direttore_amministrativo' ||
-    userProfile.role === 'direttore_amministrativo_nuova4m'
+    userProfile.role === 'direttore_amministrativo_nuova4m' ||
+    isAddettoRitiroPermuteRole(userProfile.role)
   ) {
     return false;
   }
@@ -265,6 +268,21 @@ export function subscribeTradeIns(
         const items = snap.docs
           .map((d) => normalizeDoc(d.id, d.data() as TradeInDoc))
           .filter((item) => item.status === 'IN ATTESA' || item.status === 'CERTIFICATO')
+          .sort((a, b) => tradeInTimestampToMillis(b.createdAt) - tradeInTimestampToMillis(a.createdAt));
+        onData(items);
+      },
+      handleErr
+    );
+  }
+
+  if (isAddettoRitiroPermuteRole(userProfile.role)) {
+    const qCertified = query(colRef, where('status', '==', 'CERTIFICATO'));
+    return onSnapshot(
+      qCertified,
+      (snap) => {
+        const items = snap.docs
+          .map((d) => normalizeDoc(d.id, d.data() as TradeInDoc))
+          .filter((item) => item.status === 'CERTIFICATO')
           .sort((a, b) => tradeInTimestampToMillis(b.createdAt) - tradeInTimestampToMillis(a.createdAt));
         onData(items);
       },

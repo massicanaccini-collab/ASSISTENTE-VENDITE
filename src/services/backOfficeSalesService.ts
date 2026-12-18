@@ -43,6 +43,8 @@ import type {
   BackOfficeCatalogFiTariffaItem,
   BackOfficeCatalogModelItem,
   BackOfficeContractMovementType,
+  BackOfficeDailyReportBrandManualEntry,
+  BackOfficeDailyReportMonthConfig,
   BackOfficeFiAnagraficaDraft,
   BackOfficeFiLiquidazioneDraft,
   BackOfficeFiManualLiquidazioneInput,
@@ -256,6 +258,7 @@ export const BO_NUOVA_4M_SALE_TYPE_LABELS: Record<BackOfficeNuova4mSaleType, str
 export const BO_VEHICLE_AVAILABILITY_LABELS: Record<BackOfficeVehicleAvailability, string> = {
   STOCK: 'Vettura in Stock',
   DA_ORDINARE: 'Vettura da Ordinare',
+  VETTURA_VIRTUALE: 'Vettura Virtuale',
 };
 
 export const BO_TRADEIN_DESTINATION_LABELS: Record<BackOfficeTradeInDestination, string> = {
@@ -2367,9 +2370,163 @@ export function createEmptySalesCatalog(company: BackOfficeSaleCompany): BackOff
     fiAssicurazioni: [],
     fiTariffe: [],
     fiStellantisMultipliers: [...DEFAULT_FI_STELLANTIS_MULTIPLIERS],
+    dailyReportConfigs: [],
     updatedByUid: '',
     updatedByName: '',
   };
+}
+
+function sanitizeDailyReportConfigs(raw: unknown): BackOfficeDailyReportMonthConfig[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: BackOfficeDailyReportMonthConfig[] = [];
+  for (const item of raw.slice(0, 48)) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Partial<BackOfficeDailyReportMonthConfig>;
+    const month = typeof rec.month === 'string' ? rec.month.trim() : '';
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || seen.has(month)) continue;
+    seen.add(month);
+
+    const workWeekMode = rec.workWeekMode === 'MON_FRI' ? 'MON_FRI' : 'MON_SAT';
+    const overrideTotalWorkingDays =
+      typeof rec.overrideTotalWorkingDays === 'number' &&
+      Number.isFinite(rec.overrideTotalWorkingDays) &&
+      rec.overrideTotalWorkingDays >= 1 &&
+      rec.overrideTotalWorkingDays <= 31
+        ? Math.round(rec.overrideTotalWorkingDays)
+        : null;
+    const overrideCurrentWorkingDays =
+      typeof rec.overrideCurrentWorkingDays === 'number' &&
+      Number.isFinite(rec.overrideCurrentWorkingDays) &&
+      rec.overrideCurrentWorkingDays >= 0 &&
+      rec.overrideCurrentWorkingDays <= 31
+        ? Math.round(rec.overrideCurrentWorkingDays)
+        : null;
+
+    const brandSeen = new Set<string>();
+    const brandEntries: BackOfficeDailyReportBrandManualEntry[] = [];
+    if (Array.isArray(rec.brandEntries)) {
+      for (const bRaw of rec.brandEntries.slice(0, 35)) {
+        if (!bRaw || typeof bRaw !== 'object') continue;
+        const b = bRaw as Partial<BackOfficeDailyReportBrandManualEntry>;
+        const brand = (typeof b.brand === 'string' ? b.brand : '')
+          .trim()
+          .toUpperCase()
+          .replace(/^CITROËN$/, 'CITROEN')
+          .slice(0, 60);
+        if (!brand || brandSeen.has(brand)) continue;
+        brandSeen.add(brand);
+
+        const deltaPrevYear = roundSignedCurrency(
+          Math.max(-100000000, Math.min(100000000, Number(b.deltaPrevYear) || 0))
+        );
+        const monthSalesPrevYear = Math.max(
+          0,
+          Math.min(100000, Math.round(Number(b.monthSalesPrevYear) || 0))
+        );
+        const prevMonthClosingPrevYear = Math.max(
+          0,
+          Math.min(1000000, Math.round(Number(b.prevMonthClosingPrevYear) || 0))
+        );
+        const prevMonthClosingCurrentYearManual =
+          b.prevMonthClosingCurrentYearManual !== null &&
+          b.prevMonthClosingCurrentYearManual !== undefined &&
+          Number.isFinite(Number(b.prevMonthClosingCurrentYearManual))
+            ? Math.max(
+                0,
+                Math.min(1000000, Math.round(Number(b.prevMonthClosingCurrentYearManual)))
+              )
+            : null;
+
+        brandEntries.push({
+          brand,
+          deltaPrevYear,
+          monthSalesPrevYear,
+          prevMonthClosingPrevYear,
+          prevMonthClosingCurrentYearManual,
+        });
+      }
+    }
+
+    out.push({
+      month,
+      workWeekMode,
+      overrideTotalWorkingDays,
+      overrideCurrentWorkingDays,
+      brandEntries,
+      updatedAtIso:
+        typeof rec.updatedAtIso === 'string' ? rec.updatedAtIso.slice(0, 40) : undefined,
+    });
+  }
+  return out.sort((a, b) => b.month.localeCompare(a.month));
+}
+
+export function canEditBackOfficeDailyReportConfig(
+  userProfile?: Pick<UserProfileDoc, 'role' | 'email' | 'active'> | null,
+  company: BackOfficeSaleCompany = 'PALMUCCI SPA'
+): boolean {
+  if (!userProfile || !userProfile.active) return false;
+  if (isBootstrappedAdminEmail(userProfile.email)) return true;
+  if (userProfile.role === 'admin' || userProfile.role === 'titolare') return true;
+  return canManageBackOfficeContractsPlatform(userProfile, company);
+}
+
+export async function saveBackOfficeDailyReportMonthConfig(
+  company: BackOfficeSaleCompany,
+  currentCatalog: BackOfficeSalesCatalogDoc,
+  monthConfig: BackOfficeDailyReportMonthConfig,
+  userProfile: UserProfileDoc
+): Promise<void> {
+  if (!canEditBackOfficeDailyReportConfig(userProfile, company)) {
+    throw new Error(
+      'Non hai i permessi per modificare i dati di riferimento del Report Giornaliero.'
+    );
+  }
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthConfig.month)) {
+    throw new Error('Mese di riferimento non valido.');
+  }
+
+  const catalogId = getCompanySlug(company);
+  const path = `${BO_SALES_CATALOGS_COLLECTION}/${catalogId}`;
+  const actorUid = auth.currentUser?.uid || userProfile.uid;
+  const actorName =
+    (userProfile.displayName || userProfile.email || auth.currentUser?.email || 'Operatore')
+      .trim()
+      .slice(0, 120) || 'Operatore';
+
+  const existingConfigs = sanitizeDailyReportConfigs(currentCatalog.dailyReportConfigs || []);
+  const sanitizedNext = sanitizeDailyReportConfigs([
+    { ...monthConfig, updatedAtIso: new Date().toISOString() },
+    ...existingConfigs.filter((c) => c.month !== monthConfig.month),
+  ]).slice(0, 48);
+
+  const ref = doc(db, BO_SALES_CATALOGS_COLLECTION, catalogId);
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        dailyReportConfigs: sanitizedNext,
+        updatedByUid: actorUid,
+        updatedByName: actorName,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        id: catalogId,
+        company,
+        venditori: [],
+        salonisti: [],
+        modelli: [],
+        dailyReportConfigs: sanitizedNext,
+        updatedByUid: actorUid,
+        updatedByName: actorName,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+    throw err;
+  }
 }
 
 export function subscribeBackOfficeSalesCatalog(
@@ -2422,6 +2579,7 @@ export function subscribeBackOfficeSalesCatalog(
             )
           : [],
         fiStellantisMultipliers: getActiveStellantisMultipliers(raw.fiStellantisMultipliers),
+        dailyReportConfigs: sanitizeDailyReportConfigs(raw.dailyReportConfigs),
         updatedByUid: raw.updatedByUid || '',
         updatedByName: raw.updatedByName || '',
         updatedAt: raw.updatedAt,
@@ -3665,7 +3823,9 @@ function buildValidatedPayload(
     draft.canaleVendita === 'NUOVO'
       ? draft.disponibilitaVeicolo === 'DA_ORDINARE'
         ? 'DA_ORDINARE'
-        : 'STOCK'
+        : draft.disponibilitaVeicolo === 'VETTURA_VIRTUALE'
+          ? 'VETTURA_VIRTUALE'
+          : 'STOCK'
       : '';
 
   const hasPermuta = Boolean(draft.hasPermuta);

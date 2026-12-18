@@ -316,7 +316,8 @@ export function canUserCreateFinancingApplication(
   if (
     userProfile.role === 'direttore_amministrativo' ||
     userProfile.role === 'direttore_amministrativo_nuova4m' ||
-    userProfile.role === 'referente_bdc'
+    userProfile.role === 'referente_bdc' ||
+    userProfile.role === 'addetto_ritiro_permute'
   ) {
     return false;
   }
@@ -331,7 +332,8 @@ export function canUserEvaluateFinancingApplication(
   if (
     userProfile.role === 'direttore_amministrativo' ||
     userProfile.role === 'direttore_amministrativo_nuova4m' ||
-    userProfile.role === 'referente_bdc'
+    userProfile.role === 'referente_bdc' ||
+    userProfile.role === 'addetto_ritiro_permute'
   ) {
     return false;
   }
@@ -357,7 +359,8 @@ export function canUserEditFinancingApplication(
   if (
     userProfile.role === 'direttore_amministrativo' ||
     userProfile.role === 'direttore_amministrativo_nuova4m' ||
-    userProfile.role === 'referente_bdc'
+    userProfile.role === 'referente_bdc' ||
+    userProfile.role === 'addetto_ritiro_permute'
   ) {
     return false;
   }
@@ -379,7 +382,8 @@ export function canUserReopenFinancingApplication(
   if (
     userProfile.role === 'direttore_amministrativo' ||
     userProfile.role === 'direttore_amministrativo_nuova4m' ||
-    userProfile.role === 'referente_bdc'
+    userProfile.role === 'referente_bdc' ||
+    userProfile.role === 'addetto_ritiro_permute'
   ) {
     return false;
   }

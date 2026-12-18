@@ -1284,32 +1284,36 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                       </select>
                     </div>
 
-                    {/* Stock vs Da Ordinare (solo Nuovo) */}
+                    {/* Stock vs Da Ordinare vs Vettura Virtuale (solo Nuovo) */}
                     {isNew && (
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 mb-1">
                           Disponibilità Vettura *
                         </label>
-                        <div className="grid grid-cols-2 gap-2">
-                          {(['STOCK', 'DA_ORDINARE'] as BackOfficeVehicleAvailability[]).map(
-                            (opt) => (
-                              <button
-                                key={opt}
-                                type="button"
-                                disabled={!canEdit}
-                                onClick={() =>
-                                  setDraft((p) => ({ ...p, disponibilitaVeicolo: opt }))
-                                }
-                                className={`py-2 px-2 rounded-xl border text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-60 ${
-                                  (draft.disponibilitaVeicolo || 'STOCK') === opt
-                                    ? 'bg-[#0B1F42] text-white border-[#0B1F42]'
-                                    : 'bg-white text-slate-600 border-slate-300 hover:border-[#0B1F42]'
-                                }`}
-                              >
-                                {BO_VEHICLE_AVAILABILITY_LABELS[opt]}
-                              </button>
-                            )
-                          )}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          {(
+                            [
+                              'STOCK',
+                              'DA_ORDINARE',
+                              'VETTURA_VIRTUALE',
+                            ] as BackOfficeVehicleAvailability[]
+                          ).map((opt) => (
+                            <button
+                              key={opt}
+                              type="button"
+                              disabled={!canEdit}
+                              onClick={() =>
+                                setDraft((p) => ({ ...p, disponibilitaVeicolo: opt }))
+                              }
+                              className={`py-2 px-2 rounded-xl border text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap ${
+                                (draft.disponibilitaVeicolo || 'STOCK') === opt
+                                  ? 'bg-[#0B1F42] text-white border-[#0B1F42]'
+                                  : 'bg-white text-slate-600 border-slate-300 hover:border-[#0B1F42]'
+                              }`}
+                            >
+                              {BO_VEHICLE_AVAILABILITY_LABELS[opt]}
+                            </button>
+                          ))}
                         </div>
                       </div>
                     )}
