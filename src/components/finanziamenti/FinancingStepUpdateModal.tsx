@@ -15,6 +15,7 @@ import {
   FINANCING_WORKFLOW_STEPS,
   formatStepDateTimeIt,
   getBackOfficeTargetForCompany,
+  getEffectiveFinancingStatus,
   getFinancingWorkflowStepDefinition,
   updateFinancingApplicationStep,
   type UpdateFinancingStepResult,
@@ -33,10 +34,15 @@ interface FinancingStepUpdateModalProps {
 }
 
 function getDefaultStepForApplication(app: FinancingApplicationDoc): FinancingStepCode {
-  if (app.status === 'IN_VALUTAZIONE') return 'PRESA_IN_CARICO';
-  if (app.status === 'IN_LAVORAZIONE') return 'APPROVATA_DELIBERATA';
-  if (app.status === 'INTEGRAZIONE_RICHIESTA') return 'IN_ISTRUTTORIA_FINANZIARIA';
-  if (app.status === 'APPROVATA') return 'CONTRATTO_INVIATO_FIRMA';
+  const effectiveStatus = getEffectiveFinancingStatus(app);
+  if (effectiveStatus === 'IN_VALUTAZIONE') return 'IN_ISTRUTTORIA_FINANZIARIA';
+  if (effectiveStatus === 'IN_LAVORAZIONE') return 'APPROVATA_DELIBERATA';
+  if (effectiveStatus === 'INTEGRAZIONE_RICHIESTA') return 'IN_ISTRUTTORIA_FINANZIARIA';
+  if (effectiveStatus === 'APPROVATA') {
+    return app.lastStepCode === 'CONTRATTO_INVIATO_FIRMA'
+      ? 'LIQUIDATA'
+      : 'CONTRATTO_INVIATO_FIRMA';
+  }
   return 'NOTA_AGGIORNAMENTO';
 }
 
@@ -68,7 +74,9 @@ export const FinancingStepUpdateModal: React.FC<FinancingStepUpdateModalProps> =
   );
 
   const resultingStatus =
-    selectedStep.targetStatus === 'KEEP_CURRENT' ? application.status : selectedStep.targetStatus;
+    selectedStep.targetStatus === 'KEEP_CURRENT'
+      ? getEffectiveFinancingStatus(application)
+      : selectedStep.targetStatus;
   const resultingStatusMeta = FINANCING_STATUS_META[resultingStatus];
   const nowPreview = useMemo(() => formatStepDateTimeIt(new Date()), []);
 

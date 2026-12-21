@@ -2812,8 +2812,8 @@ service cloud.firestore {
           )
           // Action 3 (incl. reopen to IN_VALUTAZIONE): Authorized company evaluator / Back Office (or Admin) updates step, status, contract number & notes
           || (
-            e.status in ['IN_VALUTAZIONE', 'IN_LAVORAZIONE', 'APPROVATA', 'INTEGRAZIONE_RICHIESTA', 'RESPINTA', 'ANNULLATA']
-            && d.status in ['IN_VALUTAZIONE', 'IN_LAVORAZIONE', 'APPROVATA', 'INTEGRAZIONE_RICHIESTA', 'RESPINTA', 'ANNULLATA']
+            isFinancingNonDraftStatus(e.status)
+            && isFinancingNonDraftStatus(d.status)
             && d.evaluatedAt == request.time
             && d.evaluatedByUid == request.auth.uid
             && d.evaluatedByName is string && d.evaluatedByName.size() >= 1 && d.evaluatedByName.size() <= 120
@@ -2831,6 +2831,14 @@ service cloud.firestore {
         );
     }
 
+    function isFinancingNonDraftStatus(s) {
+      return s in ['IN_VALUTAZIONE', 'IN_LAVORAZIONE', 'APPROVATA', 'LIQUIDATA', 'INTEGRAZIONE_RICHIESTA', 'RESPINTA', 'ANNULLATA'];
+    }
+
+    function isFinancingStatus(s) {
+      return s == 'BOZZA' || isFinancingNonDraftStatus(s);
+    }
+
     function isValidFinancingTimelineEvent(d, applicationId, eventId) {
       return d.keys().hasAll([
           'id', 'applicationId', 'stepCode', 'stepLabel', 'previousStatus',
@@ -2846,8 +2854,8 @@ service cloud.firestore {
         && d.applicationId == applicationId
         && d.stepCode is string && d.stepCode.size() >= 1 && d.stepCode.size() <= 40
         && d.stepLabel is string && d.stepLabel.size() >= 1 && d.stepLabel.size() <= 120
-        && d.previousStatus in ['', 'BOZZA', 'IN_VALUTAZIONE', 'IN_LAVORAZIONE', 'APPROVATA', 'INTEGRAZIONE_RICHIESTA', 'RESPINTA', 'ANNULLATA']
-        && d.newStatus in ['BOZZA', 'IN_VALUTAZIONE', 'IN_LAVORAZIONE', 'APPROVATA', 'INTEGRAZIONE_RICHIESTA', 'RESPINTA', 'ANNULLATA']
+        && (d.previousStatus == '' || isFinancingStatus(d.previousStatus))
+        && isFinancingStatus(d.newStatus)
         && d.comment is string && d.comment.size() <= 1500
         && (!('numeroContrattoFinanziamento' in d) || (d.numeroContrattoFinanziamento is string && d.numeroContrattoFinanziamento.size() <= 80))
         && d.actorUid == request.auth.uid
@@ -2925,21 +2933,62 @@ service cloud.firestore {
 
     function canReadFinancingParentDoc(p) {
       return p.sellerUid == request.auth.uid
-        || (p.company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && isFinancingPalmucciReader())
-        || (p.company == 'NUOVA 4M SRL' && isNuova4mScopeReader())
-        || isFinancingGlobalReader();
+        || (
+          p.status != 'BOZZA'
+          && (
+            (p.company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && isFinancingPalmucciReader())
+            || (p.company == 'NUOVA 4M SRL' && isNuova4mScopeReader())
+            || isFinancingGlobalReader()
+          )
+        );
+    }
+
+    function canReadFinancingSubdoc(applicationId) {
+      return isNonBdcActiveSuiteUser()
+        && isValidFinancingAppId(applicationId)
+        && exists(/databases/$(database)/documents/financing_applications/$(applicationId))
+        && canReadFinancingParentDoc(get(/databases/$(database)/documents/financing_applications/$(applicationId)).data);
+    }
+
+    function canCreateFinancingDocParent(applicationId) {
+      let p = get(/databases/$(database)/documents/financing_applications/$(applicationId)).data;
+      return p.status in ['BOZZA', 'IN_VALUTAZIONE']
+        && (p.sellerUid == request.auth.uid || isBootstrappedAdmin());
+    }
+
+    function canDeleteFinancingDocParent(applicationId) {
+      let p = get(/databases/$(database)/documents/financing_applications/$(applicationId)).data;
+      return isBootstrappedAdmin()
+        || (p.sellerUid == request.auth.uid && p.status in ['BOZZA', 'IN_VALUTAZIONE']);
+    }
+
+    function canCreateFinancingTimelineParent(applicationId) {
+      let p = getAfter(/databases/$(database)/documents/financing_applications/$(applicationId)).data;
+      return isBootstrappedAdmin()
+        || canEvaluateFinancingCompany(p.company)
+        || (p.sellerUid == request.auth.uid && incoming().stepCode in ['PRATICA_CREATA', 'INVIATA_VALUTAZIONE']);
+    }
+
+    function canDeleteFinancingTimelineParent(applicationId) {
+      let p = get(/databases/$(database)/documents/financing_applications/$(applicationId)).data;
+      return isBootstrappedAdmin()
+        || (p.sellerUid == request.auth.uid && p.status == 'BOZZA');
     }
 
     match /financing_applications/{applicationId} {
-      allow get, list: if isNonBdcActiveSuiteUser()
+      allow get: if isNonBdcActiveSuiteUser()
+        && isValidFinancingAppId(applicationId)
+        && canReadFinancingParentDoc(resource.data);
+
+      allow list: if isNonBdcActiveSuiteUser()
         && (
           resource.data.sellerUid == request.auth.uid
           || (resource.data.company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && isFinancingPalmucciReader())
           || (resource.data.company == 'NUOVA 4M SRL' && isNuova4mScopeReader())
           || (
             resource.data.status in [
-              'BOZZA', 'IN_VALUTAZIONE', 'IN_LAVORAZIONE',
-              'APPROVATA', 'INTEGRAZIONE_RICHIESTA', 'RESPINTA', 'ANNULLATA'
+              'IN_VALUTAZIONE', 'IN_LAVORAZIONE',
+              'APPROVATA', 'LIQUIDATA', 'INTEGRAZIONE_RICHIESTA', 'RESPINTA', 'ANNULLATA'
             ]
             && isFinancingGlobalReader()
           )
@@ -2961,20 +3010,14 @@ service cloud.firestore {
         );
 
       match /documents/{docId} {
-        allow get, list: if isNonBdcActiveSuiteUser()
-          && isValidFinancingAppId(applicationId)
-          && exists(/databases/$(database)/documents/financing_applications/$(applicationId))
-          && canReadFinancingParentDoc(get(/databases/$(database)/documents/financing_applications/$(applicationId)).data);
+        allow get, list: if canReadFinancingSubdoc(applicationId);
 
         allow create: if isActiveNonBdcNotDa()
           && isValidFinancingAppId(applicationId)
           && isValidFinancingDocId(docId)
           && isValidFinancingDocument(incoming(), applicationId, docId)
           && exists(/databases/$(database)/documents/financing_applications/$(applicationId))
-          && (
-            get(/databases/$(database)/documents/financing_applications/$(applicationId)).data.status in ['BOZZA', 'IN_VALUTAZIONE']
-            && (get(/databases/$(database)/documents/financing_applications/$(applicationId)).data.sellerUid == request.auth.uid || isBootstrappedAdmin())
-          );
+          && canCreateFinancingDocParent(applicationId);
 
         allow update: if false;
 
@@ -2982,34 +3025,18 @@ service cloud.firestore {
           && isValidFinancingAppId(applicationId)
           && isValidFinancingDocId(docId)
           && exists(/databases/$(database)/documents/financing_applications/$(applicationId))
-          && (
-            isBootstrappedAdmin()
-            || (
-              get(/databases/$(database)/documents/financing_applications/$(applicationId)).data.sellerUid == request.auth.uid
-              && get(/databases/$(database)/documents/financing_applications/$(applicationId)).data.status in ['BOZZA', 'IN_VALUTAZIONE']
-            )
-          );
+          && canDeleteFinancingDocParent(applicationId);
       }
 
       match /timeline/{eventId} {
-        allow get, list: if isNonBdcActiveSuiteUser()
-          && isValidFinancingAppId(applicationId)
-          && exists(/databases/$(database)/documents/financing_applications/$(applicationId))
-          && canReadFinancingParentDoc(get(/databases/$(database)/documents/financing_applications/$(applicationId)).data);
+        allow get, list: if canReadFinancingSubdoc(applicationId);
 
         allow create: if isActiveNonBdcNotDa()
           && isValidFinancingAppId(applicationId)
           && isValidFinancingTimelineId(eventId)
           && isValidFinancingTimelineEvent(incoming(), applicationId, eventId)
           && existsAfter(/databases/$(database)/documents/financing_applications/$(applicationId))
-          && (
-            isBootstrappedAdmin()
-            || canEvaluateFinancingCompany(getAfter(/databases/$(database)/documents/financing_applications/$(applicationId)).data.company)
-            || (
-              getAfter(/databases/$(database)/documents/financing_applications/$(applicationId)).data.sellerUid == request.auth.uid
-              && incoming().stepCode in ['PRATICA_CREATA', 'INVIATA_VALUTAZIONE']
-            )
-          );
+          && canCreateFinancingTimelineParent(applicationId);
 
         allow update: if false;
 
@@ -3017,13 +3044,7 @@ service cloud.firestore {
           && isValidFinancingAppId(applicationId)
           && isValidFinancingTimelineId(eventId)
           && exists(/databases/$(database)/documents/financing_applications/$(applicationId))
-          && (
-            isBootstrappedAdmin()
-            || (
-              get(/databases/$(database)/documents/financing_applications/$(applicationId)).data.sellerUid == request.auth.uid
-              && get(/databases/$(database)/documents/financing_applications/$(applicationId)).data.status == 'BOZZA'
-            )
-          );
+          && canDeleteFinancingTimelineParent(applicationId);
       }
     }
 
@@ -3063,8 +3084,8 @@ service cloud.firestore {
         && d.numeroContrattoFinanziamento is string && d.numeroContrattoFinanziamento.size() <= 80
         && d.stepCode is string && d.stepCode.size() >= 1 && d.stepCode.size() <= 40
         && d.stepLabel is string && d.stepLabel.size() >= 1 && d.stepLabel.size() <= 120
-        && d.previousStatus in ['', 'BOZZA', 'IN_VALUTAZIONE', 'IN_LAVORAZIONE', 'APPROVATA', 'INTEGRAZIONE_RICHIESTA', 'RESPINTA', 'ANNULLATA']
-        && d.newStatus in ['BOZZA', 'IN_VALUTAZIONE', 'IN_LAVORAZIONE', 'APPROVATA', 'INTEGRAZIONE_RICHIESTA', 'RESPINTA', 'ANNULLATA']
+        && (d.previousStatus == '' || isFinancingStatus(d.previousStatus))
+        && isFinancingStatus(d.newStatus)
         && d.comment is string && d.comment.size() <= 1500
         && d.sellerUid is string && d.sellerUid.size() >= 1 && d.sellerUid.size() <= 128
         && d.sellerName is string && d.sellerName.size() >= 1 && d.sellerName.size() <= 120

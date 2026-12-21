@@ -32,6 +32,7 @@ import {
   canUserEvaluateFinancingApplication,
   canUserReopenFinancingApplication,
   getBackOfficeTargetForCompany,
+  getEffectiveFinancingStatus,
   getFinancingWorkflowStepDefinition,
   reopenFinancingApplication,
   subscribeFinancingApplicationDocuments,
@@ -71,7 +72,10 @@ function formatDateTime(ts: unknown): string {
 }
 
 function getTimelineDotColor(stepCode: FinancingStepCode, newStatus: string): string {
-  if (stepCode === 'APPROVATA_DELIBERATA' || stepCode === 'LIQUIDATA' || stepCode === 'CONTRATTO_INVIATO_FIRMA' || newStatus === 'APPROVATA') {
+  if (stepCode === 'LIQUIDATA' || newStatus === 'LIQUIDATA') {
+    return 'bg-teal-600 ring-teal-100';
+  }
+  if (stepCode === 'APPROVATA_DELIBERATA' || stepCode === 'CONTRATTO_INVIATO_FIRMA' || newStatus === 'APPROVATA') {
     return 'bg-emerald-600 ring-emerald-100';
   }
   if (stepCode === 'RESPINTA' || stepCode === 'ANNULLATA' || newStatus === 'RESPINTA' || newStatus === 'ANNULLATA') {
@@ -100,15 +104,21 @@ export const FinancingApplicationDetailModal: React.FC<FinancingApplicationDetai
   const [rawTimelineEvents, setRawTimelineEvents] = useState<FinancingTimelineEventDoc[]>([]);
   const [loadingTimeline, setLoadingTimeline] = useState(true);
 
+  const effectiveStatus = getEffectiveFinancingStatus(application);
+
   // Inline Step / Evaluation panel state
   const [stepCode, setStepCode] = useState<FinancingStepCode>(() =>
-    application.status === 'IN_VALUTAZIONE'
-      ? 'PRESA_IN_CARICO'
-      : application.status === 'IN_LAVORAZIONE'
+    effectiveStatus === 'IN_VALUTAZIONE'
+      ? 'IN_ISTRUTTORIA_FINANZIARIA'
+      : effectiveStatus === 'IN_LAVORAZIONE'
         ? 'APPROVATA_DELIBERATA'
-        : application.status === 'APPROVATA'
-          ? 'CONTRATTO_INVIATO_FIRMA'
-          : 'NOTA_AGGIORNAMENTO'
+        : effectiveStatus === 'INTEGRAZIONE_RICHIESTA'
+          ? 'IN_ISTRUTTORIA_FINANZIARIA'
+          : effectiveStatus === 'APPROVATA'
+            ? application.lastStepCode === 'CONTRATTO_INVIATO_FIRMA'
+              ? 'LIQUIDATA'
+              : 'CONTRATTO_INVIATO_FIRMA'
+            : 'NOTA_AGGIORNAMENTO'
   );
   const [numeroContratto, setNumeroContratto] = useState<string>(
     application.numeroContrattoFinanziamento || ''
@@ -126,7 +136,7 @@ export const FinancingApplicationDetailModal: React.FC<FinancingApplicationDetai
     canUserEvaluateFinancingApplication(userProfile, application.company);
   const canEdit = canUserEditFinancingApplication(userProfile, application);
   const canReopen = canUserReopenFinancingApplication(userProfile, application);
-  const statusMeta = FINANCING_STATUS_META[application.status];
+  const statusMeta = FINANCING_STATUS_META[effectiveStatus];
   const evaluatorsLabel = getFinancingEvaluatorLabelsForCompany(application.company);
   const boTarget = useMemo(
     () => getBackOfficeTargetForCompany(application.company),
@@ -230,7 +240,7 @@ export const FinancingApplicationDetailModal: React.FC<FinancingApplicationDetai
     try {
       await reopenFinancingApplication(application, userProfile);
       setDecisionSuccess(
-        'Istruttoria riaperta in stato "Inviata per Valutazione": ora può essere modificata.'
+        'Istruttoria riaperta in stato "Inviata a Ufficio Finanziamenti (Da Lavorare)": ora può essere modificata.'
       );
     } catch (err) {
       setDecisionError(

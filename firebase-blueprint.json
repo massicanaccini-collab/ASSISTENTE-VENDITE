@@ -1821,7 +1821,7 @@
         },
         "status": {
           "type": "string",
-          "enum": ["BOZZA", "IN_VALUTAZIONE", "IN_LAVORAZIONE", "APPROVATA", "INTEGRAZIONE_RICHIESTA", "RESPINTA", "ANNULLATA"]
+          "enum": ["BOZZA", "IN_VALUTAZIONE", "IN_LAVORAZIONE", "APPROVATA", "LIQUIDATA", "INTEGRAZIONE_RICHIESTA", "RESPINTA", "ANNULLATA"]
         },
         "company": {
           "type": "string",
@@ -1998,7 +1998,7 @@
         },
         "newStatus": {
           "type": "string",
-          "enum": ["BOZZA", "IN_VALUTAZIONE", "IN_LAVORAZIONE", "APPROVATA", "INTEGRAZIONE_RICHIESTA", "RESPINTA", "ANNULLATA"]
+          "enum": ["BOZZA", "IN_VALUTAZIONE", "IN_LAVORAZIONE", "APPROVATA", "LIQUIDATA", "INTEGRAZIONE_RICHIESTA", "RESPINTA", "ANNULLATA"]
         },
         "comment": {
           "type": "string",
@@ -3154,11 +3154,11 @@
         },
         "previousStatus": {
           "type": "string",
-          "enum": ["", "BOZZA", "IN_VALUTAZIONE", "IN_LAVORAZIONE", "APPROVATA", "INTEGRAZIONE_RICHIESTA", "RESPINTA", "ANNULLATA"]
+          "enum": ["", "BOZZA", "IN_VALUTAZIONE", "IN_LAVORAZIONE", "APPROVATA", "LIQUIDATA", "INTEGRAZIONE_RICHIESTA", "RESPINTA", "ANNULLATA"]
         },
         "newStatus": {
           "type": "string",
-          "enum": ["BOZZA", "IN_VALUTAZIONE", "IN_LAVORAZIONE", "APPROVATA", "INTEGRAZIONE_RICHIESTA", "RESPINTA", "ANNULLATA"]
+          "enum": ["BOZZA", "IN_VALUTAZIONE", "IN_LAVORAZIONE", "APPROVATA", "LIQUIDATA", "INTEGRAZIONE_RICHIESTA", "RESPINTA", "ANNULLATA"]
         },
         "comment": {
           "type": "string",

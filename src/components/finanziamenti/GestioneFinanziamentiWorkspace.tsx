@@ -35,6 +35,7 @@ import {
   canUserEvaluateFinancingApplication,
   canUserReopenFinancingApplication,
   deleteFinancingApplication,
+  getEffectiveFinancingStatus,
   reopenFinancingApplication,
   subscribeFinancingApplications,
   subscribeFinancingCommunications,
@@ -64,7 +65,6 @@ type WorkspaceTab = 'pratiche' | 'comunicazioni';
 type StatusFilterValue =
   | 'ALL'
   | FinancingApplicationStatus
-  | 'LAVORAZIONE_INTEGRAZIONE'
   | 'ANNULLATA_RESPINTA';
 
 function formatDateShort(ts: unknown): string {
@@ -100,9 +100,6 @@ function matchesStatusFilter(
   filter: StatusFilterValue
 ): boolean {
   if (filter === 'ALL') return true;
-  if (filter === 'LAVORAZIONE_INTEGRAZIONE') {
-    return status === 'IN_LAVORAZIONE' || status === 'INTEGRAZIONE_RICHIESTA';
-  }
   if (filter === 'ANNULLATA_RESPINTA') {
     return status === 'ANNULLATA' || status === 'RESPINTA';
   }
@@ -222,28 +219,42 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
   }, [applications, companyFilter]);
 
   const kpis = useMemo(() => {
-    let bozze = 0;
+    let inviateDaLavorare = 0;
     let inValutazione = 0;
-    let lavorazioneIntegrazione = 0;
+    let richiestaIntegrazione = 0;
     let approvate = 0;
+    let liquidate = 0;
     let annullateRespinte = 0;
+    let ownDrafts = 0;
     companyScopedApps.forEach((a) => {
-      if (a.status === 'BOZZA') bozze += 1;
-      else if (a.status === 'IN_VALUTAZIONE') inValutazione += 1;
-      else if (a.status === 'INTEGRAZIONE_RICHIESTA' || a.status === 'IN_LAVORAZIONE') {
-        lavorazioneIntegrazione += 1;
-      } else if (a.status === 'APPROVATA') approvate += 1;
-      else if (a.status === 'ANNULLATA' || a.status === 'RESPINTA') {
+      const effectiveStatus = getEffectiveFinancingStatus(a);
+      if (effectiveStatus === 'BOZZA') {
+        if (a.sellerUid === userProfile.uid) ownDrafts += 1;
+      } else if (effectiveStatus === 'IN_VALUTAZIONE') inviateDaLavorare += 1;
+      else if (effectiveStatus === 'IN_LAVORAZIONE') inValutazione += 1;
+      else if (effectiveStatus === 'INTEGRAZIONE_RICHIESTA') richiestaIntegrazione += 1;
+      else if (effectiveStatus === 'APPROVATA') approvate += 1;
+      else if (effectiveStatus === 'LIQUIDATA') liquidate += 1;
+      else if (effectiveStatus === 'ANNULLATA' || effectiveStatus === 'RESPINTA') {
         annullateRespinte += 1;
       }
     });
-    return { bozze, inValutazione, lavorazioneIntegrazione, approvate, annullateRespinte };
-  }, [companyScopedApps]);
+    return {
+      inviateDaLavorare,
+      inValutazione,
+      richiestaIntegrazione,
+      approvate,
+      liquidate,
+      annullateRespinte,
+      ownDrafts,
+    };
+  }, [companyScopedApps, userProfile.uid]);
 
   const filteredApplications = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return applications.filter((app) => {
-      if (!matchesStatusFilter(app.status, statusFilter)) return false;
+      const effectiveStatus = getEffectiveFinancingStatus(app);
+      if (!matchesStatusFilter(effectiveStatus, statusFilter)) return false;
       if (companyFilter !== 'ALL' && app.company !== companyFilter) return false;
       if (!q) return true;
       const clientEmail =
@@ -298,7 +309,7 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
       await reopenFinancingApplication(app, userProfile);
       setBannerShowCommLink(false);
       setBannerMessage(
-        `Istruttoria ${app.protocollo} riaperta in stato "Inviata per Valutazione": ora può essere modificata.`
+        `Istruttoria ${app.protocollo} riaperta in stato "Inviata a Ufficio Finanziamenti (Da Lavorare)": ora può essere modificata.`
       );
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Impossibile riaprire la pratica.');
@@ -504,26 +515,15 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
         />
       ) : (
         <>
-          {/* 5 Interactive Clickable KPI Filter Cards */}
-          <section className="w-full grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          {/* 6 Interactive Clickable KPI Filter Cards */}
+          <section className="w-full grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
             {(
               [
                 {
-                  key: 'BOZZA' as StatusFilterValue,
-                  title: 'Salvate (Bozza)',
-                  count: kpis.bozze,
-                  subtitle: 'In attesa documenti / invio',
-                  baseCls: 'bg-white border-slate-200/90 hover:border-[#0B1F42]/50',
-                  activeCls: 'bg-slate-100/90 border-[#0B1F42] ring-2 ring-[#0B1F42]/20 shadow-sm',
-                  titleCls: 'text-slate-600',
-                  countCls: 'text-[#0B1F42]',
-                  subCls: 'text-slate-500',
-                },
-                {
                   key: 'IN_VALUTAZIONE' as StatusFilterValue,
-                  title: 'In Valutazione',
-                  count: kpis.inValutazione,
-                  subtitle: 'Inviate ai referenti',
+                  title: 'Inviate a Uff. Finanziamenti',
+                  count: kpis.inviateDaLavorare,
+                  subtitle: 'Da lavorare · attesa portale finanziaria',
                   baseCls: 'bg-white border-amber-200 hover:border-amber-400',
                   activeCls: 'bg-amber-50 border-amber-500 ring-2 ring-amber-400/30 shadow-sm',
                   titleCls: 'text-amber-800',
@@ -531,10 +531,10 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
                   subCls: 'text-amber-700/80',
                 },
                 {
-                  key: 'LAVORAZIONE_INTEGRAZIONE' as StatusFilterValue,
-                  title: 'Lavorazione / Integraz.',
-                  count: kpis.lavorazioneIntegrazione,
-                  subtitle: 'In verifica o da integrare',
+                  key: 'IN_LAVORAZIONE' as StatusFilterValue,
+                  title: 'In Valutazione',
+                  count: kpis.inValutazione,
+                  subtitle: 'Inserite nel portale finanziaria',
                   baseCls: 'bg-white border-sky-200 hover:border-sky-400',
                   activeCls: 'bg-sky-50 border-sky-600 ring-2 ring-sky-400/30 shadow-sm',
                   titleCls: 'text-sky-800',
@@ -542,10 +542,21 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
                   subCls: 'text-sky-700/80',
                 },
                 {
+                  key: 'INTEGRAZIONE_RICHIESTA' as StatusFilterValue,
+                  title: 'Richiesta di Integrazione',
+                  count: kpis.richiestaIntegrazione,
+                  subtitle: 'Integrazione doc. o variazione',
+                  baseCls: 'bg-white border-orange-200 hover:border-orange-400',
+                  activeCls: 'bg-orange-50 border-orange-500 ring-2 ring-orange-400/30 shadow-sm',
+                  titleCls: 'text-orange-800',
+                  countCls: 'text-orange-700',
+                  subCls: 'text-orange-700/80',
+                },
+                {
                   key: 'APPROVATA' as StatusFilterValue,
                   title: 'Approvate / Deliberate',
                   count: kpis.approvate,
-                  subtitle: 'Esito positivo',
+                  subtitle: 'Esito positivo / in firma',
                   baseCls: 'bg-white border-emerald-200 hover:border-emerald-400',
                   activeCls: 'bg-emerald-50 border-emerald-600 ring-2 ring-emerald-400/30 shadow-sm',
                   titleCls: 'text-emerald-800',
@@ -553,10 +564,21 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
                   subCls: 'text-emerald-700/80',
                 },
                 {
+                  key: 'LIQUIDATA' as StatusFilterValue,
+                  title: 'Liquidate',
+                  count: kpis.liquidate,
+                  subtitle: 'Perfezionate e liquidate',
+                  baseCls: 'bg-white border-teal-200 hover:border-teal-400',
+                  activeCls: 'bg-teal-50 border-teal-600 ring-2 ring-teal-400/30 shadow-sm',
+                  titleCls: 'text-teal-800',
+                  countCls: 'text-teal-700',
+                  subCls: 'text-teal-700/80',
+                },
+                {
                   key: 'ANNULLATA_RESPINTA' as StatusFilterValue,
                   title: 'Annullate / Respinte',
                   count: kpis.annullateRespinte,
-                  subtitle: 'Pratiche non andate a buon fine',
+                  subtitle: 'Non andate a buon fine',
                   baseCls: 'bg-white border-red-200 hover:border-[#B00014]/60',
                   activeCls: 'bg-red-50 border-[#B00014] ring-2 ring-[#B00014]/25 shadow-sm',
                   titleCls: 'text-[#B00014]',
@@ -576,8 +598,8 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
                     isActive ? card.activeCls : card.baseCls
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className={`text-[11px] font-bold uppercase tracking-wider ${card.titleCls}`}>
+                  <div className="flex items-start justify-between gap-1">
+                    <span className={`text-[11px] font-bold uppercase tracking-wider leading-snug ${card.titleCls}`}>
                       {card.title}
                     </span>
                     {isActive && (
@@ -589,13 +611,44 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
                   <div className={`font-display text-2xl font-extrabold mt-1 tabular-nums ${card.countCls}`}>
                     {card.count}
                   </div>
-                  <div className={`text-[11px] mt-0.5 ${card.subCls}`}>
+                  <div className={`text-[11px] mt-0.5 leading-snug ${card.subCls}`}>
                     {isActive ? 'Clicca di nuovo per mostrare tutte' : card.subtitle}
                   </div>
                 </button>
               );
             })}
           </section>
+
+          {/* Personal Seller Drafts Bar (ONLY shown to the seller who owns unsent drafts; never visible to Ufficio Finanziamenti) */}
+          {kpis.ownDrafts > 0 && (
+            <section className="w-full rounded-2xl border border-slate-300 bg-slate-50 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 text-slate-700">
+                <FileText className="w-4 h-4 text-[#0B1F42] shrink-0" />
+                <span>
+                  Hai <strong className="text-[#0B1F42]">{kpis.ownDrafts}</strong>{' '}
+                  {kpis.ownDrafts === 1
+                    ? 'pratica personale salvata in bozza'
+                    : 'pratiche personali salvate in bozza'}{' '}
+                  (visibile solo a te fino all’invio all’Ufficio Finanziamenti).
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => toggleKpiFilter('BOZZA')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                  statusFilter === 'BOZZA'
+                    ? 'bg-[#0B1F42] text-white'
+                    : 'bg-white border border-slate-300 text-[#0B1F42] hover:bg-slate-100'
+                }`}
+              >
+                <span>
+                  {statusFilter === 'BOZZA'
+                    ? 'Mostra tutte le pratiche'
+                    : `Mostra le mie Bozze (${kpis.ownDrafts})`}
+                </span>
+              </button>
+            </section>
+          )}
 
           {/* Search & Official Right-Side Filters Bar */}
           <section className="w-full bg-white border border-slate-200/90 rounded-2xl p-3 flex flex-col md:flex-row md:items-center gap-2.5">
@@ -635,15 +688,17 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
                 className="px-3 py-2 text-xs font-semibold border border-slate-300 rounded-xl bg-white text-[#0B1F42]"
               >
                 <option value="ALL">Tutti gli stati ({companyScopedApps.length})</option>
-                <option value="BOZZA">Salvate (Bozza)</option>
-                <option value="IN_VALUTAZIONE">Inviate per Valutazione</option>
-                <option value="LAVORAZIONE_INTEGRAZIONE">Lavorazione / Integrazione</option>
-                <option value="IN_LAVORAZIONE">— Solo In Lavorazione</option>
-                <option value="INTEGRAZIONE_RICHIESTA">— Solo Integrazione Richiesta</option>
+                <option value="IN_VALUTAZIONE">Inviate a Uff. Finanziamenti (Da Lavorare)</option>
+                <option value="IN_LAVORAZIONE">In Valutazione (Portale Finanziaria)</option>
+                <option value="INTEGRAZIONE_RICHIESTA">Richiesta di Integrazione</option>
                 <option value="APPROVATA">Approvate / Deliberate</option>
+                <option value="LIQUIDATA">Liquidate</option>
                 <option value="ANNULLATA_RESPINTA">Annullate / Respinte</option>
                 <option value="ANNULLATA">— Solo Annullate</option>
                 <option value="RESPINTA">— Solo Respinte</option>
+                {kpis.ownDrafts > 0 && (
+                  <option value="BOZZA">Le mie Bozze personali ({kpis.ownDrafts})</option>
+                )}
               </select>
 
               {scopedCompanies.length === 1 ? (
@@ -734,7 +789,8 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs">
                     {filteredApplications.map((app) => {
-                      const statusMeta = FINANCING_STATUS_META[app.status];
+                      const effectiveStatus = getEffectiveFinancingStatus(app);
+                      const statusMeta = FINANCING_STATUS_META[effectiveStatus];
                       const editable = canUserEditFinancingApplication(userProfile, app);
                       const canReopen = canUserReopenFinancingApplication(userProfile, app);
                       const evaluable =
@@ -935,7 +991,7 @@ export const GestioneFinanziamentiWorkspace: React.FC<GestioneFinanziamentiWorks
                                   type="button"
                                   disabled={reopeningId === app.id}
                                   onClick={() => handleReopenPractice(app)}
-                                  title="Riapri istruttoria in stato 'Inviata per Valutazione' per consentire nuove modifiche"
+                                  title="Riapri istruttoria in stato 'Inviata a Ufficio Finanziamenti (Da Lavorare)' per consentire nuove modifiche"
                                   className="p-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 disabled:opacity-50 text-white transition-colors cursor-pointer"
                                 >
                                   {reopeningId === app.id ? (

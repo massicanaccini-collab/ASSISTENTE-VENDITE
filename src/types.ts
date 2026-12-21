@@ -1149,6 +1149,7 @@ export type FinancingApplicationStatus =
   | 'IN_VALUTAZIONE'
   | 'IN_LAVORAZIONE'
   | 'APPROVATA'
+  | 'LIQUIDATA'
   | 'INTEGRAZIONE_RICHIESTA'
   | 'RESPINTA'
   | 'ANNULLATA';

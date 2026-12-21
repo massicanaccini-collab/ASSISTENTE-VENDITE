@@ -58,16 +58,28 @@ const MAX_FINANCING_FALLBACK_DATA_URL_LEN = 820000;
 
 const FINANCING_APPS_COLLECTION = 'financing_applications';
 const FINANCING_COMMS_COLLECTION = 'financing_communications';
-const ALL_STATUSES: FinancingApplicationStatus[] = [
-  'BOZZA',
+const NON_DRAFT_STATUSES: FinancingApplicationStatus[] = [
   'IN_VALUTAZIONE',
   'IN_LAVORAZIONE',
   'APPROVATA',
+  'LIQUIDATA',
   'INTEGRAZIONE_RICHIESTA',
   'RESPINTA',
   'ANNULLATA',
 ];
 const ALL_COMM_STATUSES: FinancingCommunicationStatus[] = ['NON_LETTA', 'LETTA', 'RISPOSTO'];
+
+/**
+ * Normalizes legacy practices where step "LIQUIDATA" previously kept status "APPROVATA".
+ */
+export function getEffectiveFinancingStatus(
+  app: Pick<FinancingApplicationDoc, 'status' | 'lastStepCode'>
+): FinancingApplicationStatus {
+  if (app.status === 'APPROVATA' && app.lastStepCode === 'LIQUIDATA') {
+    return 'LIQUIDATA';
+  }
+  return app.status;
+}
 
 export const FINANCING_DOCUMENT_CATEGORIES: Array<{
   key: FinancingDocumentCategory;
@@ -138,29 +150,38 @@ export const FINANCING_STATUS_META: Record<
   { label: string; badgeCls: string; description: string }
 > = {
   BOZZA: {
-    label: 'Salvata (Bozza)',
+    label: 'Bozza (Solo Venditore)',
     badgeCls: 'bg-slate-100 text-slate-700 border-slate-300',
-    description: 'Pratica salvata dal venditore: carica i documenti e invia per valutazione.',
+    description:
+      'Bozza personale del venditore: non visibile all’Ufficio Finanziamenti fino all’invio.',
   },
   IN_VALUTAZIONE: {
-    label: 'Inviata per Valutazione',
+    label: 'Inviata a Uff. Finanziamenti',
     badgeCls: 'bg-amber-100 text-amber-900 border-amber-300',
-    description: 'In coda al referente finanziamenti per la verifica e delibera.',
+    description:
+      'Inviata all’Ufficio Finanziamenti da lavorare (in attesa di inserimento nel portale della finanziaria).',
   },
   IN_LAVORAZIONE: {
-    label: 'In Lavorazione',
+    label: 'In Valutazione',
     badgeCls: 'bg-sky-100 text-sky-900 border-sky-300',
-    description: 'Presa in carico dal referente finanziamenti.',
+    description:
+      'Inserita nel portale della finanziaria e attualmente in fase di valutazione da parte della stessa.',
   },
   INTEGRAZIONE_RICHIESTA: {
-    label: 'Integrazione Richiesta',
+    label: 'Richiesta di Integrazione',
     badgeCls: 'bg-orange-100 text-orange-900 border-orange-300',
-    description: 'Richiesta integrazione dati o documenti al venditore.',
+    description:
+      'Valutata dalla finanziaria: richiede un’integrazione documentale o una variazione.',
   },
   APPROVATA: {
     label: 'Approvata / Deliberata',
     badgeCls: 'bg-emerald-100 text-emerald-900 border-emerald-300',
-    description: 'Pratica finanziaria approvata dal referente.',
+    description: 'Pratica finanziaria approvata / deliberata dalla finanziaria.',
+  },
+  LIQUIDATA: {
+    label: 'Liquidata',
+    badgeCls: 'bg-teal-100 text-teal-900 border-teal-300',
+    description: 'Finanziamento perfezionato e liquidato dalla finanziaria.',
   },
   RESPINTA: {
     label: 'Respinta',
@@ -186,27 +207,30 @@ export interface FinancingWorkflowStepDefinition {
 
 export const FINANCING_WORKFLOW_STEPS: FinancingWorkflowStepDefinition[] = [
   {
-    code: 'PRESA_IN_CARICO',
-    label: 'Presa in Carico Back Office',
-    shortLabel: 'Presa in carico',
+    code: 'IN_ISTRUTTORIA_FINANZIARIA',
+    label: 'Inserita nel Portale Finanziaria (In Valutazione)',
+    shortLabel: 'In valutazione finanziaria',
     targetStatus: 'IN_LAVORAZIONE',
-    description: 'La pratica è stata presa in carico dal reparto finanziamenti.',
+    description:
+      'Pratica inserita nel portale della società finanziaria e attualmente in fase di valutazione.',
     tone: 'sky',
   },
   {
-    code: 'IN_ISTRUTTORIA_FINANZIARIA',
-    label: 'Inoltrata alla Finanziaria / In Istruttoria',
-    shortLabel: 'In istruttoria finanziaria',
+    code: 'PRESA_IN_CARICO',
+    label: 'Presa in Carico / In Valutazione Finanziaria',
+    shortLabel: 'Presa in carico',
     targetStatus: 'IN_LAVORAZIONE',
-    description: 'Richiesta caricata sul portale della società finanziaria in attesa di esito.',
+    description:
+      'La pratica è stata presa in carico dall’Ufficio Finanziamenti e inoltrata per valutazione.',
     tone: 'sky',
   },
   {
     code: 'INTEGRAZIONE_DOCUMENTI',
-    label: 'Richiesta Integrazione Documenti / Dati',
-    shortLabel: 'Integrazione richiesta',
+    label: 'Richiesta di Integrazione (Documenti / Variazione)',
+    shortLabel: 'Richiesta di integrazione',
     targetStatus: 'INTEGRAZIONE_RICHIESTA',
-    description: 'Servono documenti aggiuntivi o chiarimenti dal venditore / cliente.',
+    description:
+      'Pratica valutata dalla finanziaria: richiesta integrazione documentale o variazione dati/piano.',
     requireComment: true,
     tone: 'amber',
   },
@@ -230,7 +254,7 @@ export const FINANCING_WORKFLOW_STEPS: FinancingWorkflowStepDefinition[] = [
     code: 'LIQUIDATA',
     label: 'Pratica Liquidata',
     shortLabel: 'Liquidata',
-    targetStatus: 'APPROVATA',
+    targetStatus: 'LIQUIDATA',
     description: 'Finanziamento perfezionato e liquidato dalla finanziaria.',
     tone: 'emerald',
   },
@@ -535,21 +559,56 @@ export function subscribeFinancingApplications(
     isPalmucciEval ||
     isNuova4mEval;
 
+  const actor = resolveActor(userProfile);
+
   if (isGlobalReader) {
-    const q = query(colRef, where('status', 'in', ALL_STATUSES));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const items = snap.docs
-          .map((d) => d.data() as FinancingApplicationDoc)
-          .sort((a, b) => appTimestampMs(b) - appTimestampMs(a));
-        onUpdate(items);
-      },
-      (err) => onError?.(err)
+    const globalBuckets = new Map<string, FinancingApplicationDoc[]>();
+    const emitGlobal = () => {
+      const dedup = new Map<string, FinancingApplicationDoc>();
+      globalBuckets.forEach((list) => {
+        list.forEach((item) => dedup.set(item.id, item));
+      });
+      const items = Array.from(dedup.values())
+        .filter((item) => item.status !== 'BOZZA' || item.sellerUid === actor.uid)
+        .sort((a, b) => appTimestampMs(b) - appTimestampMs(a));
+      onUpdate(items);
+    };
+    const globalUnsubs: Unsubscribe[] = [];
+    const qNonDrafts = query(colRef, where('status', 'in', NON_DRAFT_STATUSES));
+    globalUnsubs.push(
+      onSnapshot(
+        qNonDrafts,
+        (snap) => {
+          globalBuckets.set(
+            'all_submitted',
+            snap.docs.map((d) => d.data() as FinancingApplicationDoc)
+          );
+          emitGlobal();
+        },
+        (err) => onError?.(err)
+      )
     );
+    if (actor.uid) {
+      const qOwnGlobal = query(colRef, where('sellerUid', '==', actor.uid));
+      globalUnsubs.push(
+        onSnapshot(
+          qOwnGlobal,
+          (snap) => {
+            globalBuckets.set(
+              'own_global',
+              snap.docs.map((d) => d.data() as FinancingApplicationDoc)
+            );
+            emitGlobal();
+          },
+          (err) => onError?.(err)
+        )
+      );
+    }
+    return () => {
+      globalUnsubs.forEach((fn) => fn());
+    };
   }
 
-  const actor = resolveActor(userProfile);
   const isPureNuovoManager =
     !isPalmucciEval &&
     !isNuova4mEval &&
@@ -570,6 +629,7 @@ export function subscribeFinancingApplications(
         if (isNuova4mScoped && item.company !== 'NUOVA 4M SRL') return false;
         if (isPalmucciScoped && item.company === 'NUOVA 4M SRL') return false;
         const isOwn = item.sellerUid === actor.uid;
+        if (item.status === 'BOZZA' && !isOwn) return false;
         if (isOwn) return true;
         const isUsedVehicle = (item.payload?.veicoloTipo || '').toUpperCase().includes('USAT');
         if (isPureNuovoManager && isUsedVehicle) return false;
@@ -712,7 +772,7 @@ export function buildDisplayTimelineEvents(
       id: `legacy_submitted_${application.id}`,
       applicationId: application.id,
       stepCode: 'INVIATA_VALUTAZIONE',
-      stepLabel: 'Inviata per Valutazione al Back Office',
+      stepLabel: 'Inviata a Ufficio Finanziamenti (Da Lavorare)',
       previousStatus: 'BOZZA',
       newStatus: 'IN_VALUTAZIONE',
       comment: '',
@@ -726,22 +786,25 @@ export function buildDisplayTimelineEvents(
   }
 
   if (!hasAnyEvaluatorEvent && application.evaluatedAt) {
+    const effectiveStatus = getEffectiveFinancingStatus(application);
     combined.push({
       id: `legacy_evaluated_${application.id}`,
       applicationId: application.id,
       stepCode:
-        application.status === 'APPROVATA'
-          ? 'APPROVATA_DELIBERATA'
-          : application.status === 'RESPINTA'
-            ? 'RESPINTA'
-            : application.status === 'ANNULLATA'
-              ? 'ANNULLATA'
-              : application.status === 'INTEGRAZIONE_RICHIESTA'
-                ? 'INTEGRAZIONE_DOCUMENTI'
-                : 'PRESA_IN_CARICO',
-      stepLabel: FINANCING_STATUS_META[application.status]?.label || application.status,
+        effectiveStatus === 'LIQUIDATA'
+          ? 'LIQUIDATA'
+          : effectiveStatus === 'APPROVATA'
+            ? 'APPROVATA_DELIBERATA'
+            : effectiveStatus === 'RESPINTA'
+              ? 'RESPINTA'
+              : effectiveStatus === 'ANNULLATA'
+                ? 'ANNULLATA'
+                : effectiveStatus === 'INTEGRAZIONE_RICHIESTA'
+                  ? 'INTEGRAZIONE_DOCUMENTI'
+                  : 'IN_ISTRUTTORIA_FINANZIARIA',
+      stepLabel: FINANCING_STATUS_META[effectiveStatus]?.label || effectiveStatus,
       previousStatus: 'IN_VALUTAZIONE',
-      newStatus: application.status,
+      newStatus: effectiveStatus,
       comment: application.evaluatorNotes || '',
       numeroContrattoFinanziamento: application.numeroContrattoFinanziamento || '',
       actorUid: application.evaluatedByUid || '',
@@ -1208,8 +1271,8 @@ export async function submitFinancingApplicationForEvaluation(
   const sellerEmail = (application.sellerEmail || actor.email).trim().toLowerCase().slice(0, 254);
   const stepLabel =
     application.status === 'IN_VALUTAZIONE'
-      ? 'Modifiche salvate e reinviata per valutazione'
-      : 'Inviata per Valutazione al Back Office';
+      ? 'Modifiche salvate e reinviata a Ufficio Finanziamenti'
+      : 'Inviata a Ufficio Finanziamenti (Da Lavorare)';
   const eventId = generateId('ftim');
 
   const timelineEvent: FinancingTimelineEventDoc = {

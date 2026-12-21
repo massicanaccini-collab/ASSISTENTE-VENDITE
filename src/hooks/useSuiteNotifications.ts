@@ -16,6 +16,7 @@ import {
 } from '../services/backOfficeMessageService';
 import {
   canUserEvaluateFinancingApplication,
+  getEffectiveFinancingStatus,
   subscribeFinancingApplications,
   subscribeFinancingCommunications,
 } from '../services/financingApplicationService';
@@ -417,7 +418,9 @@ export function useSuiteNotifications({
       const isEvaluator = canUserEvaluateFinancingApplication(userProfile, f.company);
       const summaryLine = `${f.protocollo} · ${f.clienteLabel} · ${f.veicoloLabel}`;
 
-      if (f.status === 'IN_VALUTAZIONE' && isEvaluator) {
+      const effectiveStatus = getEffectiveFinancingStatus(f);
+
+      if (effectiveStatus === 'IN_VALUTAZIONE' && isEvaluator) {
         items.push({
           id: `fin-eval-${f.id}`,
           signature: `fin:eval:${f.id}:${timestampToMillis(f.submittedAt) || ts}`,
@@ -425,12 +428,12 @@ export function useSuiteNotifications({
           priority: 'urgent',
           module: 'gestione_finanziamenti',
           moduleLabel: 'Gestione Finanziamenti',
-          title: `Pratica finanziamento da valutare: ${f.protocollo}`,
+          title: `Pratica da lavorare in Uff. Finanziamenti: ${f.protocollo}`,
           subtitle: `${f.clienteLabel} (${f.societa}) · ${f.totalDocsCount} documenti · Venditore: ${f.sellerName}`,
           timestampMs: ts,
           read: false,
         });
-      } else if (f.status === 'INTEGRAZIONE_RICHIESTA' && isOwn) {
+      } else if (effectiveStatus === 'INTEGRAZIONE_RICHIESTA' && isOwn) {
         items.push({
           id: `fin-integ-${f.id}`,
           signature: `fin:integ:${f.id}:${timestampToMillis(f.evaluatedAt) || ts}`,
@@ -438,37 +441,41 @@ export function useSuiteNotifications({
           priority: 'urgent',
           module: 'gestione_finanziamenti',
           moduleLabel: 'Gestione Finanziamenti',
-          title: `Integrazione finanziamento richiesta: ${f.protocollo}`,
+          title: `Richiesta integrazione finanziamento: ${f.protocollo}`,
           subtitle: f.evaluatorNotes
             ? `${f.clienteLabel} — ${f.evaluatorNotes}`
-            : `${summaryLine} · Verifica richiesta del referente`,
+            : `${summaryLine} · Verifica richiesta della finanziaria`,
           timestampMs: ts,
           read: false,
         });
       } else if (
         isRecent &&
         isOwn &&
-        (f.status === 'APPROVATA' ||
-          f.status === 'RESPINTA' ||
-          f.status === 'ANNULLATA' ||
-          f.status === 'IN_LAVORAZIONE')
+        (effectiveStatus === 'APPROVATA' ||
+          effectiveStatus === 'LIQUIDATA' ||
+          effectiveStatus === 'RESPINTA' ||
+          effectiveStatus === 'ANNULLATA' ||
+          effectiveStatus === 'IN_LAVORAZIONE')
       ) {
-        const sig = `fin:status:${f.id}:${f.status}:${timestampToMillis(f.lastStepAt || f.evaluatedAt) || ts}`;
+        const sig = `fin:status:${f.id}:${effectiveStatus}:${timestampToMillis(f.lastStepAt || f.evaluatedAt) || ts}`;
         items.push({
           id: `fin-status-${f.id}`,
           signature: sig,
           kind: 'news',
-          priority: f.status === 'RESPINTA' || f.status === 'ANNULLATA' ? 'urgent' : 'normal',
+          priority:
+            effectiveStatus === 'RESPINTA' || effectiveStatus === 'ANNULLATA' ? 'urgent' : 'normal',
           module: 'gestione_finanziamenti',
           moduleLabel: 'Gestione Finanziamenti',
           title:
-            f.status === 'APPROVATA'
-              ? `Finanziamento approvato: ${f.protocollo}`
-              : f.status === 'RESPINTA'
-                ? `Finanziamento respinto: ${f.protocollo}`
-                : f.status === 'ANNULLATA'
-                  ? `Finanziamento annullato: ${f.protocollo}`
-                  : `Finanziamento in lavorazione: ${f.protocollo}`,
+            effectiveStatus === 'LIQUIDATA'
+              ? `Finanziamento liquidato: ${f.protocollo}`
+              : effectiveStatus === 'APPROVATA'
+                ? `Finanziamento approvato / deliberato: ${f.protocollo}`
+                : effectiveStatus === 'RESPINTA'
+                  ? `Finanziamento respinto: ${f.protocollo}`
+                  : effectiveStatus === 'ANNULLATA'
+                    ? `Finanziamento annullato: ${f.protocollo}`
+                    : `Finanziamento in valutazione presso la finanziaria: ${f.protocollo}`,
           subtitle:
             f.lastStepComment || f.evaluatorNotes
               ? `${f.clienteLabel} · ${f.lastStepComment || f.evaluatorNotes}`
