@@ -57,6 +57,7 @@ const VALID_SUITE_ROLES: SuiteRole[] = [
   'addetto_ritiro_permute',
   'resp_vendite_palmucci',
   'resp_vendite_nuova4m',
+  'resp_veicoli_commerciali_palmucci',
   'resp_nuovo',
   'resp_usato',
   'resp_nuovo_nuova4m',
@@ -909,6 +910,180 @@ export async function cleanupRemovedTestSellerCanaccini(
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'users/cleanup_test_seller');
     return { removedUsers, removedInvites, cleanedTargetDocs };
+  }
+}
+
+const ASSIGN_ALONGI_COMMERCIALI_KEY = 'palmucci_assign_alongi_commerciali_v1';
+
+/**
+ * One-time idempotent admin migration that links Andrea Alongi to the new
+ * `resp_veicoli_commerciali_palmucci` role across users, staff_directory,
+ * and role_invites, and initializes the default WhatsApp reminder contact
+ * (`393349930097`) for Palmucci Veicoli Commerciali if missing.
+ */
+export async function assignAndreaAlongiCommercialiRole(
+  currentProfile: UserProfileDoc
+): Promise<{ updatedUsers: number; updatedInvites: number }> {
+  const currentUser = auth.currentUser;
+  if (
+    !currentUser ||
+    !currentProfile.active ||
+    currentProfile.role !== 'admin' ||
+    !isBootstrappedAdminEmail(currentProfile.email)
+  ) {
+    return { updatedUsers: 0, updatedInvites: 0 };
+  }
+
+  try {
+    if (
+      typeof window !== 'undefined' &&
+      window.localStorage.getItem(ASSIGN_ALONGI_COMMERCIALI_KEY) === 'done'
+    ) {
+      return { updatedUsers: 0, updatedInvites: 0 };
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+
+  const isAlongiMatch = (displayName?: string | null, email?: string | null): boolean => {
+    const n = String(displayName || '').trim().toLowerCase();
+    const e = String(email || '').trim().toLowerCase();
+    return n.includes('alongi') || e.includes('alongi');
+  };
+
+  let updatedUsers = 0;
+  let updatedInvites = 0;
+  let foundAlongiUid = '';
+  const defaultCommercialApps: SuiteAppId[] = [
+    'assistente_nuovo',
+    'assistente_usato',
+    'certificazione_vgf',
+    'certificazione_permuta',
+  ];
+
+  try {
+    const [usersSnap, staffSnap, invitesSnap, waCommercialSnap] = await Promise.all([
+      getDocs(collection(db, 'users')),
+      getDocs(collection(db, 'staff_directory')),
+      getDocs(collection(db, 'role_invites')),
+      getDoc(doc(db, 'whatsapp_confermatori', 'palmucci_commerciali')),
+    ]);
+
+    const writeOps: Promise<void>[] = [];
+    const matchedUids = new Set<string>();
+
+    usersSnap.docs.forEach((d) => {
+      const data = d.data() as Record<string, unknown>;
+      const email = String(data.email || '').trim().toLowerCase();
+      const displayName = String(data.displayName || '').trim();
+      const role = String(data.role || '').trim();
+      if (d.id === currentUser.uid || isBootstrappedAdminEmail(email) || role === 'admin') {
+        return;
+      }
+      if (isAlongiMatch(displayName, email)) {
+        matchedUids.add(d.id);
+        if (!foundAlongiUid) foundAlongiUid = d.id;
+        const existingApps = Array.isArray(data.allowedApps)
+          ? (data.allowedApps as SuiteAppId[])
+          : [];
+        const mergedApps = sanitizeAllowedApps([...existingApps, ...defaultCommercialApps]);
+        if (
+          role !== 'resp_veicoli_commerciali_palmucci' ||
+          data.active !== true ||
+          mergedApps.length !== existingApps.length
+        ) {
+          updatedUsers += 1;
+          writeOps.push(
+            updateDoc(d.ref, {
+              role: 'resp_veicoli_commerciali_palmucci',
+              allowedApps: mergedApps,
+              active: true,
+              updatedAt: serverTimestamp(),
+            })
+          );
+        }
+      }
+    });
+
+    staffSnap.docs.forEach((d) => {
+      const data = d.data() as Record<string, unknown>;
+      const displayName = String(data.displayName || '').trim();
+      const role = String(data.role || '').trim();
+      if (d.id === currentUser.uid || role === 'admin') {
+        return;
+      }
+      if (matchedUids.has(d.id) || isAlongiMatch(displayName)) {
+        if (!foundAlongiUid) foundAlongiUid = d.id;
+        if (role !== 'resp_veicoli_commerciali_palmucci' || data.active !== true) {
+          writeOps.push(
+            updateDoc(d.ref, {
+              role: 'resp_veicoli_commerciali_palmucci',
+              active: true,
+              updatedAt: serverTimestamp(),
+            })
+          );
+        }
+      }
+    });
+
+    invitesSnap.docs.forEach((d) => {
+      const data = d.data() as Record<string, unknown>;
+      const email = String(data.email || '').trim().toLowerCase();
+      const displayName = String(data.displayName || '').trim();
+      const role = String(data.role || '').trim();
+      if (isBootstrappedAdminEmail(email) || role === 'admin') {
+        return;
+      }
+      if (isAlongiMatch(displayName, email)) {
+        const existingApps = Array.isArray(data.allowedApps)
+          ? (data.allowedApps as SuiteAppId[])
+          : [];
+        const mergedApps = sanitizeAllowedApps([...existingApps, ...defaultCommercialApps]);
+        if (
+          role !== 'resp_veicoli_commerciali_palmucci' ||
+          mergedApps.length !== existingApps.length
+        ) {
+          updatedInvites += 1;
+          writeOps.push(
+            updateDoc(d.ref, {
+              role: 'resp_veicoli_commerciali_palmucci',
+              allowedApps: mergedApps,
+              updatedAt: serverTimestamp(),
+            })
+          );
+        }
+      }
+    });
+
+    if (!waCommercialSnap.exists()) {
+      writeOps.push(
+        setDoc(doc(db, 'whatsapp_confermatori', 'palmucci_commerciali'), {
+          side: 'palmucci_commerciali',
+          responsabileUid: foundAlongiUid || currentUser.uid,
+          responsabileNome: 'Andrea Alongi',
+          telefono: '393349930097',
+          updatedByUid: currentUser.uid,
+          updatedAt: serverTimestamp(),
+        })
+      );
+    }
+
+    if (writeOps.length > 0) {
+      await Promise.all(writeOps);
+    }
+
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(ASSIGN_ALONGI_COMMERCIALI_KEY, 'done');
+      }
+    } catch {
+      // Ignore storage write errors
+    }
+
+    return { updatedUsers, updatedInvites };
+  } catch {
+    // Non-blocking background sync (may run before rules are refreshed)
+    return { updatedUsers, updatedInvites };
   }
 }
 

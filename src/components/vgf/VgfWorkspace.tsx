@@ -17,6 +17,9 @@ import {
 import {
   NUOVA_4M_BACKUP_CERTIFIER_EMAIL,
   NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
+  PALMUCCI_COMMERCIAL_CERTIFIER_EMAIL,
+  PALMUCCI_COMMERCIAL_CERTIFIER_NAME,
+  PALMUCCI_COMMERCIAL_DEFAULT_WHATSAPP,
   TRADE_IN_COMPANIES,
   VGF_STATUS_META,
   VGF_TYPE_META,
@@ -27,6 +30,8 @@ import {
   isNuova4mBackupCertifierEmail,
   isNuova4mOnlyProfile,
   isNuova4mPrimaryCertifierEmail,
+  isPalmucciCommercialBrand,
+  isPalmucciCommercialCertifierProfile,
   isPalmucciTradeInPrimaryCertifierEmail,
 } from '../../constants/packages';
 import { isBootstrappedAdminEmail } from '../../services/firestoreService';
@@ -51,6 +56,7 @@ import type {
   VgfType,
 } from '../../types';
 import { computeVgfKmTotali, formatEuro, formatItalianNumber } from '../../utils/currency';
+import { buildCertificationDeepLink } from '../../utils/deepLink';
 import { downloadVgfCertificatePdf } from '../../utils/pdfGenerator';
 import { BuybackPactModal } from './BuybackPactModal';
 import { VgfDetailModal } from './VgfDetailModal';
@@ -97,6 +103,7 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
   const [waContacts, setWaContacts] = useState<VgfWhatsAppContactsMap>({
     nuovo: null,
     usato: null,
+    palmucci_commerciali: null,
     nuova4m_muffi: null,
     nuova4m_parenti: null,
   });
@@ -105,6 +112,8 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
   const [waNuovoTel, setWaNuovoTel] = useState('');
   const [waUsatoNome, setWaUsatoNome] = useState('');
   const [waUsatoTel, setWaUsatoTel] = useState('');
+  const [waCommercialiNome, setWaCommercialiNome] = useState(PALMUCCI_COMMERCIAL_CERTIFIER_NAME);
+  const [waCommercialiTel, setWaCommercialiTel] = useState(PALMUCCI_COMMERCIAL_DEFAULT_WHATSAPP);
   const [waMuffiNome, setWaMuffiNome] = useState('Maurizio Muffi');
   const [waMuffiTel, setWaMuffiTel] = useState('');
   const [waParentiNome, setWaParentiNome] = useState('Massimiliano Parenti');
@@ -134,6 +143,8 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
     isAdmin ||
     (userProfile.role === 'resp_usato' && !isNuova4mUser) ||
     isPalmucciTradeInPrimaryCertifierEmail(userProfile.email);
+  const canEditWaCommerciali =
+    isAdmin || (!isNuova4mUser && isPalmucciCommercialCertifierProfile(userProfile));
   const canEditWaMuffi =
     isAdmin ||
     isNuova4mPrimaryCertifierEmail(userProfile.email) ||
@@ -142,7 +153,12 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
     isAdmin ||
     isNuova4mBackupCertifierEmail(userProfile.email) ||
     userProfile.role === 'resp_nuovo_nuova4m';
-  const canOpenWaModal = canEditWaNuovo || canEditWaUsato || canEditWaMuffi || canEditWaParenti;
+  const canOpenWaModal =
+    canEditWaNuovo ||
+    canEditWaUsato ||
+    canEditWaCommerciali ||
+    canEditWaMuffi ||
+    canEditWaParenti;
 
   useEffect(() => {
     setLoading(true);
@@ -169,6 +185,12 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
       setWaNuovoTel(res.nuovo?.telefono || '');
       setWaUsatoNome(res.usato?.responsabileNome || '');
       setWaUsatoTel(res.usato?.telefono || '');
+      setWaCommercialiNome(
+        res.palmucci_commerciali?.responsabileNome || PALMUCCI_COMMERCIAL_CERTIFIER_NAME
+      );
+      setWaCommercialiTel(
+        res.palmucci_commerciali?.telefono || PALMUCCI_COMMERCIAL_DEFAULT_WHATSAPP
+      );
       setWaMuffiNome(res.nuova4m_muffi?.responsabileNome || 'Maurizio Muffi');
       setWaMuffiTel(res.nuova4m_muffi?.telefono || '');
       setWaParentiNome(res.nuova4m_parenti?.responsabileNome || 'Massimiliano Parenti');
@@ -304,6 +326,15 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
           responsabileUid: userProfile.uid,
           responsabileNome: waUsatoNome || 'Responsabile Usato',
           telefono: waUsatoTel,
+          actorUid: userProfile.uid,
+        });
+      }
+      if (canEditWaCommerciali) {
+        await saveWhatsAppContact({
+          side: 'palmucci_commerciali',
+          responsabileUid: userProfile.uid,
+          responsabileNome: waCommercialiNome || PALMUCCI_COMMERCIAL_CERTIFIER_NAME,
+          telefono: waCommercialiTel || PALMUCCI_COMMERCIAL_DEFAULT_WHATSAPP,
           actorUid: userProfile.uid,
         });
       }
@@ -783,6 +814,45 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="inline-flex items-center gap-1.5">
+                          {(() => {
+                            const isPalmucciCommPending =
+                              req.azienda !== 'NUOVA 4M SRL' &&
+                              isPalmucciCommercialBrand(req.marca) &&
+                              !req.congelato &&
+                              req.stato !== 'CERTIFICATO' &&
+                              req.stato !== 'RESPINTO' &&
+                              !nuovoOk;
+                            const commPhone = (
+                              waContacts.palmucci_commerciali?.telefono ||
+                              PALMUCCI_COMMERCIAL_DEFAULT_WHATSAPP
+                            ).replace(/[^\d]/g, '');
+                            if (!isPalmucciCommPending || !commPhone) return null;
+                            const normalizedPhone =
+                              commPhone.startsWith('39') || commPhone.length > 10
+                                ? commPhone
+                                : `39${commPhone}`;
+                            const waText = [
+                              `${getSuiteCompanyMeta(req.azienda).label} - Sollecito firma VGF Veicoli Commerciali (${req.protocollo}):`,
+                              `Cliente: ${req.clienteNome}`,
+                              `Veicolo: ${req.marca} ${req.modello}`,
+                              `VGF proposto: ${formatEuro(req.vgfProposto)}`,
+                              '',
+                              'Apri e certifica direttamente da telefono:',
+                              buildCertificationDeepLink('vgf', req.id),
+                            ].join('\n');
+                            return (
+                              <a
+                                href={`https://wa.me/${normalizedPhone}?text=${encodeURIComponent(waText)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Sollecita Andrea Alongi (Veicoli Commerciali) su WhatsApp"
+                                className="inline-flex items-center gap-1 px-2 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-[11px] font-semibold"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                WA Alongi
+                              </a>
+                            );
+                          })()}
                           <button
                             type="button"
                             onClick={() => setSelectedRequestId(req.id)}
@@ -976,6 +1046,33 @@ export const VgfWorkspace: React.FC<VgfWorkspaceProps> = ({
                       value={waUsatoTel}
                       onChange={(e) => setWaUsatoTel(e.target.value)}
                       placeholder="+39 333 7654321"
+                      maxLength={32}
+                      className="px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {canEditWaCommerciali && (
+                <div className="p-4 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-3">
+                  <div className="text-xs font-bold text-[#0B1F42]">
+                    Dott. M. Palmucci S.p.A. — Resp. Veicoli Commerciali · Andrea Alongi (
+                    {PALMUCCI_COMMERCIAL_CERTIFIER_EMAIL})
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input
+                      type="text"
+                      value={waCommercialiNome}
+                      onChange={(e) => setWaCommercialiNome(e.target.value)}
+                      placeholder="Andrea Alongi"
+                      maxLength={120}
+                      className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+                    />
+                    <input
+                      type="tel"
+                      value={waCommercialiTel}
+                      onChange={(e) => setWaCommercialiTel(e.target.value)}
+                      placeholder="393349930097"
                       maxLength={32}
                       className="px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg"
                     />

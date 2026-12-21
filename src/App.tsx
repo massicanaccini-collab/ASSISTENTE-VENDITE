@@ -71,6 +71,7 @@ import {
 import { auth } from './firebase';
 import { canAccessBackOfficeSales } from './services/backOfficeSalesService';
 import {
+  assignAndreaAlongiCommercialiRole,
   cleanupRemovedTestSellerCanaccini,
   deleteFinancingTableRowAdmin,
   isBootstrappedAdminEmail,
@@ -292,6 +293,7 @@ function SuiteMadreShell() {
         isDirettoreAmministrativo ||
         userProfile.role === 'resp_vendite_palmucci' ||
         userProfile.role === 'resp_vendite_nuova4m' ||
+        userProfile.role === 'resp_veicoli_commerciali_palmucci' ||
         userProfile.role === 'resp_nuovo' ||
         userProfile.role === 'resp_usato' ||
         userProfile.role === 'resp_nuovo_nuova4m' ||
@@ -318,11 +320,12 @@ function SuiteMadreShell() {
   const canUseManuale = Boolean(userProfile?.active && !isReferenteBdc && !isAddettoRitiroPermute);
   const canUseBackOfficeSales = canAccessBackOfficeSales(userProfile);
 
-  // One-time guarded cleanup of the removed "Canaccini Massimiliano" test seller account
+  // One-time guarded cleanup of removed test seller & auto-assignment of Andrea Alongi Commerciali role
   useEffect(() => {
     if (!isOwnerAdmin || !userProfile?.active || testSellerCleanupRef.current) return;
     testSellerCleanupRef.current = true;
     cleanupRemovedTestSellerCanaccini(userProfile).catch(() => {});
+    assignAndreaAlongiCommercialiRole(userProfile).catch(() => {});
   }, [isOwnerAdmin, userProfile]);
 
   // Force Addetto Ritiro Permute directly onto Certificazione Permuta

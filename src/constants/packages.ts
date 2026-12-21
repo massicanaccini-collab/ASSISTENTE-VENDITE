@@ -146,6 +146,15 @@ export const SUITE_ROLE_META: Record<
     defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
     defaultCanManageExcel: false,
   },
+  resp_veicoli_commerciali_palmucci: {
+    role: 'resp_veicoli_commerciali_palmucci',
+    label: 'Resp. Vendite Veicoli Commerciali Palmucci S.p.A.',
+    shortLabel: 'Resp. Commerciali Palmucci',
+    description:
+      'Responsabile Vendite Veicoli Commerciali Palmucci S.p.A. (Fiat Professional e Peugeot Professional): certifica Riepiloghi Sconti e VGF (insieme al Resp. Usato Palmucci) per i veicoli commerciali e mantiene i propri obiettivi F&I nell’elenco venditori.',
+    defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
+    defaultCanManageExcel: false,
+  },
   resp_vendite_nuova4m: {
     role: 'resp_vendite_nuova4m',
     label: 'Resp. Vendite Nuova 4M S.r.l.',
@@ -269,6 +278,7 @@ export const SUITE_ROLE_ORDER: SuiteRole[] = [
   'venditore_usato',
   'venditore',
   'resp_vendite_palmucci',
+  'resp_veicoli_commerciali_palmucci',
   'resp_vendite_nuova4m',
   'resp_nuovo',
   'resp_usato',
@@ -342,6 +352,10 @@ export function isRespVenditePalmucciRole(role?: SuiteRole | null): boolean {
   return role === 'resp_vendite_palmucci';
 }
 
+export function isRespVeicoliCommercialiPalmucciRole(role?: SuiteRole | null): boolean {
+  return role === 'resp_veicoli_commerciali_palmucci';
+}
+
 export function isRespVenditeNuova4mRole(role?: SuiteRole | null): boolean {
   return role === 'resp_vendite_nuova4m';
 }
@@ -365,6 +379,7 @@ export function isRespUsatoNuova4mRole(role?: SuiteRole | null): boolean {
 export function isAnySalesManagerRole(role?: SuiteRole | null): boolean {
   return (
     role === 'resp_vendite_palmucci' ||
+    role === 'resp_veicoli_commerciali_palmucci' ||
     role === 'resp_vendite_nuova4m' ||
     role === 'resp_nuovo' ||
     role === 'resp_usato' ||
@@ -389,6 +404,7 @@ export function getBrandTeamFromRole(role?: SuiteRole | null): FiBrandTeam {
   if (
     role === 'venditore_palmucci' ||
     role === 'resp_vendite_palmucci' ||
+    role === 'resp_veicoli_commerciali_palmucci' ||
     role === 'resp_nuovo' ||
     role === 'resp_usato'
   ) {
@@ -425,7 +441,10 @@ export function getUserFiPerformanceScope(
   ) {
     return 'ALL_GROUP';
   }
-  if (isAnySellerRole(profile.role)) {
+  if (
+    isAnySellerRole(profile.role) ||
+    profile.role === 'resp_veicoli_commerciali_palmucci'
+  ) {
     return 'SELF_SELLER';
   }
   if (
@@ -1074,6 +1093,38 @@ export const RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL = 'stefano.palmucci@palmuc
 export const RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL = 'maurizio.muffi@nuova4m.it';
 export const RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL = 'massimiliano.parenti@palmucci.it';
 
+// ============================================================================
+// Veicoli Commerciali Palmucci S.p.A. (Fiat Professional & Peugeot Professional)
+// Certificatore primario: Andrea Alongi · Alternativa: Simone Petroni
+// ============================================================================
+export const PALMUCCI_COMMERCIAL_CERTIFIER_NAME = 'Andrea Alongi';
+export const PALMUCCI_COMMERCIAL_CERTIFIER_EMAIL = 'andrea.alongi@palmucci.it';
+export const PALMUCCI_COMMERCIAL_DEFAULT_WHATSAPP = '393349930097';
+
+export function isPalmucciCommercialBrand(marca?: string | null): boolean {
+  const norm = String(marca || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, ' ');
+  if (!norm) return false;
+  return /\bFIAT\s+PROF/.test(norm) || /\bPEUGEOT\s+PROF/.test(norm);
+}
+
+export function isPalmucciCommercialCertifierEmail(email?: string | null): boolean {
+  const normalized = (email ?? '').trim().toLowerCase();
+  if (!normalized) return false;
+  return normalized === PALMUCCI_COMMERCIAL_CERTIFIER_EMAIL || normalized.includes('alongi');
+}
+
+export function isPalmucciCommercialCertifierProfile(
+  profile?: { role?: SuiteRole | null; email?: string | null; displayName?: string | null } | null
+): boolean {
+  if (!profile) return false;
+  if (profile.role === 'resp_veicoli_commerciali_palmucci') return true;
+  if (isPalmucciCommercialCertifierEmail(profile.email)) return true;
+  return false;
+}
+
 export function isRiepilogoPalmucciPrimaryCertifierEmail(email?: string | null): boolean {
   return (email ?? '').trim().toLowerCase() === RIEPILOGO_PALMUCCI_PRIMARY_CERTIFIER_EMAIL;
 }
@@ -1131,6 +1182,7 @@ export function isStrictlyUsatoCertifierEmail(email?: string | null): boolean {
 export function isAnyRiepilogoCertifierEmail(email?: string | null): boolean {
   return (
     isRiepilogoPalmucciCertifierEmail(email) ||
+    isPalmucciCommercialCertifierEmail(email) ||
     isRiepilogoNuova4mCertifierEmail(email) ||
     isAnyRiepilogoUsatoCertifierEmail(email) ||
     isRiepilogoUsedCertifierEmail(email)
@@ -1144,13 +1196,22 @@ export function isAnyRiepilogoApproverEmail(email?: string | null): boolean {
 export function canEmailCertifyRiepilogoForCompany(
   email: string | null | undefined,
   company: TradeInCompany,
-  tipoVettura?: 'NUOVA' | 'KMZERO' | 'USATO' | ''
+  tipoVettura?: 'NUOVA' | 'KMZERO' | 'USATO' | '',
+  marca?: string | null
 ): boolean {
   if (company === 'NUOVA 4M SRL') {
     // Per Nuova 4M S.r.l. la firma principale (Resp. Nuovo / Direzione) è SEMPRE di Massimiliano Parenti.
     // Quando c'è usato (pratica USATO oppure Nuovo/Km0 con permuta di valore) si aggiunge la firma obbligatoria
     // lato Usato di Maurizio Muffi (gestita tramite canEmailCertifyRiepilogoUsedForCompany).
     return isRiepilogoNuova4mCertifierEmail(email);
+  }
+  if (isPalmucciCommercialBrand(marca)) {
+    // Per Palmucci S.p.A. / S.r.l. Veicoli Commerciali (Fiat Professional / Peugeot Professional):
+    // certifica Andrea Alongi oppure, in sua assenza, Simone Petroni.
+    return (
+      isPalmucciCommercialCertifierEmail(email) ||
+      isRiepilogoPalmucciPrimaryCertifierEmail(email)
+    );
   }
   if (tipoVettura === 'USATO') {
     return isRiepilogoUsatoPalmucciCertifierEmail(email);
@@ -1161,13 +1222,16 @@ export function canEmailCertifyRiepilogoForCompany(
 export function canEmailCertifyRiepilogoUsedForCompany(
   email: string | null | undefined,
   company: TradeInCompany,
-  tipoVettura?: 'NUOVA' | 'KMZERO' | 'USATO' | ''
+  tipoVettura?: 'NUOVA' | 'KMZERO' | 'USATO' | '',
+  marca?: string | null
 ): boolean {
   if (company === 'NUOVA 4M SRL') {
     return isRiepilogoUsatoNuova4mPrimaryCertifierEmail(email);
   }
   if (tipoVettura === 'USATO') {
-    return false;
+    // Per Palmucci Usato Veicoli Commerciali (Fiat Professional / Peugeot Professional):
+    // doppia certificazione con Resp. Usato Palmucci (Stefano Palmucci / alt. Christian Mendola).
+    return isPalmucciCommercialBrand(marca) ? isRiepilogoUsedCertifierEmail(email) : false;
   }
   return isRiepilogoUsedCertifierEmail(email);
 }
@@ -1311,6 +1375,7 @@ export function isPalmucciOnlyProfile(
   if (
     profile.role === 'back_office_palmucci' ||
     profile.role === 'resp_vendite_palmucci' ||
+    profile.role === 'resp_veicoli_commerciali_palmucci' ||
     profile.role === 'resp_nuovo' ||
     profile.role === 'resp_usato'
   ) {
@@ -1319,6 +1384,7 @@ export function isPalmucciOnlyProfile(
   return (
     isPalmucciTradeInCertifierEmail(profile.email) ||
     isRiepilogoPalmucciCertifierEmail(profile.email) ||
+    isPalmucciCommercialCertifierEmail(profile.email) ||
     isFinancingPalmucciEvaluatorEmail(profile.email)
   );
 }

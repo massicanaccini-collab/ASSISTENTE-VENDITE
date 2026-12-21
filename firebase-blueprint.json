@@ -32,6 +32,7 @@
             "venditore_usato",
             "resp_vendite_palmucci",
             "resp_vendite_nuova4m",
+            "resp_veicoli_commerciali_palmucci",
             "resp_nuovo",
             "resp_usato",
             "resp_nuovo_nuova4m",
@@ -123,6 +124,7 @@
             "venditore_usato",
             "resp_vendite_palmucci",
             "resp_vendite_nuova4m",
+            "resp_veicoli_commerciali_palmucci",
             "resp_nuovo",
             "resp_usato",
             "resp_nuovo_nuova4m",
@@ -193,6 +195,7 @@
             "venditore_usato",
             "resp_vendite_palmucci",
             "resp_vendite_nuova4m",
+            "resp_veicoli_commerciali_palmucci",
             "resp_nuovo",
             "resp_usato",
             "resp_nuovo_nuova4m",
@@ -773,6 +776,11 @@
             "venditore",
             "venditore_nuovo",
             "venditore_usato",
+            "venditore_palmucci",
+            "venditore_nuova4m",
+            "resp_vendite_palmucci",
+            "resp_vendite_nuova4m",
+            "resp_veicoli_commerciali_palmucci",
             "resp_nuovo",
             "resp_usato",
             "resp_nuovo_nuova4m",
@@ -830,7 +838,7 @@
       "properties": {
         "side": {
           "type": "string",
-          "enum": ["nuovo", "usato", "nuova4m_muffi", "nuova4m_parenti"]
+          "enum": ["nuovo", "usato", "palmucci_commerciali", "nuova4m_muffi", "nuova4m_parenti"]
         },
         "responsabileUid": {
           "type": "string",
@@ -1620,6 +1628,11 @@
       "type": "object",
       "properties": {
         "palmucciCertifierWhatsappNumber": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^$|^[0-9]{8,15}$"
+        },
+        "palmucciCommercialCertifierWhatsappNumber": {
           "type": "string",
           "maxLength": 20,
           "pattern": "^$|^[0-9]{8,15}$"

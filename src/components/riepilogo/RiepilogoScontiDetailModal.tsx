@@ -30,6 +30,7 @@ import {
   RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL,
   RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL,
   RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL,
+  isPalmucciCommercialBrand,
 } from '../../constants/packages';
 import { canUserManageBackOfficeMessages } from '../../services/backOfficeMessageService';
 import { BackOfficeMessageComposerModal } from '../backoffice/BackOfficeMessageComposerModal';
@@ -149,7 +150,18 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
   const nuovoSigned = hasNuovoSignature(summary);
   const usedSigned = hasUsedSignature(summary);
 
-  const canCertify = canUserCertifyDiscountSummary(userProfile, summary.company, summary.tipoVettura);
+  const effectiveMarca = summary.marca || summary.payload?.marca;
+  const isPalmucciCompany =
+    summary.company === 'PALMUCCI SPA' || summary.company === 'PALMUCCI SRL';
+  const isPalmucciCommercialSummary =
+    isPalmucciCompany && isPalmucciCommercialBrand(effectiveMarca);
+
+  const canCertify = canUserCertifyDiscountSummary(
+    userProfile,
+    summary.company,
+    summary.tipoVettura,
+    effectiveMarca
+  );
   const canCertifyUsed = canUserCertifyUsedDiscountSummary(userProfile, summary);
   const canEditBO = canUserEditDiscountSummary(userProfile, summary.company);
   const canReopenForSeller = canUserReopenDiscountSummaryForSeller(userProfile, summary);
@@ -167,9 +179,11 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
   const boTeamLabel = getBackOfficeTeamLabel(summary.company);
   const certifierRoleLabel = isNuova4mCompany
     ? 'Resp. Vendite Nuova 4M (M. Parenti)'
-    : isUsatoSummary
-      ? 'Certificatore Usato'
-      : 'Resp. Vendite Nuovo';
+    : isPalmucciCommercialSummary
+      ? 'Resp. Veicoli Commerciali (A. Alongi / alt. S. Petroni)'
+      : isUsatoSummary
+        ? 'Certificatore Usato'
+        : 'Resp. Vendite Nuovo';
   const usedCertifierFullLabel = isNuova4mCompany
     ? `Maurizio Muffi (${RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL})`
     : `Stefano Palmucci (${RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL}) o in alternativa Christian Mendola (${RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL})`;
@@ -186,26 +200,35 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
   const waRecipient = getRiepilogoWhatsAppRecipient(
     summary.company,
     whatsAppConfig,
-    summary.tipoVettura
+    summary.tipoVettura,
+    effectiveMarca
   );
   const waSollecitoUrl = buildRiepilogoWhatsAppUrl(
     summary,
     whatsAppConfig,
     justResubmitted ? 'REINVIO_BO' : 'SOLLECITO'
   );
-  const isPalmucciCompany =
-    summary.company === 'PALMUCCI SPA' || summary.company === 'PALMUCCI SRL';
+  const waCommercialBackupPetroniUrl =
+    isPalmucciCommercialSummary && whatsAppConfig.palmucciCertifierWhatsappNumber
+      ? buildRiepilogoWhatsAppUrl(
+          summary,
+          whatsAppConfig,
+          justResubmitted ? 'REINVIO_BO' : 'SOLLECITO',
+          whatsAppConfig.palmucciCertifierWhatsappNumber
+        )
+      : null;
   const palmucciUsatoSollecito = buildRiepilogoPalmucciUsatoSollecitoUrls(
     summary,
     whatsAppConfig,
     justResubmitted ? 'REINVIO_BO' : 'SOLLECITO'
   );
   const showPalmucciUsatoSollecito =
-    canEditBO &&
+    (canEditBO || isOwnerAdmin) &&
     isPalmucciCompany &&
     summary.status === 'IN_ATTESA' &&
     !summary.isFrozen &&
-    ((isUsatoSummary && !nuovoSigned) || (!isUsatoSummary && requiresUsedCert && !usedSigned));
+    ((isUsatoSummary && !isPalmucciCommercialSummary && !nuovoSigned) ||
+      (requiresUsedCert && !usedSigned));
   const nuova4mUsatoSollecitoUrl = buildRiepilogoNuova4mUsatoSollecitoUrl(
     summary,
     whatsAppConfig,
@@ -2328,24 +2351,37 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     </span>
                   ) : null)}
 
-                {canEditBO &&
+                {(canEditBO || isOwnerAdmin || isPalmucciCommercialSummary) &&
                   summary.status === 'IN_ATTESA' &&
                   !summary.isFrozen &&
                   waSollecitoUrl &&
-                  !(isPalmucciCompany && isUsatoSummary) &&
+                  !(isPalmucciCompany && isUsatoSummary && !isPalmucciCommercialSummary) &&
                   !nuovoSigned && (
-                    <a
-                      href={waSollecitoUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 text-xs font-bold transition-colors"
-                    >
-                      <MessageCircle className="w-4 h-4" />
-                      <span>
-                        {justResubmitted ? 'Notifica su WhatsApp' : 'Sollecita su WhatsApp'} (
-                        {waRecipient.name})
-                      </span>
-                    </a>
+                    <>
+                      <a
+                        href={waSollecitoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 text-xs font-bold transition-colors"
+                      >
+                        <MessageCircle className="w-4 h-4" />
+                        <span>
+                          {justResubmitted ? 'Notifica su WhatsApp' : 'Sollecita su WhatsApp'} (
+                          {waRecipient.name})
+                        </span>
+                      </a>
+                      {waCommercialBackupPetroniUrl && (
+                        <a
+                          href={waCommercialBackupPetroniUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-300 text-slate-800 text-xs font-bold transition-colors"
+                        >
+                          <MessageCircle className="w-4 h-4 text-emerald-700" />
+                          <span>Sollecita alt. Simone Petroni</span>
+                        </a>
+                      )}
+                    </>
                   )}
 
                 {showPalmucciUsatoSollecito && (

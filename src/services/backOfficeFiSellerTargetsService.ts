@@ -65,6 +65,7 @@ export const SELLER_ROLES_SET = new Set<SuiteRole>([
 
 export const SALES_MANAGER_ROLES_SET = new Set<SuiteRole>([
   'resp_vendite_palmucci',
+  'resp_veicoli_commerciali_palmucci',
   'resp_vendite_nuova4m',
   'resp_nuovo',
   'resp_usato',
@@ -83,11 +84,13 @@ export const SALES_MANAGER_NO_TARGETS_ROLES_SET = new Set<SuiteRole>([
 export const TARGET_ELIGIBLE_ROLES_SET = new Set<SuiteRole>([
   ...Array.from(SELLER_ROLES_SET),
   'resp_usato_nuova4m',
+  'resp_veicoli_commerciali_palmucci',
 ]);
 
 /**
- * Sellers and target-eligible roles (including Maurizio Muffi / resp_usato_nuova4m)
- * who have individual monthly F&I 3-Step objectives, access keys, and commissions.
+ * Sellers and target-eligible roles (including Maurizio Muffi / resp_usato_nuova4m
+ * and Andrea Alongi / resp_veicoli_commerciali_palmucci) who have individual
+ * monthly F&I 3-Step objectives, access keys, and commissions.
  */
 export function isTargetEligibleSellerOrManager(entry?: {
   role?: SuiteRole;
@@ -98,7 +101,12 @@ export function isTargetEligibleSellerOrManager(entry?: {
   if (entry.role && TARGET_ELIGIBLE_ROLES_SET.has(entry.role)) return true;
   const nameLow = (entry.displayName || '').toLowerCase();
   const emailLow = (entry.email || '').toLowerCase();
-  return nameLow.includes('muffi') || emailLow.includes('muffi');
+  return (
+    nameLow.includes('muffi') ||
+    emailLow.includes('muffi') ||
+    nameLow.includes('alongi') ||
+    emailLow.includes('alongi')
+  );
 }
 
 /**
@@ -141,6 +149,8 @@ export function getSellerRoleLabel(role?: SuiteRole | string): string {
       return 'Venditore';
     case 'resp_vendite_palmucci':
       return 'Resp. Vendite Palmucci S.p.A.';
+    case 'resp_veicoli_commerciali_palmucci':
+      return 'Resp. Veicoli Commerciali (Palmucci)';
     case 'resp_vendite_nuova4m':
       return 'Resp. Vendite Nuova 4M S.r.l.';
     case 'resp_nuovo':

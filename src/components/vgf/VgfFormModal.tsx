@@ -399,12 +399,31 @@ export const VgfFormModal: React.FC<VgfFormModalProps> = ({
                 <input
                   type="text"
                   required
+                  list="vgf-brand-options"
                   value={marca}
                   onChange={(e) => setMarca(e.target.value)}
                   maxLength={60}
-                  placeholder="FIAT, JEEP, ALFA ROMEO..."
+                  placeholder="FIAT, FIAT PROFESSIONAL, PEUGEOT PROFESSIONAL..."
                   className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg uppercase"
                 />
+                <datalist id="vgf-brand-options">
+                  <option value="FIAT" />
+                  <option value="FIAT PROFESSIONAL" />
+                  <option value="PEUGEOT" />
+                  <option value="PEUGEOT PROFESSIONAL" />
+                  <option value="JEEP" />
+                  <option value="ALFA ROMEO" />
+                  <option value="LANCIA" />
+                  <option value="ABARTH" />
+                  <option value="OPEL" />
+                  <option value="CITROEN" />
+                  <option value="LEAPMOTOR" />
+                  <option value="FAW" />
+                  <option value="EVO" />
+                  <option value="ICH-X" />
+                  <option value="SPORT EQUIPE" />
+                  <option value="TIGER" />
+                </datalist>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">

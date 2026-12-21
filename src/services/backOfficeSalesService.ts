@@ -1356,6 +1356,7 @@ export function canAccessBackOfficeSales(
     userProfile.role === 'direttore_amministrativo_nuova4m' ||
     userProfile.role === 'referente_bdc' ||
     userProfile.role === 'resp_vendite_palmucci' ||
+    userProfile.role === 'resp_veicoli_commerciali_palmucci' ||
     userProfile.role === 'resp_vendite_nuova4m' ||
     userProfile.role === 'resp_nuovo' ||
     userProfile.role === 'resp_usato' ||

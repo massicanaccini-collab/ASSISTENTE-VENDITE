@@ -8,6 +8,7 @@ export type SuiteRole =
   | 'referente_bdc'
   | 'addetto_ritiro_permute'
   | 'resp_vendite_palmucci'
+  | 'resp_veicoli_commerciali_palmucci'
   | 'resp_vendite_nuova4m'
   | 'resp_nuovo'
   | 'resp_usato'
@@ -298,7 +299,12 @@ export interface VgfAuditLogDoc {
   createdAt?: unknown;
 }
 
-export type ApproverWhatsAppSide = 'nuovo' | 'usato' | 'nuova4m_muffi' | 'nuova4m_parenti';
+export type ApproverWhatsAppSide =
+  | 'nuovo'
+  | 'usato'
+  | 'palmucci_commerciali'
+  | 'nuova4m_muffi'
+  | 'nuova4m_parenti';
 
 export interface ApproverWhatsAppContactDoc {
   side: ApproverWhatsAppSide;
@@ -968,6 +974,7 @@ export interface DiscountSummaryDoc {
 
 export interface RiepilogoScontiWhatsAppConfigDoc {
   palmucciCertifierWhatsappNumber: string; // SOLO simone.petroni@palmucci.it (Nuovo / Km0)
+  palmucciCommercialCertifierWhatsappNumber?: string; // Andrea Alongi (Veicoli Commerciali Fiat Prof. / Peugeot Prof.)
   nuova4mCertifierWhatsappNumber: string; // massimiliano.parenti@palmucci.it (Nuovo / Km0 & backup Usato)
   palmucciUsatoCertifierWhatsappNumber?: string; // stefano.palmucci@palmucci.it (Usato Palmucci S.p.A. / S.r.l.)
   palmucciUsatoBackupWhatsappNumber?: string; // christian.mendola@palmucci.it (Alternativa Responsabile Usato Palmucci)

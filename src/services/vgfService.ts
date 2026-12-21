@@ -16,8 +16,11 @@ import {
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
+  PALMUCCI_COMMERCIAL_CERTIFIER_NAME,
+  PALMUCCI_COMMERCIAL_DEFAULT_WHATSAPP,
   isGlobalCrossCompanyProfile,
   isNuova4mOnlyProfile,
+  isPalmucciCommercialBrand,
   isPalmucciOnlyProfile,
 } from '../constants/packages';
 import { formatEuro } from '../utils/currency';
@@ -48,6 +51,7 @@ const REVIEWER_ROLES: SuiteRole[] = [
   'titolare',
   'resp_vendite_palmucci',
   'resp_vendite_nuova4m',
+  'resp_veicoli_commerciali_palmucci',
   'resp_nuovo',
   'resp_usato',
   'resp_nuovo_nuova4m',
@@ -797,12 +801,15 @@ export async function submitVgfApproval(params: {
             : 'FIRMA_RESP_USATO';
 
   const isNuova4m = request.azienda === 'NUOVA 4M SRL';
+  const isPalmucciCommercial = !isNuova4m && isPalmucciCommercialBrand(request.marca);
   const sideLabel = isNuova4m
     ? side === 'nuovo'
       ? 'Resp. Nuovo Nuova 4M (M. Parenti)'
       : 'Resp. Usato Nuova 4M (M. Muffi)'
     : side === 'nuovo'
-      ? 'Resp. Nuovo'
+      ? isPalmucciCommercial
+        ? 'Resp. Veicoli Commerciali Palmucci'
+        : 'Resp. Nuovo'
       : 'Resp. Usato';
   const detailText =
     decision === 'RESPINTO'
@@ -884,26 +891,49 @@ export async function deleteVgfRequest(requestId: string): Promise<void> {
 export interface VgfWhatsAppContactsMap {
   nuovo: ApproverWhatsAppContactDoc | null;
   usato: ApproverWhatsAppContactDoc | null;
+  palmucci_commerciali: ApproverWhatsAppContactDoc | null;
   nuova4m_muffi: ApproverWhatsAppContactDoc | null;
   nuova4m_parenti: ApproverWhatsAppContactDoc | null;
 }
 
+const DEFAULT_PALMUCCI_COMMERCIAL_WA_CONTACT: ApproverWhatsAppContactDoc = {
+  side: 'palmucci_commerciali',
+  responsabileUid: '',
+  responsabileNome: PALMUCCI_COMMERCIAL_CERTIFIER_NAME,
+  telefono: PALMUCCI_COMMERCIAL_DEFAULT_WHATSAPP,
+  updatedByUid: '',
+};
+
 export async function getWhatsAppContacts(): Promise<VgfWhatsAppContactsMap> {
   try {
-    const [nSnap, uSnap, mSnap, pSnap] = await Promise.all([
+    const [nSnap, uSnap, cSnap, mSnap, pSnap] = await Promise.all([
       getDoc(doc(db, 'whatsapp_confermatori', 'nuovo')),
       getDoc(doc(db, 'whatsapp_confermatori', 'usato')),
+      getDoc(doc(db, 'whatsapp_confermatori', 'palmucci_commerciali')),
       getDoc(doc(db, 'whatsapp_confermatori', 'nuova4m_muffi')),
       getDoc(doc(db, 'whatsapp_confermatori', 'nuova4m_parenti')),
     ]);
+    const commercialData = cSnap.exists()
+      ? (cSnap.data() as ApproverWhatsAppContactDoc)
+      : null;
     return {
       nuovo: nSnap.exists() ? (nSnap.data() as ApproverWhatsAppContactDoc) : null,
       usato: uSnap.exists() ? (uSnap.data() as ApproverWhatsAppContactDoc) : null,
+      palmucci_commerciali:
+        commercialData && commercialData.telefono?.trim()
+          ? commercialData
+          : DEFAULT_PALMUCCI_COMMERCIAL_WA_CONTACT,
       nuova4m_muffi: mSnap.exists() ? (mSnap.data() as ApproverWhatsAppContactDoc) : null,
       nuova4m_parenti: pSnap.exists() ? (pSnap.data() as ApproverWhatsAppContactDoc) : null,
     };
   } catch {
-    return { nuovo: null, usato: null, nuova4m_muffi: null, nuova4m_parenti: null };
+    return {
+      nuovo: null,
+      usato: null,
+      palmucci_commerciali: DEFAULT_PALMUCCI_COMMERCIAL_WA_CONTACT,
+      nuova4m_muffi: null,
+      nuova4m_parenti: null,
+    };
   }
 }
 

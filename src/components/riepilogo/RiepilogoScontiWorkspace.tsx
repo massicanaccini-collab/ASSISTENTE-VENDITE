@@ -27,6 +27,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  PALMUCCI_COMMERCIAL_CERTIFIER_EMAIL,
+  PALMUCCI_COMMERCIAL_DEFAULT_WHATSAPP,
   RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL,
   RIEPILOGO_PALMUCCI_BACKUP_CERTIFIER_EMAIL,
   RIEPILOGO_PALMUCCI_PRIMARY_CERTIFIER_EMAIL,
@@ -37,6 +39,7 @@ import {
   RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL,
   TRADE_IN_COMPANIES,
   getScopedTradeInCompanies,
+  isPalmucciCommercialBrand,
   isRiepilogoNuova4mCertifierEmail,
   isRiepilogoPalmucciCertifierEmail,
   isRiepilogoUsatoNuova4mCertifierEmail,
@@ -127,6 +130,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
   );
   const [whatsAppConfig, setWhatsAppConfig] = useState<RiepilogoScontiWhatsAppConfigDoc>({
     palmucciCertifierWhatsappNumber: '',
+    palmucciCommercialCertifierWhatsappNumber: PALMUCCI_COMMERCIAL_DEFAULT_WHATSAPP,
     nuova4mCertifierWhatsappNumber: '',
     palmucciUsatoCertifierWhatsappNumber: '',
     palmucciUsatoBackupWhatsappNumber: '',
@@ -162,6 +166,9 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
   // WhatsApp settings modal
   const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
   const [waPalmucciInput, setWaPalmucciInput] = useState('');
+  const [waPalmucciCommercialInput, setWaPalmucciCommercialInput] = useState(
+    PALMUCCI_COMMERCIAL_DEFAULT_WHATSAPP
+  );
   const [waNuova4mInput, setWaNuova4mInput] = useState('');
   const [waPalmucciUsatoInput, setWaPalmucciUsatoInput] = useState('');
   const [waPalmucciUsatoBackupInput, setWaPalmucciUsatoBackupInput] = useState('');
@@ -204,6 +211,9 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
     const unsubWa = subscribeRiepilogoWhatsAppConfig((next) => {
       setWhatsAppConfig(next);
       setWaPalmucciInput(next.palmucciCertifierWhatsappNumber);
+      setWaPalmucciCommercialInput(
+        next.palmucciCommercialCertifierWhatsappNumber || PALMUCCI_COMMERCIAL_DEFAULT_WHATSAPP
+      );
       setWaNuova4mInput(next.nuova4mCertifierWhatsappNumber);
       setWaPalmucciUsatoInput(next.palmucciUsatoCertifierWhatsappNumber || '');
       setWaPalmucciUsatoBackupInput(next.palmucciUsatoBackupWhatsappNumber || '');
@@ -391,6 +401,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
     try {
       await saveRiepilogoWhatsAppConfig({
         palmucciCertifierWhatsappNumber: waPalmucciInput,
+        palmucciCommercialCertifierWhatsappNumber: waPalmucciCommercialInput,
         nuova4mCertifierWhatsappNumber: waNuova4mInput,
         palmucciUsatoCertifierWhatsappNumber: waPalmucciUsatoInput,
         palmucciUsatoBackupWhatsappNumber: waPalmucciUsatoBackupInput,
@@ -1104,7 +1115,12 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                   const nuovoSigned = hasNuovoSignature(item);
                   const usedSigned = hasUsedSignature(item);
                   const canSignNuovoRow =
-                    canUserCertifyDiscountSummary(userProfile, item.company, item.tipoVettura) &&
+                    canUserCertifyDiscountSummary(
+                      userProfile,
+                      item.company,
+                      item.tipoVettura,
+                      item.marca
+                    ) &&
                     item.status === 'IN_ATTESA' &&
                     !item.isFrozen &&
                     !nuovoSigned;
@@ -1116,24 +1132,34 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                   const waRecipient = getRiepilogoWhatsAppRecipient(
                     item.company,
                     whatsAppConfig,
-                    item.tipoVettura
+                    item.tipoVettura,
+                    item.marca
                   );
                   const waSollecito = buildRiepilogoWhatsAppUrl(item, whatsAppConfig, 'SOLLECITO');
                   const canEditBoRow = canUserEditDiscountSummary(userProfile, item.company);
                   const isPalmucciRow =
                     item.company === 'PALMUCCI SPA' || item.company === 'PALMUCCI SRL';
+                  const isPalmucciCommercialRow =
+                    isPalmucciRow && isPalmucciCommercialBrand(item.marca);
                   const isNuova4mRow = item.company === 'NUOVA 4M SRL';
                   const palmucciUsatoWa = buildRiepilogoPalmucciUsatoSollecitoUrls(
                     item,
                     whatsAppConfig,
                     'SOLLECITO'
                   );
+                  const showPalmucciCommercialWaRow =
+                    isPalmucciCommercialRow &&
+                    item.status === 'IN_ATTESA' &&
+                    !item.isFrozen &&
+                    !nuovoSigned &&
+                    Boolean(waSollecito);
                   const showPalmucciUsatoWaRow =
                     canEditBoRow &&
                     isPalmucciRow &&
                     item.status === 'IN_ATTESA' &&
                     !item.isFrozen &&
-                    ((isUsatoRow && !nuovoSigned) || (!isUsatoRow && needsUsed && !usedSigned));
+                    ((isUsatoRow && !isPalmucciCommercialRow && !nuovoSigned) ||
+                      (needsUsed && !usedSigned));
                   const nuova4mUsatoWaUrl = buildRiepilogoNuova4mUsatoSollecitoUrl(
                     item,
                     whatsAppConfig,
@@ -1401,6 +1427,19 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                                   <Edit3 className="w-3.5 h-3.5" />
                                   <span>Correggi</span>
                                 </button>
+                              )}
+                              {showPalmucciCommercialWaRow && waSollecito && (
+                                <a
+                                  href={waSollecito}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  title="Sollecita Andrea Alongi (Resp. Veicoli Commerciali) su WhatsApp"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5" />
+                                  <span>WA Alongi</span>
+                                </a>
                               )}
                               {showPalmucciUsatoWaRow && palmucciUsatoWa.stefanoUrl && (
                                 <a
@@ -1687,6 +1726,23 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                   value={waPalmucciInput}
                   onChange={(e) => setWaPalmucciInput(e.target.value)}
                   placeholder="Es. 393331234567"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono text-slate-900 outline-none focus:border-[#0B1F42]"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-slate-100">
+                <label className="block text-xs font-bold text-[#0B1F42] mb-1">
+                  Veicoli Commerciali (Fiat / Peugeot Professional) · Palmucci S.p.A. — Andrea Alongi
+                </label>
+                <p className="text-[11px] text-slate-500 mb-1.5">
+                  {PALMUCCI_COMMERCIAL_CERTIFIER_EMAIL} (sollecito WhatsApp Veicoli Commerciali; in
+                  assenza di Andrea Alongi certifica Simone Petroni).
+                </p>
+                <input
+                  type="text"
+                  value={waPalmucciCommercialInput}
+                  onChange={(e) => setWaPalmucciCommercialInput(e.target.value)}
+                  placeholder="393349930097"
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono text-slate-900 outline-none focus:border-[#0B1F42]"
                 />
               </div>

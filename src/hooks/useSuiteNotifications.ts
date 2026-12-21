@@ -5,9 +5,12 @@ import {
   isNuova4mBackupCertifierEmail,
   isNuova4mOnlyProfile,
   isNuova4mPrimaryCertifierEmail,
+  isPalmucciCommercialBrand,
+  isPalmucciCommercialCertifierProfile,
   isPalmucciTradeInPrimaryCertifierEmail,
   isRespNuovoNuova4mRole,
   isRespUsatoNuova4mRole,
+  isRiepilogoPalmucciPrimaryCertifierEmail,
 } from '../constants/packages';
 import {
   BACKOFFICE_MESSAGE_DEPARTMENT_LABELS,
@@ -605,14 +608,15 @@ export function useSuiteNotifications({
         }
       }
 
-      // Primary certification action (Resp. Nuovo for Nuovo/Km0, Resp. Usato Certificatore for Usato)
+      // Primary certification action (Resp. Veicoli Commerciali / Resp. Nuovo / Resp. Usato)
       if (
         !emittedAction &&
         s.status === 'IN_ATTESA' &&
         !s.isFrozen &&
-        canUserCertifyDiscountSummary(userProfile, s.company, s.tipoVettura) &&
+        canUserCertifyDiscountSummary(userProfile, s.company, s.tipoVettura, s.marca) &&
         !hasNuovoSignature(s)
       ) {
+        const isCommSummary = s.company !== 'NUOVA 4M SRL' && isPalmucciCommercialBrand(s.marca);
         items.push({
           id: `rs-cert-nuovo-${s.id}`,
           signature: `rs:cert_nuovo:${s.id}:${s.revisionCount}`,
@@ -620,9 +624,11 @@ export function useSuiteNotifications({
           priority: 'urgent',
           module: 'riepilogo_sconti',
           moduleLabel: 'Riepiloghi Sconti',
-          title: isUsato
-            ? `Firma Usato richiesta: ${s.protocollo}`
-            : `Firma Resp. Nuovo richiesta: ${s.protocollo}`,
+          title: isCommSummary
+            ? `Firma Veicoli Commerciali richiesta: ${s.protocollo}`
+            : isUsato
+              ? `Firma Usato richiesta: ${s.protocollo}`
+              : `Firma Resp. Nuovo richiesta: ${s.protocollo}`,
           subtitle: isUsato
             ? `${labelLine} · Usato (${s.societa})`
             : `${labelLine} · ${s.societa}`,
@@ -770,6 +776,7 @@ export function useSuiteNotifications({
         v.clienteNome ? ` · ${v.clienteNome}` : ''
       }`;
 
+      const isPalmucciCommercialVgf = !isNuova4m && isPalmucciCommercialBrand(v.marca);
       const needsMyNuovoSign =
         !v.congelato &&
         (v.stato === 'IN_ATTESA' || v.stato === 'PARZIALE' || v.stato === 'RETTIFICA_RICHIESTA') &&
@@ -777,7 +784,12 @@ export function useSuiteNotifications({
         (isNuova4m
           ? isNuova4mBackupCertifierEmail(userProfile.email) ||
             isRespNuovoNuova4mRole(userProfile.role)
-          : userProfile.role === 'resp_nuovo' && !isNuova4mOnlyProfile(userProfile));
+          : isPalmucciCommercialVgf
+            ? (!isNuova4mOnlyProfile(userProfile) &&
+                isPalmucciCommercialCertifierProfile(userProfile)) ||
+              isRiepilogoPalmucciPrimaryCertifierEmail(userProfile.email) ||
+              (userProfile.role === 'resp_nuovo' && !isNuova4mOnlyProfile(userProfile))
+            : userProfile.role === 'resp_nuovo' && !isNuova4mOnlyProfile(userProfile));
 
       const needsMyUsatoSign =
         !v.congelato &&
@@ -796,7 +808,9 @@ export function useSuiteNotifications({
           needsMyNuovoSign && needsMyUsatoSign
             ? 'Nuova 4M'
             : needsMyNuovoSign
-              ? 'Resp. Nuovo'
+              ? isPalmucciCommercialVgf
+                ? 'Resp. Veicoli Commerciali'
+                : 'Resp. Nuovo'
               : 'Resp. Usato';
         items.push({
           id: `vgf-sign-${v.id}`,

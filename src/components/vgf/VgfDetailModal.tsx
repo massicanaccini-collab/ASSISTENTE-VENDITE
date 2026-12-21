@@ -19,6 +19,8 @@ import {
 import {
   NUOVA_4M_BACKUP_CERTIFIER_EMAIL,
   NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
+  PALMUCCI_COMMERCIAL_CERTIFIER_EMAIL,
+  PALMUCCI_COMMERCIAL_DEFAULT_WHATSAPP,
   SUITE_ROLE_META,
   VGF_STATUS_META,
   VGF_TYPE_META,
@@ -28,7 +30,10 @@ import {
   isNuova4mCertifierEmail,
   isNuova4mOnlyProfile,
   isNuova4mPrimaryCertifierEmail,
+  isPalmucciCommercialBrand,
+  isPalmucciCommercialCertifierProfile,
   isPalmucciTradeInPrimaryCertifierEmail,
+  isRiepilogoPalmucciPrimaryCertifierEmail,
 } from '../../constants/packages';
 import {
   formatTimestamp,
@@ -101,6 +106,8 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
     userProfile.role === 'addetto_ritiro_permute';
   const isNuova4mUser = isNuova4mOnlyProfile(userProfile);
   const isRespNuovo = userProfile.role === 'resp_nuovo' && !isNuova4mUser;
+  const isRespCommerciali = !isNuova4mUser && isPalmucciCommercialCertifierProfile(userProfile);
+  const isSimonePetroni = isRiepilogoPalmucciPrimaryCertifierEmail(userProfile.email);
   const isRespUsato =
     (userProfile.role === 'resp_usato' && !isNuova4mUser) ||
     isPalmucciTradeInPrimaryCertifierEmail(userProfile.email);
@@ -111,6 +118,7 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
 
   const companyMeta = getSuiteCompanyMeta(request.azienda);
   const isNuova4m = request.azienda === 'NUOVA 4M SRL';
+  const isPalmucciCommercialVgf = !isNuova4m && isPalmucciCommercialBrand(request.marca);
   const isNuova4mPrimary =
     !isReadOnlyRole &&
     (isNuova4mPrimaryCertifierEmail(userProfile.email) ||
@@ -133,7 +141,11 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
     !isReadOnlyRole &&
     !isFrozen &&
     !isFinalized &&
-    (isNuova4m ? isNuova4mBackup : isAdmin || isRespNuovo);
+    (isNuova4m
+      ? isNuova4mBackup
+      : isPalmucciCommercialVgf
+        ? isAdmin || isRespCommerciali || isSimonePetroni || isRespNuovo
+        : isAdmin || isRespNuovo);
 
   const canSignUsato =
     !isReadOnlyRole &&
@@ -148,7 +160,11 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
     !isFrozen &&
     !isFinalized &&
     (isAdmin ||
-      (isNuova4m ? isNuova4mCert : isRespNuovo || isRespUsato) ||
+      (isNuova4m
+        ? isNuova4mCert
+        : isRespNuovo ||
+          isRespUsato ||
+          (isPalmucciCommercialVgf && (isRespCommerciali || isSimonePetroni))) ||
       (!isTitolare &&
         !isBackOffice &&
         request.venditoreUid === userProfile.uid &&
@@ -240,14 +256,21 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
   ) => {
     const isApproved =
       sig.validazioneFlag && (sig.stato === 'APPROVATO' || sig.stato === 'RETTIFICATO');
+    const isCommercialNuovoCard = isPalmucciCommercialVgf && side === 'nuovo';
     const waContact = isNuova4m
       ? side === 'nuovo'
         ? whatsAppContacts.nuova4m_parenti
         : whatsAppContacts.nuova4m_muffi
-      : whatsAppContacts[side];
+      : isCommercialNuovoCard
+        ? whatsAppContacts.palmucci_commerciali
+        : whatsAppContacts[side];
+    const effectiveWaPhone = isCommercialNuovoCard
+      ? waContact?.telefono || PALMUCCI_COMMERCIAL_DEFAULT_WHATSAPP
+      : waContact?.telefono || '';
+    const backupPetroniPhone = isCommercialNuovoCard ? whatsAppContacts.nuovo?.telefono || '' : '';
     const vgfCertLink = buildCertificationDeepLink('vgf', request.id);
     const waMessage = [
-      `${companyMeta.label} - Richiesta firma VGF (${request.protocollo}):`,
+      `${companyMeta.label} - Richiesta firma VGF${isCommercialNuovoCard ? ' Veicoli Commerciali' : ''} (${request.protocollo}):`,
       `Cliente: ${request.clienteNome}`,
       `Veicolo: ${request.marca} ${request.modello}`,
       `VGF proposto: ${formatEuro(request.vgfProposto)}`,
@@ -335,15 +358,27 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
             </button>
           )}
 
-          {!isApproved && !isFinalized && waContact?.telefono && (
+          {!isApproved && !isFinalized && effectiveWaPhone && (
             <a
-              href={buildWhatsAppUrl(waContact.telefono, waMessage)}
+              href={buildWhatsAppUrl(effectiveWaPhone, waMessage)}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-lg"
             >
               <MessageCircle className="w-3.5 h-3.5" />
-              Sollecita WhatsApp
+              {isCommercialNuovoCard ? 'Sollecita WhatsApp (Andrea Alongi)' : 'Sollecita WhatsApp'}
+            </a>
+          )}
+
+          {!isApproved && !isFinalized && isCommercialNuovoCard && backupPetroniPhone && (
+            <a
+              href={buildWhatsAppUrl(backupPetroniPhone, waMessage)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-semibold rounded-lg"
+            >
+              <MessageCircle className="w-3.5 h-3.5 text-emerald-700" />
+              Sollecita alt. Simone Petroni
             </a>
           )}
         </div>
@@ -687,16 +722,33 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
             </div>
           )}
 
+          {/* Palmucci Veicoli Commerciali Routing Notice */}
+          {isPalmucciCommercialVgf && (
+            <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-xs text-[#0B1F42]">
+              <strong>Certificazione Veicoli Commerciali Palmucci S.p.A. (Fiat / Peugeot Professional):</strong>{' '}
+              doppia validazione VGF riservata ad <strong>Andrea Alongi</strong> (Resp. Veicoli
+              Commerciali, <strong className="font-mono">{PALMUCCI_COMMERCIAL_CERTIFIER_EMAIL}</strong>
+              ; in assenza certifica <strong>Simone Petroni</strong>) +{' '}
+              <strong>Responsabile Usato Palmucci S.p.A.</strong>
+            </div>
+          )}
+
           {/* Dual Approval Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {renderSignatureCard(
               isNuova4m
                 ? 'Validazione Resp. Nuovo · Massimiliano Parenti'
-                : 'Validazione Responsabile Nuovo',
+                : isPalmucciCommercialVgf
+                  ? 'Validazione Resp. Veicoli Commerciali · Andrea Alongi (alt. S. Petroni)'
+                  : 'Validazione Responsabile Nuovo',
               'nuovo',
               request.approvazioneNuovo,
               canSignNuovo,
-              isNuova4m ? NUOVA_4M_BACKUP_CERTIFIER_EMAIL : undefined
+              isNuova4m
+                ? NUOVA_4M_BACKUP_CERTIFIER_EMAIL
+                : isPalmucciCommercialVgf
+                  ? PALMUCCI_COMMERCIAL_CERTIFIER_EMAIL
+                  : undefined
             )}
             {renderSignatureCard(
               isNuova4m
@@ -723,7 +775,9 @@ export const VgfDetailModal: React.FC<VgfDetailModalProps> = ({
                       ? 'Resp. Nuovo · Massimiliano Parenti'
                       : 'Resp. Usato · Maurizio Muffi'
                     : signingSide === 'nuovo'
-                      ? 'Responsabile Nuovo'
+                      ? isPalmucciCommercialVgf
+                        ? 'Resp. Veicoli Commerciali · Andrea Alongi (alt. Simone Petroni)'
+                        : 'Responsabile Nuovo'
                       : 'Responsabile Usato'}
                 </h3>
                 <button

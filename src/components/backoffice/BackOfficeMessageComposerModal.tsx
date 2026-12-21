@@ -93,6 +93,7 @@ const SELLER_PRIORITY_ROLES = new Set([
   'venditore_usato',
   'resp_vendite_palmucci',
   'resp_vendite_nuova4m',
+  'resp_veicoli_commerciali_palmucci',
   'resp_nuovo',
   'resp_usato',
   'resp_nuovo_nuova4m',
