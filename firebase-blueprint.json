@@ -26,8 +26,12 @@
           "type": "string",
           "enum": [
             "venditore",
+            "venditore_palmucci",
+            "venditore_nuova4m",
             "venditore_nuovo",
             "venditore_usato",
+            "resp_vendite_palmucci",
+            "resp_vendite_nuova4m",
             "resp_nuovo",
             "resp_usato",
             "resp_nuovo_nuova4m",
@@ -113,8 +117,12 @@
           "type": "string",
           "enum": [
             "venditore",
+            "venditore_palmucci",
+            "venditore_nuova4m",
             "venditore_nuovo",
             "venditore_usato",
+            "resp_vendite_palmucci",
+            "resp_vendite_nuova4m",
             "resp_nuovo",
             "resp_usato",
             "resp_nuovo_nuova4m",
@@ -179,8 +187,12 @@
           "type": "string",
           "enum": [
             "venditore",
+            "venditore_palmucci",
+            "venditore_nuova4m",
             "venditore_nuovo",
             "venditore_usato",
+            "resp_vendite_palmucci",
+            "resp_vendite_nuova4m",
             "resp_nuovo",
             "resp_usato",
             "resp_nuovo_nuova4m",
@@ -3265,6 +3277,124 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "BackOfficeFiSellerTargets": {
+      "title": "BackOfficeFiSellerTargets",
+      "description": "Piano annuale obiettivi cumulativi venditori (Palmucci S.p.A. + Nuova 4M S.r.l.) con 3 step mensili in Euro (calcolabili da Nr. Finanziamenti x Media Euro) e 5 chiavi di accesso (FPR, I.P.P., PVR, Insidea Flexy, Shield Pack) personalizzabili per singolo venditore.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^gruppo_[0-9]{4}$"
+        },
+        "year": {
+          "type": "integer",
+          "minimum": 2020,
+          "maximum": 2100
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "months": {
+          "type": "array",
+          "minItems": 12,
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "properties": {
+              "month": { "type": "string", "pattern": "^(0[1-9]|1[0-2])$" },
+              "defaultSteps": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "step": { "type": "integer", "enum": [1, 2, 3] },
+                    "nrFinanziamenti": { "type": "integer", "minimum": 0, "maximum": 5000 },
+                    "mediaFinanziamentoEuro": { "type": "number", "minimum": 0, "maximum": 100000 },
+                    "sogliaMargineEuro": { "type": "number", "minimum": 0, "maximum": 10000000 },
+                    "provvigionePct": { "type": "number", "minimum": 0, "maximum": 100 }
+                  },
+                  "required": [
+                    "step",
+                    "nrFinanziamenti",
+                    "mediaFinanziamentoEuro",
+                    "sogliaMargineEuro",
+                    "provvigionePct"
+                  ]
+                }
+              },
+              "defaultAccessKeys": {
+                "type": "array",
+                "minItems": 5,
+                "maxItems": 5,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": ["FPR", "IPP", "PVR", "INSIDEA_FLEXY", "SHIELD_PACK"]
+                    },
+                    "enabled": { "type": "boolean" },
+                    "sogliaMinima": { "type": "number", "minimum": 0, "maximum": 50000 }
+                  },
+                  "required": ["code", "enabled", "sogliaMinima"]
+                }
+              },
+              "sellerPlans": {
+                "type": "array",
+                "maxItems": 60,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "venditore": { "type": "string", "minLength": 1, "maxLength": 120 },
+                    "brandLabel": { "type": "string", "maxLength": 80 },
+                    "steps": {
+                      "type": "array",
+                      "minItems": 3,
+                      "maxItems": 3
+                    },
+                    "accessKeys": {
+                      "type": "array",
+                      "minItems": 5,
+                      "maxItems": 5
+                    },
+                    "note": { "type": "string", "maxLength": 200 }
+                  },
+                  "required": ["venditore", "brandLabel", "steps", "accessKeys", "note"]
+                }
+              },
+              "note": { "type": "string", "maxLength": 300 }
+            },
+            "required": ["month", "defaultSteps", "defaultAccessKeys", "sellerPlans", "note"]
+          }
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "year",
+        "note",
+        "months",
+        "updatedByUid",
+        "updatedByName",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -3379,6 +3509,10 @@
     "/backoffice_month_closures/{closureId}": {
       "schema": { "$ref": "#/entities/BackOfficeMonthClosure" },
       "description": "Chiusure mensili bloccate per Palmucci S.p.A. e Nuova 4M S.r.l. su Contratti Venduto, Contratti Immatricolato, Finanziamenti Venduto e Finanziamenti Fatturato; riapertura consentita solo all'amministratore proprietario."
+    },
+    "/backoffice_fi_seller_targets/{docId}": {
+      "schema": { "$ref": "#/entities/BackOfficeFiSellerTargets" },
+      "description": "Obiettivi mensili cumulativi (Palmucci S.p.A. + Nuova 4M S.r.l.) con 3 step in Euro e 5 chiavi di accesso (FPR, I.P.P., PVR, Insidea Flexy, Shield Pack) personalizzabili per singolo venditore."
     }
   }
 }

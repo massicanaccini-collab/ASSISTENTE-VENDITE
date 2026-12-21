@@ -33,6 +33,12 @@ import {
   printInsideaPracticeArchivioPdf,
   updateBackOfficeInsideaPractice,
 } from '../../services/backOfficeInsideaService';
+import {
+  PISTOIA_SALONE_GROUP_NAME,
+  PISTOIA_SALONE_MEMBERS_LABEL,
+  isPistoiaSaloneIndividualName,
+  isPistoiaSaloneMemberName,
+} from '../../utils/sellerGrouping';
 import type {
   BackOfficeInsideaOriginType,
   BackOfficeInsideaPolicyLine,
@@ -660,6 +666,13 @@ export const BackOfficeInsideaModal: React.FC<BackOfficeInsideaModalProps> = ({
                     placeholder="Nome venditore o F&I Manager"
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#0B1F42]"
                   />
+                  {isPistoiaSaloneMemberName(draft.venditoreNome) && (
+                    <p className="mt-1 text-[10px] font-semibold text-[#0B1F42]">
+                      {isPistoiaSaloneIndividualName(draft.venditoreNome)
+                        ? `Accorpato automaticamente a: ${PISTOIA_SALONE_GROUP_NAME}`
+                        : `Raggruppamento cumulativo: ${PISTOIA_SALONE_MEMBERS_LABEL}`}
+                    </p>
+                  )}
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-bold text-slate-700 mb-1">Sede</label>

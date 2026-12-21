@@ -52,6 +52,12 @@ import {
   isPalmucciBrandForNuova4m,
   saveBackOfficeSalesCatalog,
 } from '../../services/backOfficeSalesService';
+import {
+  PISTOIA_SALONE_GROUP_NAME,
+  PISTOIA_SALONE_MEMBERS_LABEL,
+  isPistoiaSaloneIndividualName,
+  isPistoiaSaloneMemberName,
+} from '../../utils/sellerGrouping';
 import type {
   BackOfficeAccessoryServiceItem,
   BackOfficeAccessoryServiceMode,
@@ -205,6 +211,7 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
       seen.add(key);
       out.push(cleaned);
     };
+    push(PISTOIA_SALONE_GROUP_NAME);
     catalog.venditori.forEach(push);
     staffList.forEach((s) => push(s.displayName));
     return out.sort((a, b) => a.localeCompare(b, 'it'));
@@ -874,6 +881,13 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                     <option key={name} value={name} />
                   ))}
                 </datalist>
+                {isPistoiaSaloneMemberName(draft.venditoreNome) && (
+                  <p className="mt-1 text-[10px] font-semibold text-[#0B1F42]">
+                    {isPistoiaSaloneIndividualName(draft.venditoreNome)
+                      ? `Accorpato automaticamente in registrazione e in tutti i report a: ${PISTOIA_SALONE_GROUP_NAME}`
+                      : `Raggruppamento cumulativo: ${PISTOIA_SALONE_MEMBERS_LABEL}`}
+                  </p>
+                )}
               </div>
 
               <div>

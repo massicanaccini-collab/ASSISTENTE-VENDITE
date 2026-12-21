@@ -81,7 +81,7 @@ import {
 } from './BackOfficeMonthClosureControl';
 import { BackOfficeSaleFormModal } from './BackOfficeSaleFormModal';
 
-export type BackOfficeFiSectionMode = 'venduto' | 'fatturato' | 'insidea' | 'report';
+export type BackOfficeFiSectionMode = 'venduto' | 'fatturato' | 'insidea' | 'report' | 'obiettivi';
 
 interface BackOfficeFiWorkspaceProps {
   userProfile: UserProfileDoc;
@@ -705,6 +705,17 @@ export const BackOfficeFiWorkspace: React.FC<BackOfficeFiWorkspaceProps> = ({
                 }`}
               >
                 d) Report &amp; Statistiche
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeMode('obiettivi')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  mode === 'obiettivi'
+                    ? 'bg-[#B00014] text-white shadow-sm'
+                    : 'text-slate-600 hover:text-[#B00014]'
+                }`}
+              >
+                e) Obiettivi Venditori
               </button>
             </div>
 

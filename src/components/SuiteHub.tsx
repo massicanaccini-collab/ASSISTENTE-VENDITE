@@ -10,9 +10,14 @@ import {
   Layers,
   Mail,
   ShieldCheck,
+  Target,
   Users,
 } from 'lucide-react';
-import { SUITE_ROLE_META, isNuova4mCertifierEmail } from '../constants/packages';
+import {
+  SUITE_ROLE_META,
+  getUserFiPerformanceScope,
+  isNuova4mCertifierEmail,
+} from '../constants/packages';
 import type {
   SuiteNotificationItem,
   SuiteNotificationModuleCounts,
@@ -78,6 +83,8 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
     !isAddettoRitiroPermute &&
     (isAdmin ||
       isDirettoreAmministrativo ||
+      userProfile.role === 'resp_vendite_palmucci' ||
+      userProfile.role === 'resp_vendite_nuova4m' ||
       userProfile.role === 'resp_nuovo' ||
       userProfile.role === 'resp_usato' ||
       userProfile.role === 'resp_nuovo_nuova4m' ||
@@ -93,11 +100,14 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
     !isReferenteBdc && !isAddettoRitiroPermute && Boolean(userProfile.active);
   const canUseBackOfficeMessages =
     !isReferenteBdc && !isAddettoRitiroPermute && Boolean(userProfile.active);
+  const fiPerfScope = getUserFiPerformanceScope(userProfile);
+  const canUseFiPerformance = fiPerfScope !== 'NONE';
   const isBackOfficeMessageManager = canUserManageBackOfficeMessages(userProfile);
   const canUseBackOfficeSales = canAccessBackOfficeSales(userProfile);
   const hasAnyStandardModule =
     canUseAssistente ||
     canUseGestioneFinanziamenti ||
+    canUseFiPerformance ||
     canUseVgf ||
     canUsePermuta ||
     canUseRiepilogoSconti ||
@@ -524,6 +534,65 @@ export const SuiteHub: React.FC<SuiteHubProps> = ({
                   {isBackOfficeMessageManager
                     ? 'Apri Console Comunicazioni'
                     : 'Apri Messaggi Ricevuti'}
+                </span>
+                <span className="w-9 h-9 rounded-lg bg-slate-100 group-hover:bg-[#B00014] text-[#0B1F42] group-hover:text-white flex items-center justify-center transition-colors">
+                  <ArrowRight className="w-4 h-4" />
+                </span>
+              </div>
+            </button>
+          )}
+
+          {/* Module 6: Performance & Obiettivi F&I (Venditori: solo proprie · Resp. Brand: solo proprio brand · Titolari: tutto) */}
+          {canUseFiPerformance && (
+            <button
+              type="button"
+              onClick={() => onSelectModule('fi_performance')}
+              className="group text-left bg-white border border-slate-200/90 hover:border-[#B00014] rounded-2xl p-7 shadow-[0_2px_8px_rgba(11,31,66,0.05)] hover:shadow-[0_12px_28px_rgba(176,0,20,0.10)] transition-all duration-200 cursor-pointer flex flex-col justify-between"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-4">
+                  <div className="w-12 h-12 rounded-xl bg-[#0B1F42] text-white flex items-center justify-center shrink-0">
+                    <Target className="w-6 h-6" />
+                  </div>
+                  <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Modulo 06 · Performance F&amp;I
+                  </span>
+                </div>
+
+                <h3 className="font-display text-xl sm:text-2xl font-extrabold text-[#0B1F42] tracking-tight mt-5">
+                  {fiPerfScope === 'SELF_SELLER'
+                    ? 'Le Mie Performance & Obiettivi F&I'
+                    : fiPerfScope === 'BRAND_PALMUCCI'
+                      ? 'Performance F&I · Brand Palmucci'
+                      : fiPerfScope === 'BRAND_NUOVA4M'
+                        ? 'Performance F&I · Brand Nuova 4M'
+                        : 'Performance & Obiettivi F&I Gruppo'}
+                </h3>
+                <p className="text-xs font-semibold text-[#B00014] mt-1">
+                  {fiPerfScope === 'SELF_SELLER'
+                    ? 'Vista Personale Cumulativa · Palmucci S.p.A. + Nuova 4M S.r.l.'
+                    : fiPerfScope === 'BRAND_PALMUCCI'
+                      ? 'Solo Performance Brand Palmucci S.p.A. · Venditori & Totali'
+                      : fiPerfScope === 'BRAND_NUOVA4M'
+                        ? 'Solo Performance Brand Nuova 4M S.r.l. · Venditori & Totali'
+                        : 'Visione Completa Direzione & Titolari · Palmucci + Nuova 4M'}
+                </p>
+                <p className="text-sm text-slate-600 mt-2.5 leading-relaxed">
+                  {fiPerfScope === 'SELF_SELLER'
+                    ? 'Controlla in tempo reale solo le tue performance F&I: vendite, margine netto cumulativo, 3 step in Euro, chiavi di accesso, scostamenti e andamento settimanale.'
+                    : fiPerfScope === 'BRAND_PALMUCCI'
+                      ? 'Monitora le performance F&I del solo perimetro Palmucci S.p.A., andamento settimanale, step, chiavi di accesso e totali inclusi i Responsabili Vendite.'
+                      : fiPerfScope === 'BRAND_NUOVA4M'
+                        ? 'Monitora le performance F&I del solo perimetro Nuova 4M S.r.l., andamento settimanale, step, chiavi di accesso e totali inclusi i Responsabili Vendite.'
+                        : 'Supervisiona tutte le performance F&I del Gruppo: risultati cumulativi o filtrati per singolo brand, step raggiunti, chiavi di accesso, esoneri e provvigioni.'}
+                </p>
+              </div>
+
+              <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between">
+                <span className="font-display font-bold text-sm text-[#0B1F42] group-hover:text-[#B00014] transition-colors">
+                  {fiPerfScope === 'SELF_SELLER'
+                    ? 'Apri Le Mie Performance'
+                    : 'Apri Dashboard Performance F&I'}
                 </span>
                 <span className="w-9 h-9 rounded-lg bg-slate-100 group-hover:bg-[#B00014] text-[#0B1F42] group-hover:text-white flex items-center justify-center transition-colors">
                   <ArrowRight className="w-4 h-4" />

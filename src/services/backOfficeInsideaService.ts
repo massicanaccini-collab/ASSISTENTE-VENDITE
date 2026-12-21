@@ -30,6 +30,7 @@ import {
   isFiManagerUser,
   resolveFiAssicurazioneKind,
 } from './backOfficeSalesService';
+import { canonicalizeSellerName } from '../utils/sellerGrouping';
 
 export const BO_INSIDEA_COLLECTION = 'backoffice_insidea_practices';
 const BO_SALES_COUNTERS_COLLECTION = 'backoffice_sales_counters';
@@ -428,7 +429,7 @@ export function buildInsideaDraftFromSale(
     dataAttivazione: todayIso,
     codiceCliente: sale.codiceCliente || '',
     clienteNome: sale.clienteNome || '',
-    venditoreNome: sale.venditoreNome || '',
+    venditoreNome: canonicalizeSellerName(sale.venditoreNome),
     sede: sale.sede || BO_SALE_COMPANY_META[sale.company].defaultSede,
     marca: sale.marca || '',
     modello: sale.modello || '',
@@ -495,7 +496,7 @@ export function buildRenewalDraftFromPractice(
     dataAttivazione: todayIso,
     codiceCliente: practice.codiceCliente || '',
     clienteNome: practice.clienteNome || '',
-    venditoreNome: practice.venditoreNome || '',
+    venditoreNome: canonicalizeSellerName(practice.venditoreNome),
     sede: practice.sede || BO_SALE_COMPANY_META[practice.company].defaultSede,
     marca: practice.marca || '',
     modello: practice.modello || '',
@@ -588,7 +589,8 @@ function normalizeInsideaDoc(id: string, raw: Record<string, any>): BackOfficeIn
     meseCompetenza: typeof raw.meseCompetenza === 'string' ? raw.meseCompetenza : '',
     codiceCliente: typeof raw.codiceCliente === 'string' ? raw.codiceCliente : '',
     clienteNome: typeof raw.clienteNome === 'string' ? raw.clienteNome : '',
-    venditoreNome: typeof raw.venditoreNome === 'string' ? raw.venditoreNome : '',
+    venditoreNome:
+      typeof raw.venditoreNome === 'string' ? canonicalizeSellerName(raw.venditoreNome) : '',
     sede: typeof raw.sede === 'string' ? raw.sede : '',
     marca: typeof raw.marca === 'string' ? raw.marca : '',
     modello: typeof raw.modello === 'string' ? raw.modello : '',
@@ -678,7 +680,7 @@ function validateAndBuildPracticeFields(draft: BackOfficeInsideaPracticeDraft) {
     meseCompetenza: dataAttivazione.slice(0, 7),
     codiceCliente: (draft.codiceCliente || '').trim().slice(0, 40),
     clienteNome,
-    venditoreNome: (draft.venditoreNome || '').trim().slice(0, 120),
+    venditoreNome: canonicalizeSellerName(draft.venditoreNome).slice(0, 120),
     sede: (draft.sede || '').trim().slice(0, 80),
     marca: (draft.marca || '').trim().slice(0, 60),
     modello: (draft.modello || '').trim().slice(0, 120),

@@ -31,6 +31,7 @@ import {
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { isBootstrappedAdminEmail } from './firestoreService';
 import { assertBackOfficeMonthOpen } from './backOfficeMonthClosureService';
+import { canonicalizeSellerName } from '../utils/sellerGrouping';
 import type {
   BackOfficeAccessoryServiceItem,
   BackOfficeAccessoryServiceMode,
@@ -1354,6 +1355,8 @@ export function canAccessBackOfficeSales(
     userProfile.role === 'direttore_amministrativo' ||
     userProfile.role === 'direttore_amministrativo_nuova4m' ||
     userProfile.role === 'referente_bdc' ||
+    userProfile.role === 'resp_vendite_palmucci' ||
+    userProfile.role === 'resp_vendite_nuova4m' ||
     userProfile.role === 'resp_nuovo' ||
     userProfile.role === 'resp_usato' ||
     userProfile.role === 'resp_nuovo_nuova4m' ||
@@ -3738,7 +3741,13 @@ export function subscribeBackOfficeSales(
     q,
     (snap) => {
       const items = snap.docs
-        .map((d) => d.data() as BackOfficeSaleDoc)
+        .map((d) => {
+          const data = d.data() as BackOfficeSaleDoc;
+          return {
+            ...data,
+            venditoreNome: canonicalizeSellerName(data.venditoreNome),
+          };
+        })
         .sort((a, b) => {
           const dateCmp = (b.dataContratto || '').localeCompare(a.dataContratto || '');
           if (dateCmp !== 0) return dateCmp;
@@ -3772,7 +3781,7 @@ function buildValidatedPayload(
     throw new Error('Inserisci Cognome e Nome del cliente.');
   }
 
-  const venditoreNome = draft.venditoreNome.trim().slice(0, 120);
+  const venditoreNome = canonicalizeSellerName(draft.venditoreNome).slice(0, 120);
   if (!venditoreNome) {
     throw new Error('Inserisci o seleziona il venditore.');
   }
@@ -4685,7 +4694,7 @@ function buildNegativeStornoPayload(
     clienteTelefono: original.clienteTelefono || '',
     clienteEmail: original.clienteEmail || '',
     // Venditore & Mediazione
-    venditoreNome: original.venditoreNome,
+    venditoreNome: canonicalizeSellerName(original.venditoreNome).slice(0, 120),
     hasMediazione: Boolean(original.hasMediazione),
     salonistaNome: original.salonistaNome || '',
     sede: original.sede,
@@ -5516,7 +5525,8 @@ export async function createManualBackOfficeFiLiquidazione(
   if (!clienteNome) {
     throw new Error('Inserisci Cognome e Nome / Ragione Sociale del cliente.');
   }
-  const venditoreNome = (input.venditoreNome || '').trim().slice(0, 120) || 'F&I Manager';
+  const venditoreNome =
+    canonicalizeSellerName(input.venditoreNome).slice(0, 120) || 'F&I Manager';
   const marca = (input.marca || '').trim().slice(0, 60);
   if (!marca) {
     throw new Error('Inserisci la Marca del veicolo.');
@@ -5692,7 +5702,8 @@ export async function updateManualBackOfficeFiLiquidazione(
   if (!clienteNome) {
     throw new Error('Inserisci Cognome e Nome / Ragione Sociale del cliente.');
   }
-  const venditoreNome = (input.venditoreNome || '').trim().slice(0, 120) || 'F&I Manager';
+  const venditoreNome =
+    canonicalizeSellerName(input.venditoreNome).slice(0, 120) || 'F&I Manager';
   const marca = (input.marca || '').trim().slice(0, 60);
   const modello = (input.modello || '').trim().slice(0, 120);
   if (!marca || !modello) {

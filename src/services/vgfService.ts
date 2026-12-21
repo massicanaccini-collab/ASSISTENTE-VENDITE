@@ -46,6 +46,8 @@ import type {
 const REVIEWER_ROLES: SuiteRole[] = [
   'admin',
   'titolare',
+  'resp_vendite_palmucci',
+  'resp_vendite_nuova4m',
   'resp_nuovo',
   'resp_usato',
   'resp_nuovo_nuova4m',

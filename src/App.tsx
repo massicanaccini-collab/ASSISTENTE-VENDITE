@@ -16,6 +16,7 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Target,
   X,
 } from 'lucide-react';
 import { AdminPanel } from './components/AdminPanel';
@@ -40,6 +41,7 @@ import { UserManagementPanel } from './components/UserManagementPanel';
 import { BackOfficeMessagesWorkspace } from './components/backoffice/BackOfficeMessagesWorkspace';
 import { BackOfficeSuiteHub } from './components/backoffice/BackOfficeSuiteHub';
 import { DipAssicurativiWorkspace } from './components/dip/DipAssicurativiWorkspace';
+import { FiPerformanceSuiteWorkspace } from './components/fi/FiPerformanceSuiteWorkspace';
 import { GestioneFinanziamentiWorkspace } from './components/finanziamenti/GestioneFinanziamentiWorkspace';
 import { OperationalManualWorkspace } from './components/manual/OperationalManualWorkspace';
 import { TradeInWorkspace } from './components/permuta/TradeInWorkspace';
@@ -60,6 +62,7 @@ import {
   USED_TIER_ORDER,
   getCompanyUsedBrandIds,
   getLockedDealershipCompanyId,
+  getUserFiPerformanceScope,
   isFinancingPalmucciEvaluatorEmail,
   isNuova4mBrandId,
   isNuova4mCertifierEmail,
@@ -68,6 +71,7 @@ import {
 import { auth } from './firebase';
 import { canAccessBackOfficeSales } from './services/backOfficeSalesService';
 import {
+  cleanupRemovedTestSellerCanaccini,
   deleteFinancingTableRowAdmin,
   isBootstrappedAdminEmail,
   seedFiatNovember2026,
@@ -162,6 +166,7 @@ function SuiteMadreShell() {
   const autoSeedAttemptedRef = useRef(false);
   const fawAutoEnsureRef = useRef(false);
   const nuova4mAutoEnsureRef = useRef(false);
+  const testSellerCleanupRef = useRef(false);
 
   const builtinFiat = useMemo(() => getBuiltinFiatBundle(), []);
   const builtinUsed = useMemo(() => getBuiltinUsedBundle(), []);
@@ -285,6 +290,8 @@ function SuiteMadreShell() {
       !isAddettoRitiroPermute &&
       (userProfile.role === 'admin' ||
         isDirettoreAmministrativo ||
+        userProfile.role === 'resp_vendite_palmucci' ||
+        userProfile.role === 'resp_vendite_nuova4m' ||
         userProfile.role === 'resp_nuovo' ||
         userProfile.role === 'resp_usato' ||
         userProfile.role === 'resp_nuovo_nuova4m' ||
@@ -303,9 +310,20 @@ function SuiteMadreShell() {
   const canUseBoMessages = Boolean(
     userProfile?.active && !isReferenteBdc && !isAddettoRitiroPermute
   );
+  const canUseFiPerformance = useMemo(
+    () => getUserFiPerformanceScope(userProfile) !== 'NONE',
+    [userProfile]
+  );
   const canUseDip = Boolean(userProfile?.active && !isReferenteBdc && !isAddettoRitiroPermute);
   const canUseManuale = Boolean(userProfile?.active && !isReferenteBdc && !isAddettoRitiroPermute);
   const canUseBackOfficeSales = canAccessBackOfficeSales(userProfile);
+
+  // One-time guarded cleanup of the removed "Canaccini Massimiliano" test seller account
+  useEffect(() => {
+    if (!isOwnerAdmin || !userProfile?.active || testSellerCleanupRef.current) return;
+    testSellerCleanupRef.current = true;
+    cleanupRemovedTestSellerCanaccini(userProfile).catch(() => {});
+  }, [isOwnerAdmin, userProfile]);
 
   // Force Addetto Ritiro Permute directly onto Certificazione Permuta
   useEffect(() => {
@@ -1260,6 +1278,20 @@ function SuiteMadreShell() {
                 )}
               </button>
             )}
+            {canUseFiPerformance && (
+              <button
+                type="button"
+                onClick={() => openModule('fi_performance')}
+                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer pb-0.5 border-b-2 inline-flex items-center gap-1.5 ${
+                  activeModule === 'fi_performance'
+                    ? 'text-[#0B1F42] border-[#B00014]'
+                    : 'border-transparent hover:text-[#0B1F42]'
+                }`}
+              >
+                <Target className="w-3.5 h-3.5 text-[#B00014]" />
+                <span>Performance F&amp;I</span>
+              </button>
+            )}
             {canUseDip && (
               <button
                 type="button"
@@ -1542,6 +1574,18 @@ function SuiteMadreShell() {
               )}
             </button>
           )}
+          {canUseFiPerformance && (
+            <button
+              type="button"
+              onClick={() => openModule('fi_performance')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
+                activeModule === 'fi_performance' ? 'bg-[#0B1F42] text-white' : 'text-slate-600'
+              }`}
+            >
+              <Target className="w-3.5 h-3.5" />
+              <span>Performance F&amp;I</span>
+            </button>
+          )}
           {canUseDip && (
             <button
               type="button"
@@ -1783,6 +1827,10 @@ function SuiteMadreShell() {
       ) : activeModule === 'gestione_finanziamenti' && canUseGestioneFinanziamenti ? (
         <main className="flex-1 w-full px-2 sm:px-3 py-2.5 overflow-x-hidden">
           <GestioneFinanziamentiWorkspace userProfile={userProfile} />
+        </main>
+      ) : activeModule === 'fi_performance' && canUseFiPerformance ? (
+        <main className="flex-1 px-4 sm:px-6 py-5">
+          <FiPerformanceSuiteWorkspace userProfile={userProfile} />
         </main>
       ) : activeModule === 'dip_assicurativi' && canUseDip ? (
         <main className="flex-1 px-4 sm:px-6 py-5">

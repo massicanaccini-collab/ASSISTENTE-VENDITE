@@ -86,9 +86,13 @@ const QUICK_TEMPLATES: Array<{
 ];
 
 const SELLER_PRIORITY_ROLES = new Set([
+  'venditore_palmucci',
+  'venditore_nuova4m',
   'venditore',
   'venditore_nuovo',
   'venditore_usato',
+  'resp_vendite_palmucci',
+  'resp_vendite_nuova4m',
   'resp_nuovo',
   'resp_usato',
   'resp_nuovo_nuova4m',

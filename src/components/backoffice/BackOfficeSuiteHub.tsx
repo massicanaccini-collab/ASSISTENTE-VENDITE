@@ -22,6 +22,7 @@ import { DealershipCompanyLogo } from '../BrandLogos';
 import { BackOfficeBdcWorkspace } from './BackOfficeBdcWorkspace';
 import { BackOfficeCampaignsCollectionWorkspace } from './BackOfficeCampaignsCollectionWorkspace';
 import { BackOfficeFiReportsWorkspace } from './BackOfficeFiReportsWorkspace';
+import { BackOfficeFiSellerTargetsWorkspace } from './BackOfficeFiSellerTargetsWorkspace';
 import { BackOfficeFiWorkspace } from './BackOfficeFiWorkspace';
 import { BackOfficeImmatricolatoWorkspace } from './BackOfficeImmatricolatoWorkspace';
 import { BackOfficeReportsWorkspace } from './BackOfficeReportsWorkspace';
@@ -37,6 +38,7 @@ export type BackOfficeSuiteSection =
   | 'fi_fatturato'
   | 'fi_insidea'
   | 'fi_report'
+  | 'fi_obiettivi'
   | 'bdc';
 
 interface BackOfficeSuiteHubProps {
@@ -66,7 +68,9 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
     if (isReferenteBdc) {
       setActiveSection('bdc');
     } else if (isDirettoreAmministrativo) {
-      setActiveSection((prev) => (prev === 'fi_report' ? 'fi_report' : 'contratti_report'));
+      setActiveSection((prev) =>
+        prev === 'fi_report' || prev === 'fi_obiettivi' ? prev : 'contratti_report'
+      );
     } else if (isCompanyScopedBackOffice) {
       setActiveSection((prev) =>
         prev === 'hub' ||
@@ -139,6 +143,11 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
           platform: '2° Gestione Finanziamenti F.&I. Manager',
           sub: 'd) Report & Statistiche',
         };
+      case 'fi_obiettivi':
+        return {
+          platform: '2° Gestione Finanziamenti F.&I. Manager',
+          sub: 'e) Obiettivi Venditori',
+        };
       case 'bdc':
         return { platform: '3° Gestione BDC', sub: null };
       default:
@@ -177,6 +186,7 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
   // ---------------------------------------------------------------------------
   if (isDirettoreAmministrativo) {
     const isDirFi = activeSection === 'fi_report';
+    const isDirObiettivi = activeSection === 'fi_obiettivi';
     return (
       <div className="space-y-4">
         <div className="max-w-[1640px] mx-auto bg-white border border-slate-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
@@ -189,7 +199,9 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
               /
             </span>
             <span className="text-xs font-bold text-[#0B1F42]">
-              Report &amp; Statistiche — {isDirFi ? '2° Finanziamenti F.&I.' : '1° Contratti'} ({companiesText})
+              {isDirObiettivi
+                ? `Obiettivi Venditori F.&I. (${companiesText})`
+                : `Report & Statistiche — ${isDirFi ? '2° Finanziamenti F.&I.' : '1° Contratti'} (${companiesText})`}
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -198,7 +210,7 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
                 type="button"
                 onClick={() => setActiveSection('contratti_report')}
                 className={`px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                  !isDirFi
+                  !isDirFi && !isDirObiettivi
                     ? 'bg-[#0B1F42] text-white'
                     : 'text-slate-600 hover:text-[#0B1F42]'
                 }`}
@@ -216,6 +228,17 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
               >
                 2° Finanziamenti F.&amp;I.
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveSection('fi_obiettivi')}
+                className={`px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  isDirObiettivi
+                    ? 'bg-[#0B1F42] text-white'
+                    : 'text-slate-600 hover:text-[#0B1F42]'
+                }`}
+              >
+                Obiettivi Venditori F.&amp;I.
+              </button>
             </div>
             <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
               <Lock className="w-3.5 h-3.5 text-slate-400" />
@@ -223,7 +246,9 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
             </span>
           </div>
         </div>
-        {isDirFi ? (
+        {isDirObiettivi ? (
+          <BackOfficeFiSellerTargetsWorkspace userProfile={userProfile} />
+        ) : isDirFi ? (
           <BackOfficeFiReportsWorkspace userProfile={userProfile} />
         ) : (
           <BackOfficeReportsWorkspace userProfile={userProfile} />
@@ -242,7 +267,8 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
       activeSection === 'fi_venduto' ||
       activeSection === 'fi_fatturato' ||
       activeSection === 'fi_insidea' ||
-      activeSection === 'fi_report';
+      activeSection === 'fi_report' ||
+      activeSection === 'fi_obiettivi';
 
     return (
       <div className="space-y-4">
@@ -375,6 +401,17 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
                 >
                   d) Report &amp; Statistiche
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveSection('fi_obiettivi')}
+                  className={`px-3 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    activeSection === 'fi_obiettivi'
+                      ? 'bg-[#B00014] text-white'
+                      : 'text-slate-600 hover:text-[#0B1F42]'
+                  }`}
+                >
+                  e) Obiettivi Venditori
+                </button>
               </div>
             )}
 
@@ -445,7 +482,9 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
                     ? 'fi_fatturato'
                     : m === 'insidea'
                       ? 'fi_insidea'
-                      : 'fi_report'
+                      : m === 'obiettivi'
+                        ? 'fi_obiettivi'
+                        : 'fi_report'
               )
             }
           />
@@ -462,7 +501,9 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
                     ? 'fi_fatturato'
                     : m === 'insidea'
                       ? 'fi_insidea'
-                      : 'fi_report'
+                      : m === 'obiettivi'
+                        ? 'fi_obiettivi'
+                        : 'fi_report'
               )
             }
           />
@@ -479,13 +520,18 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
                     ? 'fi_fatturato'
                     : m === 'insidea'
                       ? 'fi_insidea'
-                      : 'fi_report'
+                      : m === 'obiettivi'
+                        ? 'fi_obiettivi'
+                        : 'fi_report'
               )
             }
           />
         )}
         {!isCompanyScopedBackOffice && activeSection === 'fi_report' && (
           <BackOfficeFiReportsWorkspace userProfile={userProfile} />
+        )}
+        {!isCompanyScopedBackOffice && activeSection === 'fi_obiettivi' && (
+          <BackOfficeFiSellerTargetsWorkspace userProfile={userProfile} />
         )}
         {!isCompanyScopedBackOffice && activeSection === 'bdc' && (
           <BackOfficeBdcWorkspace userProfile={userProfile} />
@@ -847,6 +893,22 @@ export const BackOfficeSuiteHub: React.FC<BackOfficeSuiteHubProps> = ({
                 </div>
               </div>
               <ArrowRight className="w-4 h-4 shrink-0 text-slate-400 group-hover:text-[#0B1F42] group-hover:translate-x-0.5 transition-transform" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveSection('fi_obiettivi')}
+              className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl border border-red-200 bg-red-50/60 hover:bg-white hover:border-[#B00014] text-[#0B1F42] text-left transition-colors cursor-pointer group"
+            >
+              <div>
+                <div className="text-xs font-extrabold tracking-wide text-[#B00014]">
+                  e) OBIETTIVI VENDITORI
+                </div>
+                <div className="text-[11px] text-slate-600 mt-0.5">
+                  Obiettivi cumulativi Palmucci + Nuova 4M: 3 step in € e chiavi di accesso personalizzabili per venditore
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 shrink-0 text-[#B00014]/70 group-hover:text-[#B00014] group-hover:translate-x-0.5 transition-transform" />
             </button>
           </div>
         </article>

@@ -137,6 +137,24 @@ export const SUITE_ROLE_META: Record<
     defaultApps: ['certificazione_permuta'],
     defaultCanManageExcel: false,
   },
+  resp_vendite_palmucci: {
+    role: 'resp_vendite_palmucci',
+    label: 'Resp. Vendite Palmucci S.p.A.',
+    shortLabel: 'Resp. Palmucci',
+    description:
+      'Responsabile Vendite per i brand Palmucci S.p.A. / S.r.l. (Nuovo + Usato). Visualizza le performance F&I del proprio brand e può vendere (conteggiato nei totali senza obiettivi personali).',
+    defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
+    defaultCanManageExcel: false,
+  },
+  resp_vendite_nuova4m: {
+    role: 'resp_vendite_nuova4m',
+    label: 'Resp. Vendite Nuova 4M S.r.l.',
+    shortLabel: 'Resp. Nuova 4M',
+    description:
+      'Responsabile Vendite per i brand Nuova 4M S.r.l. (Nuovo + Usato). Visualizza le performance F&I del proprio brand e può vendere (conteggiato nei totali senza obiettivi personali).',
+    defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
+    defaultCanManageExcel: false,
+  },
   resp_nuovo: {
     role: 'resp_nuovo',
     label: 'Resp. Vendite Nuovo Palmucci',
@@ -171,6 +189,24 @@ export const SUITE_ROLE_META: Record<
     description:
       'Gestione reparto Usato esclusivamente per Nuova 4M S.r.l., firma VGF lato Usato Nuova 4M, certificazione Permute e Riepiloghi Sconti Usato Nuova 4M.',
     defaultApps: ['assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
+    defaultCanManageExcel: false,
+  },
+  venditore_palmucci: {
+    role: 'venditore_palmucci',
+    label: 'Venditore Palmucci S.p.A.',
+    shortLabel: 'Vend. Palmucci',
+    description:
+      'Venditore team Palmucci S.p.A.: abilitato alla vendita su tutte le aziende del Gruppo (Palmucci S.p.A. e Nuova 4M S.r.l.) con accesso alla propria dashboard Performance & Obiettivi F&I.',
+    defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
+    defaultCanManageExcel: false,
+  },
+  venditore_nuova4m: {
+    role: 'venditore_nuova4m',
+    label: 'Venditore Nuova 4M S.r.l.',
+    shortLabel: 'Vend. Nuova 4M',
+    description:
+      'Venditore team Nuova 4M S.r.l.: abilitato alla vendita su tutte le aziende del Gruppo (Nuova 4M S.r.l. e Palmucci S.p.A.) con accesso alla propria dashboard Performance & Obiettivi F&I.',
+    defaultApps: ['assistente_nuovo', 'assistente_usato', 'certificazione_vgf', 'certificazione_permuta'],
     defaultCanManageExcel: false,
   },
   venditore_nuovo: {
@@ -227,9 +263,13 @@ export const SUITE_ROLE_META: Record<
 };
 
 export const SUITE_ROLE_ORDER: SuiteRole[] = [
+  'venditore_palmucci',
+  'venditore_nuova4m',
   'venditore_nuovo',
   'venditore_usato',
   'venditore',
+  'resp_vendite_palmucci',
+  'resp_vendite_nuova4m',
   'resp_nuovo',
   'resp_usato',
   'resp_nuovo_nuova4m',
@@ -298,6 +338,14 @@ export function canBackOfficeRoleHandleCompany(
   return false;
 }
 
+export function isRespVenditePalmucciRole(role?: SuiteRole | null): boolean {
+  return role === 'resp_vendite_palmucci';
+}
+
+export function isRespVenditeNuova4mRole(role?: SuiteRole | null): boolean {
+  return role === 'resp_vendite_nuova4m';
+}
+
 export function isRespNuovoPalmucciRole(role?: SuiteRole | null): boolean {
   return role === 'resp_nuovo';
 }
@@ -316,11 +364,87 @@ export function isRespUsatoNuova4mRole(role?: SuiteRole | null): boolean {
 
 export function isAnySalesManagerRole(role?: SuiteRole | null): boolean {
   return (
+    role === 'resp_vendite_palmucci' ||
+    role === 'resp_vendite_nuova4m' ||
     role === 'resp_nuovo' ||
     role === 'resp_usato' ||
     role === 'resp_nuovo_nuova4m' ||
     role === 'resp_usato_nuova4m'
   );
+}
+
+export function isAnySellerRole(role?: SuiteRole | null): boolean {
+  return (
+    role === 'venditore' ||
+    role === 'venditore_nuovo' ||
+    role === 'venditore_usato' ||
+    role === 'venditore_palmucci' ||
+    role === 'venditore_nuova4m'
+  );
+}
+
+export type FiBrandTeam = 'PALMUCCI' | 'NUOVA_4M' | 'GRUPPO';
+
+export function getBrandTeamFromRole(role?: SuiteRole | null): FiBrandTeam {
+  if (
+    role === 'venditore_palmucci' ||
+    role === 'resp_vendite_palmucci' ||
+    role === 'resp_nuovo' ||
+    role === 'resp_usato'
+  ) {
+    return 'PALMUCCI';
+  }
+  if (
+    role === 'venditore_nuova4m' ||
+    role === 'resp_vendite_nuova4m' ||
+    role === 'resp_nuovo_nuova4m' ||
+    role === 'resp_usato_nuova4m'
+  ) {
+    return 'NUOVA_4M';
+  }
+  return 'GRUPPO';
+}
+
+export type FiPerformanceScope =
+  | 'NONE'
+  | 'SELF_SELLER'
+  | 'BRAND_PALMUCCI'
+  | 'BRAND_NUOVA4M'
+  | 'ALL_GROUP';
+
+export function getUserFiPerformanceScope(
+  profile?: { role?: SuiteRole | null; email?: string | null; active?: boolean } | null
+): FiPerformanceScope {
+  if (!profile || profile.active === false) return 'NONE';
+  const email = (profile.email ?? '').trim().toLowerCase();
+  if (email === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) return 'ALL_GROUP';
+  if (
+    profile.role === 'admin' ||
+    profile.role === 'titolare' ||
+    profile.role === 'direttore_amministrativo'
+  ) {
+    return 'ALL_GROUP';
+  }
+  if (isAnySellerRole(profile.role)) {
+    return 'SELF_SELLER';
+  }
+  if (
+    profile.role === 'resp_vendite_nuova4m' ||
+    profile.role === 'resp_nuovo_nuova4m' ||
+    profile.role === 'resp_usato_nuova4m' ||
+    profile.role === 'direttore_amministrativo_nuova4m' ||
+    (isAnySalesManagerRole(profile.role) && isNuova4mCertifierEmail(profile.email))
+  ) {
+    return 'BRAND_NUOVA4M';
+  }
+  if (
+    profile.role === 'resp_vendite_palmucci' ||
+    profile.role === 'resp_nuovo' ||
+    profile.role === 'resp_usato'
+  ) {
+    return 'BRAND_PALMUCCI';
+  }
+  return 'NONE';
 }
 
 export const VGF_TYPE_META: Record<
@@ -1159,6 +1283,7 @@ export function isNuova4mOnlyProfile(
   if (
     profile.role === 'direttore_amministrativo_nuova4m' ||
     profile.role === 'back_office_nuova4m' ||
+    profile.role === 'resp_vendite_nuova4m' ||
     profile.role === 'resp_nuovo_nuova4m' ||
     profile.role === 'resp_usato_nuova4m'
   ) {
@@ -1172,9 +1297,10 @@ export function isNuova4mOnlyProfile(
 
 /**
  * Ritorna true se l'utente è vincolato ESCLUSIVAMENTE a Palmucci S.p.A. / Palmucci S.r.l.:
- * - Ruoli dedicati Palmucci (back_office_palmucci, resp_nuovo, resp_usato se non email certificatore Nuova 4M)
+ * - Ruoli dedicati Palmucci (back_office_palmucci, resp_vendite_palmucci, resp_nuovo, resp_usato se non email certificatore Nuova 4M)
  * - Certificatori Palmucci (Petroni, Meoni, Stefano Palmucci, Christian Mendola)
  * - Referente finanziamenti Palmucci (Enrico Gori)
+ * NOTA: i venditori (venditore_palmucci, venditore_nuova4m, venditore*) NON sono MAI vincolati e possono vendere su tutte le aziende.
  */
 export function isPalmucciOnlyProfile(
   profile?: { role?: SuiteRole | null; email?: string | null } | null
@@ -1184,6 +1310,7 @@ export function isPalmucciOnlyProfile(
   }
   if (
     profile.role === 'back_office_palmucci' ||
+    profile.role === 'resp_vendite_palmucci' ||
     profile.role === 'resp_nuovo' ||
     profile.role === 'resp_usato'
   ) {

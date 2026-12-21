@@ -43,6 +43,7 @@ import type {
   UserProfileDoc,
 } from '../types';
 import type { LocalPortalStore } from './localStore';
+import { isRemovedTestSellerName } from '../utils/sellerGrouping';
 
 const ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
 const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
@@ -54,10 +55,14 @@ const VALID_SUITE_ROLES: SuiteRole[] = [
   'direttore_amministrativo_nuova4m',
   'referente_bdc',
   'addetto_ritiro_permute',
+  'resp_vendite_palmucci',
+  'resp_vendite_nuova4m',
   'resp_nuovo',
   'resp_usato',
   'resp_nuovo_nuova4m',
   'resp_usato_nuova4m',
+  'venditore_palmucci',
+  'venditore_nuova4m',
   'venditore_nuovo',
   'venditore_usato',
   'venditore',
@@ -717,19 +722,193 @@ export async function deleteManagedUser(targetUser: UserProfileDoc): Promise<voi
   const userRef = doc(db, 'users', targetUid);
   const staffRef = doc(db, 'staff_directory', targetUid);
   const adminRef = doc(db, 'admins', targetUid);
+  const cleanEmail = (targetUser.email || '').trim().toLowerCase();
 
   try {
-    const [staffSnap, adminSnap] = await Promise.all([
+    const [staffSnap, adminSnap, invitesSnap] = await Promise.all([
       getDoc(staffRef).catch(() => null),
       getDoc(adminRef).catch(() => null),
+      cleanEmail
+        ? getDocs(collection(db, 'role_invites')).catch(() => null)
+        : Promise.resolve(null),
     ]);
     const batch = writeBatch(db);
     batch.delete(userRef);
     if (staffSnap?.exists()) batch.delete(staffRef);
     if (adminSnap?.exists()) batch.delete(adminRef);
+    if (invitesSnap && cleanEmail) {
+      invitesSnap.docs.forEach((d) => {
+        const invEmail = String(d.data()?.email ?? '').trim().toLowerCase();
+        if (invEmail === cleanEmail) {
+          batch.delete(d.ref);
+        }
+      });
+    }
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `users/${targetUid}`);
+  }
+}
+
+const CLEANUP_CANACCINI_TEST_SELLER_KEY = 'palmucci_cleanup_canaccini_test_seller_v1';
+
+/**
+ * One-time idempotent admin cleanup that permanently deletes the test seller account
+ * ("Canaccini Massimiliano" / "Canacini Massimiliano") from users, staff_directory,
+ * role_invites, and backoffice_fi_seller_targets while strictly preserving the
+ * bootstrapped owner admin account (massi.canaccini@gmail.com) and all other saved sellers.
+ */
+export async function cleanupRemovedTestSellerCanaccini(
+  currentProfile: UserProfileDoc
+): Promise<{ removedUsers: number; removedInvites: number; cleanedTargetDocs: number }> {
+  const currentUser = auth.currentUser;
+  if (
+    !currentUser ||
+    !currentProfile.active ||
+    currentProfile.role !== 'admin' ||
+    !isBootstrappedAdminEmail(currentProfile.email)
+  ) {
+    return { removedUsers: 0, removedInvites: 0, cleanedTargetDocs: 0 };
+  }
+
+  try {
+    if (typeof window !== 'undefined' && window.localStorage.getItem(CLEANUP_CANACCINI_TEST_SELLER_KEY) === 'done') {
+      return { removedUsers: 0, removedInvites: 0, cleanedTargetDocs: 0 };
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+
+  let removedUsers = 0;
+  let removedInvites = 0;
+  let cleanedTargetDocs = 0;
+  const removedUids = new Set<string>();
+
+  try {
+    const [usersSnap, staffSnap, invitesSnap, targetsSnap] = await Promise.all([
+      getDocs(collection(db, 'users')),
+      getDocs(collection(db, 'staff_directory')),
+      getDocs(collection(db, 'role_invites')),
+      getDocs(collection(db, 'backoffice_fi_seller_targets')),
+    ]);
+
+    const deleteOps: Promise<void>[] = [];
+
+    // 1. Delete matching non-admin test user docs (never touch bootstrapped owner admin)
+    usersSnap.docs.forEach((d) => {
+      const data = d.data() as Record<string, unknown>;
+      const email = String(data.email || '').trim().toLowerCase();
+      const displayName = String(data.displayName || '').trim();
+      const role = String(data.role || '').trim();
+      if (d.id === currentUser.uid || isBootstrappedAdminEmail(email) || role === 'admin') {
+        return;
+      }
+      if (isRemovedTestSellerName(displayName, email)) {
+        removedUids.add(d.id);
+        removedUsers += 1;
+        deleteOps.push(deleteDoc(d.ref));
+      }
+    });
+
+    // 2. Delete matching non-admin staff_directory docs
+    staffSnap.docs.forEach((d) => {
+      const data = d.data() as Record<string, unknown>;
+      const displayName = String(data.displayName || '').trim();
+      const role = String(data.role || '').trim();
+      if (d.id === currentUser.uid || role === 'admin') {
+        return;
+      }
+      if (removedUids.has(d.id) || isRemovedTestSellerName(displayName)) {
+        removedUids.add(d.id);
+        deleteOps.push(deleteDoc(d.ref));
+      }
+    });
+
+    // 3. Delete matching non-admin role_invites docs
+    invitesSnap.docs.forEach((d) => {
+      const data = d.data() as Record<string, unknown>;
+      const email = String(data.email || '').trim().toLowerCase();
+      const displayName = String(data.displayName || '').trim();
+      const role = String(data.role || '').trim();
+      if (isBootstrappedAdminEmail(email) || role === 'admin') {
+        return;
+      }
+      if (isRemovedTestSellerName(displayName, email)) {
+        removedInvites += 1;
+        deleteOps.push(deleteDoc(d.ref));
+      }
+    });
+
+    // 4. Clean backoffice_fi_seller_targets (delete test private docs & strip from gruppo_YYYY without touching other sellers)
+    targetsSnap.docs.forEach((d) => {
+      const docId = d.id;
+      const data = d.data() as Record<string, unknown>;
+
+      if (docId.startsWith('seller_')) {
+        const sellerUid = String(data.sellerUid || '');
+        const venditore = String(data.venditore || '');
+        if (
+          (sellerUid && sellerUid !== currentUser.uid && removedUids.has(sellerUid)) ||
+          isRemovedTestSellerName(venditore)
+        ) {
+          cleanedTargetDocs += 1;
+          deleteOps.push(deleteDoc(d.ref));
+        }
+        return;
+      }
+
+      if (docId.startsWith('gruppo_') && Array.isArray(data.months) && data.months.length === 12) {
+        let changed = false;
+        const cleanedMonths = (data.months as Array<Record<string, unknown>>).map((m) => {
+          const sellerPlans = Array.isArray(m?.sellerPlans)
+            ? (m.sellerPlans as Array<Record<string, unknown>>)
+            : [];
+          const filtered = sellerPlans.filter((sp) => {
+            const matchesRemoved = isRemovedTestSellerName(String(sp?.venditore || ''));
+            if (matchesRemoved) changed = true;
+            return !matchesRemoved;
+          });
+          return {
+            month: String(m?.month || ''),
+            defaultSteps: Array.isArray(m?.defaultSteps) ? m.defaultSteps : [],
+            defaultAccessKeys: Array.isArray(m?.defaultAccessKeys) ? m.defaultAccessKeys : [],
+            sellerPlans: filtered,
+            note: String(m?.note || '').slice(0, 300),
+          };
+        });
+
+        if (changed) {
+          cleanedTargetDocs += 1;
+          const payload = {
+            id: docId,
+            year: Number(data.year) || Number(docId.slice(7)) || new Date().getFullYear(),
+            note: String(data.note || '').slice(0, 500),
+            months: cleanedMonths,
+            updatedByUid: currentUser.uid,
+            updatedByName: (currentProfile.displayName || 'Massimiliano Canaccini').slice(0, 120),
+            updatedAt: serverTimestamp(),
+          };
+          deleteOps.push(setDoc(d.ref, payload));
+        }
+      }
+    });
+
+    if (deleteOps.length > 0) {
+      await Promise.all(deleteOps);
+    }
+
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(CLEANUP_CANACCINI_TEST_SELLER_KEY, 'done');
+      }
+    } catch {
+      // Ignore storage write errors
+    }
+
+    return { removedUsers, removedInvites, cleanedTargetDocs };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'users/cleanup_test_seller');
+    return { removedUsers, removedInvites, cleanedTargetDocs };
   }
 }
 

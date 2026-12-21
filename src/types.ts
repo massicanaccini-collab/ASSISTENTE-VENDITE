@@ -7,10 +7,14 @@ export type SuiteRole =
   | 'direttore_amministrativo_nuova4m'
   | 'referente_bdc'
   | 'addetto_ritiro_permute'
+  | 'resp_vendite_palmucci'
+  | 'resp_vendite_nuova4m'
   | 'resp_nuovo'
   | 'resp_usato'
   | 'resp_nuovo_nuova4m'
   | 'resp_usato_nuova4m'
+  | 'venditore_palmucci'
+  | 'venditore_nuova4m'
   | 'venditore_nuovo'
   | 'venditore_usato'
   | 'venditore'
@@ -30,6 +34,7 @@ export type SuiteModuleView =
   | 'hub'
   | 'assistente'
   | 'gestione_finanziamenti'
+  | 'fi_performance'
   | 'vgf'
   | 'permuta'
   | 'riepilogo_sconti'
@@ -2006,6 +2011,73 @@ export interface BackOfficeFiHistoricalVendutoDoc {
   sourceFileName: string;
   note: string;
   months: BackOfficeFiHistoricalMonthEntry[];
+  updatedByUid: string;
+  updatedByName: string;
+  updatedAt?: unknown;
+}
+
+export type FiAccessKeyCode =
+  | 'FPR'
+  | 'IPP'
+  | 'PVR'
+  | 'INSIDEA_FLEXY'
+  | 'SHIELD_PACK';
+
+export interface BackOfficeFiObjectiveStep {
+  step: 1 | 2 | 3;
+  nrFinanziamenti: number; // Es. 5 finanziamenti (calcolatore opzionale)
+  mediaFinanziamentoEuro: number; // Es. € 1.000 margine medio per pratica
+  sogliaMargineEuro: number; // Es. € 5.000 (5 x € 1.000 oppure inserito a mano)
+  provvigionePct: number; // % provvigione sul Margine Netto cumulativo del venditore
+}
+
+export interface BackOfficeFiAccessKeyConfig {
+  code: FiAccessKeyCode;
+  enabled: boolean;
+  sogliaMinima: number;
+}
+
+export interface BackOfficeFiSellerMonthPlan {
+  venditore: string;
+  brandLabel: string; // Es. Brand / reparto seguito dal venditore
+  steps: BackOfficeFiObjectiveStep[]; // 3 step personalizzati in Euro per il venditore
+  accessKeys: BackOfficeFiAccessKeyConfig[]; // 5 chiavi di accesso personalizzate per il venditore
+  guaranteedStep?: 0 | 1 | 2 | 3; // 0 = normale; 1|2|3 = esonero obiettivi con step garantito a prescindere dal margine
+  exemptKeys?: boolean; // true = esonero dalle chiavi di accesso (provvigione sbloccata a prescindere)
+  note: string;
+}
+
+export interface BackOfficeFiMonthPlan {
+  month: string; // '01'..'12'
+  defaultSteps: BackOfficeFiObjectiveStep[]; // Modello base opzionale del mese (3 step in €)
+  defaultAccessKeys: BackOfficeFiAccessKeyConfig[]; // Modello base opzionale del mese (5 chiavi)
+  sellerPlans: BackOfficeFiSellerMonthPlan[]; // Configurazione personalizzata per singolo venditore
+  note: string;
+}
+
+export interface BackOfficeFiSellerTargetsDoc {
+  id: string; // 'gruppo_2026'
+  year: number;
+  note: string;
+  months: BackOfficeFiMonthPlan[]; // 12 mesi '01'..'12'
+  updatedByUid: string;
+  updatedByName: string;
+  updatedAt?: unknown;
+}
+
+export interface BackOfficeFiSellerPrivateMonthPlan {
+  month: string; // '01'..'12'
+  monthNote: string;
+  plan: BackOfficeFiSellerMonthPlan | null;
+}
+
+export interface BackOfficeFiSellerPrivateTargetsDoc {
+  id: string; // 'seller_{uid}_{YYYY}'
+  sellerUid: string;
+  venditore: string;
+  year: number;
+  note: string;
+  months: BackOfficeFiSellerPrivateMonthPlan[]; // 12 mesi '01'..'12'
   updatedByUid: string;
   updatedByName: string;
   updatedAt?: unknown;

@@ -52,6 +52,12 @@ import {
   updateBackOfficeSaleFiAnagrafica,
   updateManualBackOfficeFiLiquidazione,
 } from '../../services/backOfficeSalesService';
+import {
+  PISTOIA_SALONE_GROUP_NAME,
+  PISTOIA_SALONE_MEMBERS_LABEL,
+  isPistoiaSaloneIndividualName,
+  isPistoiaSaloneMemberName,
+} from '../../utils/sellerGrouping';
 import type {
   BackOfficeCatalogFiTariffaItem,
   BackOfficeFiAnagraficaDraft,
@@ -1240,10 +1246,20 @@ export const BackOfficeFiPracticeModal: React.FC<BackOfficeFiPracticeModalProps>
                     className={inputClass}
                   />
                   <datalist id="manual-liq-venditori-list">
-                    {(catalog.venditori || []).map((v) => (
-                      <option key={v} value={v} />
-                    ))}
+                    <option value={PISTOIA_SALONE_GROUP_NAME} />
+                    {(catalog.venditori || [])
+                      .filter((v) => v !== PISTOIA_SALONE_GROUP_NAME)
+                      .map((v) => (
+                        <option key={v} value={v} />
+                      ))}
                   </datalist>
+                  {isPistoiaSaloneMemberName(manualAnagrafica.venditoreNome) && (
+                    <p className="text-[10px] font-semibold text-[#0B1F42]">
+                      {isPistoiaSaloneIndividualName(manualAnagrafica.venditoreNome)
+                        ? `Accorpato automaticamente a: ${PISTOIA_SALONE_GROUP_NAME}`
+                        : `Raggruppamento cumulativo: ${PISTOIA_SALONE_MEMBERS_LABEL}`}
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-1">
