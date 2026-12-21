@@ -31,6 +31,7 @@ import {
   createDiscountSummary,
   formatRiepilogoTimestamp,
   getBackOfficeTeamLabel,
+  getEffectiveUsatoAltreSpese,
   getEffectiveUsatoPolicies,
   societaToCompany,
 } from '../../services/riepilogoScontiService';
@@ -43,6 +44,7 @@ import type {
   RiepilogoScontiCompany,
   RiepilogoScontiData,
   RiepilogoScontiUsatoDetails,
+  RiepilogoUsatoExtraCostItem,
   RiepilogoUsatoPolicyItem,
   RiepilogoUsatoServiceRow,
   UserProfileDoc,
@@ -101,7 +103,6 @@ type CostAmountKey =
   | 'revisione'
   | 'kitPreconsegna'
   | 'speseTrasporto'
-  | 'altreSpeseVarie'
   | 'minivoltureRottamazione'
   | 'costoAcquistoVettura';
 
@@ -112,7 +113,6 @@ type CostDescKey =
   | 'revisioneDesc'
   | 'kitPreconsegnaDesc'
   | 'speseTrasportoDesc'
-  | 'altreSpeseVarieDesc'
   | 'minivoltureRottamazioneDesc'
   | 'costoAcquistoVetturaDesc';
 
@@ -169,12 +169,6 @@ const COST_ROWS_CONFIG: Array<{
     descKey: 'minivoltureRottamazioneDesc',
     label: 'Minivolture / Rottamazione',
     placeholderDesc: 'Es. Minivoltura permuta o demolizione...',
-  },
-  {
-    amountKey: 'altreSpeseVarie',
-    descKey: 'altreSpeseVarieDesc',
-    label: 'Altre Spese Varie',
-    placeholderDesc: 'Es. Accessori o spese accessorie...',
   },
 ];
 
@@ -332,9 +326,11 @@ function hydrateInitialSummary(
   const base = createInitialUsatoFormData(summary.sellerName || fallbackSeller);
   const p = summary.payload;
   const migratedPolicies = getEffectiveUsatoPolicies(p.usatoDetails);
+  const migratedAltreSpese = getEffectiveUsatoAltreSpese(p.usatoDetails);
   const mergedUsato: RiepilogoScontiUsatoDetails = {
     ...createDefaultUsatoDetails(),
     ...(p.usatoDetails || {}),
+    altreSpeseList: migratedAltreSpese,
     estensioneGaranzia: {
       ...createDefaultUsatoDetails().estensioneGaranzia,
       ...(p.usatoDetails?.estensioneGaranzia || {}),
@@ -534,8 +530,87 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
     }));
   };
 
-  const handleAddCostRow = (key: CostAmountKey) => {
+  const usatoAltreSpese: RiepilogoUsatoExtraCostItem[] = getEffectiveUsatoAltreSpese(u);
+
+  const syncAltreSpeseDetails = (
+    currentDetails: RiepilogoScontiUsatoDetails,
+    nextList: RiepilogoUsatoExtraCostItem[]
+  ): RiepilogoScontiUsatoDetails => {
+    const total =
+      Math.round(
+        nextList.reduce(
+          (acc, item) => acc + (Number.isFinite(item.importo) ? Math.max(0, item.importo) : 0),
+          0
+        ) * 100
+      ) / 100;
+    const desc = nextList
+      .map((item) => item.descrizione.trim())
+      .filter(Boolean)
+      .join(' · ')
+      .slice(0, 140);
+    return {
+      ...currentDetails,
+      altreSpeseList: nextList,
+      altreSpeseVarie: total,
+      altreSpeseVarieDesc: desc,
+    };
+  };
+
+  const handleAddAltreSpeseItem = () => {
+    setData((prev) => {
+      const currentDetails = prev.usatoDetails ?? createDefaultUsatoDetails();
+      const currentList = getEffectiveUsatoAltreSpese(currentDetails);
+      if (currentList.length >= 20) return prev;
+      const nextList: RiepilogoUsatoExtraCostItem[] = [
+        ...currentList,
+        {
+          id: makeId(),
+          descrizione: '',
+          importo: 0,
+        },
+      ];
+      return {
+        ...prev,
+        usatoDetails: syncAltreSpeseDetails(currentDetails, nextList),
+      };
+    });
+  };
+
+  const handleUpdateAltreSpeseItem = (
+    id: string,
+    patch: Partial<RiepilogoUsatoExtraCostItem>
+  ) => {
+    setData((prev) => {
+      const currentDetails = prev.usatoDetails ?? createDefaultUsatoDetails();
+      const currentList = getEffectiveUsatoAltreSpese(currentDetails);
+      const nextList = currentList.map((item) =>
+        item.id === id ? { ...item, ...patch } : item
+      );
+      return {
+        ...prev,
+        usatoDetails: syncAltreSpeseDetails(currentDetails, nextList),
+      };
+    });
+  };
+
+  const handleRemoveAltreSpeseItem = (id: string) => {
+    setData((prev) => {
+      const currentDetails = prev.usatoDetails ?? createDefaultUsatoDetails();
+      const currentList = getEffectiveUsatoAltreSpese(currentDetails);
+      const nextList = currentList.filter((item) => item.id !== id);
+      return {
+        ...prev,
+        usatoDetails: syncAltreSpeseDetails(currentDetails, nextList),
+      };
+    });
+  };
+
+  const handleAddCostRow = (key: CostAmountKey | 'altreSpeseVarie') => {
     if (!key) return;
+    if (key === 'altreSpeseVarie') {
+      handleAddAltreSpeseItem();
+      return;
+    }
     setVisibleCostKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
   };
 
@@ -1361,7 +1436,7 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
                       </p>
                     </div>
 
-                    {availableCostRows.length > 0 && (
+                    {(availableCostRows.length > 0 || usatoAltreSpese.length < 20) && (
                       <div className="flex items-center gap-2">
                         <div className="relative">
                           <select
@@ -1369,7 +1444,9 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
                             value=""
                             onChange={(e) => {
                               if (e.target.value) {
-                                handleAddCostRow(e.target.value as CostAmountKey);
+                                handleAddCostRow(
+                                  e.target.value as CostAmountKey | 'altreSpeseVarie'
+                                );
                               }
                             }}
                             className="rounded-lg border border-[#0B1F42]/30 bg-white pl-3 pr-8 py-1.5 text-xs font-bold text-[#0B1F42] outline-none focus:border-[#0B1F42] cursor-pointer"
@@ -1380,13 +1457,20 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
                                 {row.label}
                               </option>
                             ))}
+                            {usatoAltreSpese.length < 20 && (
+                              <option value="altreSpeseVarie">
+                                {usatoAltreSpese.length > 0
+                                  ? 'Altre Spese Varie (+ aggiungi altra voce)'
+                                  : 'Altre Spese Varie'}
+                              </option>
+                            )}
                           </select>
                         </div>
                       </div>
                     )}
                   </div>
 
-                  {visibleCostRows.length === 0 ? (
+                  {visibleCostRows.length === 0 && usatoAltreSpese.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-3.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                       <span className="inline-flex items-center gap-2">
                         <Plus className="w-4 h-4 text-slate-400 shrink-0" />
@@ -1450,6 +1534,77 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
                           </div>
                         </div>
                       ))}
+
+                      {usatoAltreSpese.map((item, idx) => {
+                        const rowLabel =
+                          usatoAltreSpese.length > 1
+                            ? `Altre Spese Varie #${idx + 1}`
+                            : 'Altre Spese Varie';
+                        return (
+                          <div
+                            key={item.id}
+                            className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center rounded-lg bg-slate-50/60 border border-slate-200/80 p-2 sm:p-2"
+                          >
+                            <div className="sm:col-span-4 text-xs font-bold text-slate-800 flex items-center justify-between sm:block">
+                              <span>{rowLabel}</span>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveAltreSpeseItem(item.id)}
+                                title={`Rimuovi ${rowLabel}`}
+                                className="sm:hidden p-1.5 rounded-lg text-slate-400 hover:text-[#B00014] hover:bg-red-50 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                            <div className="sm:col-span-3">
+                              <CurrencyInput
+                                ariaLabel={rowLabel}
+                                value={item.importo}
+                                onChange={(val) =>
+                                  handleUpdateAltreSpeseItem(item.id, { importo: val })
+                                }
+                              />
+                            </div>
+                            <div className="sm:col-span-4">
+                              <input
+                                type="text"
+                                maxLength={140}
+                                value={item.descrizione}
+                                onChange={(e) =>
+                                  handleUpdateAltreSpeseItem(item.id, {
+                                    descrizione: e.target.value,
+                                  })
+                                }
+                                placeholder="Es. Accessori, gomme o spese accessorie..."
+                                className={`${inputCls} text-xs`}
+                              />
+                            </div>
+                            <div className="hidden sm:flex sm:col-span-1 justify-end">
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveAltreSpeseItem(item.id)}
+                                title={`Rimuovi ${rowLabel}`}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-[#B00014] hover:bg-red-50 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {usatoAltreSpese.length > 0 && usatoAltreSpese.length < 20 && (
+                        <div className="flex justify-end pt-0.5">
+                          <button
+                            type="button"
+                            onClick={handleAddAltreSpeseItem}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-[#0B1F42]/35 bg-white hover:bg-slate-50 text-[#0B1F42] text-xs font-bold transition-colors cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Aggiungi altra voce &ldquo;Altre Spese Varie&rdquo;</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

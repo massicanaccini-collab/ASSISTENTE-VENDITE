@@ -54,6 +54,7 @@ import type {
   RiepilogoScontiData,
   RiepilogoScontiUsatoDetails,
   RiepilogoScontiWhatsAppConfigDoc,
+  RiepilogoUsatoExtraCostItem,
   RiepilogoUsatoPolicyItem,
   RiepilogoKmZeroStrisciataItem,
   RiepilogoKmZeroStrisciataType,
@@ -143,6 +144,7 @@ export function createDefaultUsatoDetails(): RiepilogoScontiUsatoDetails {
     speseTrasportoDesc: '',
     altreSpeseVarie: 0,
     altreSpeseVarieDesc: '',
+    altreSpeseList: [],
     minivoltureRottamazione: 0,
     minivoltureRottamazioneDesc: '',
     costoAcquistoVettura: 0,
@@ -218,6 +220,30 @@ export function getEffectiveUsatoPolicies(
   return [];
 }
 
+export function getEffectiveUsatoAltreSpese(
+  u?: Partial<RiepilogoScontiUsatoDetails>
+): RiepilogoUsatoExtraCostItem[] {
+  if (!u) return [];
+  if (Array.isArray(u.altreSpeseList)) {
+    return u.altreSpeseList;
+  }
+  const legacyAmount =
+    typeof u.altreSpeseVarie === 'number' && Number.isFinite(u.altreSpeseVarie)
+      ? Math.max(0, u.altreSpeseVarie)
+      : 0;
+  const legacyDesc = String(u.altreSpeseVarieDesc || '').trim();
+  if (legacyAmount > 0 || legacyDesc !== '') {
+    return [
+      {
+        id: 'legacy_altre_spese_1',
+        descrizione: String(u.altreSpeseVarieDesc || ''),
+        importo: legacyAmount,
+      },
+    ];
+  }
+  return [];
+}
+
 export function computeRiepilogoUsatoTotals(data: RiepilogoScontiData): RiepilogoUsatoTotals {
   const u = data.usatoDetails ?? createDefaultUsatoDetails();
   const safe = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -225,6 +251,11 @@ export function computeRiepilogoUsatoTotals(data: RiepilogoScontiData): Riepilog
   const totalePrezzoVendita = Math.max(0, safe(u.prezzoPattuito)) + Math.max(0, safe(u.usatoResoPermuta));
   const costoMediazione = data.hasMediazione ? Math.max(0, safe(data.mediazioneCosto)) : 0;
   const costoPresentazione = data.hasPresentazione ? RIEPILOGO_PRESENTAZIONE_FIXED_COST : 0;
+  const effectiveAltreSpese = getEffectiveUsatoAltreSpese(u);
+  const totaleAltreSpese =
+    Math.round(
+      effectiveAltreSpese.reduce((acc, item) => acc + Math.max(0, safe(item.importo)), 0) * 100
+    ) / 100;
   const totaleCostiVettura =
     Math.max(0, safe(u.volture)) +
     Math.max(0, safe(u.ripristinoCarrozzeria)) +
@@ -232,7 +263,7 @@ export function computeRiepilogoUsatoTotals(data: RiepilogoScontiData): Riepilog
     Math.max(0, safe(u.revisione)) +
     Math.max(0, safe(u.kitPreconsegna)) +
     Math.max(0, safe(u.speseTrasporto)) +
-    Math.max(0, safe(u.altreSpeseVarie)) +
+    totaleAltreSpese +
     Math.max(0, safe(u.minivoltureRottamazione)) +
     Math.max(0, safe(u.costoAcquistoVettura)) +
     costoMediazione +
@@ -741,6 +772,35 @@ function sanitizeUsatoDetails(raw?: Partial<RiepilogoScontiUsatoDetails>): Riepi
       }
     : createDefaultUsatoServiceRow('CONTANTI');
 
+  const rawAltreSpese = Array.isArray(d.altreSpeseList)
+    ? d.altreSpeseList
+    : cleanNum(d.altreSpeseVarie) > 0 || cleanStr(d.altreSpeseVarieDesc) !== ''
+      ? [
+          {
+            id: 'altre_1',
+            descrizione: cleanStr(d.altreSpeseVarieDesc),
+            importo: cleanNum(d.altreSpeseVarie),
+          },
+        ]
+      : [];
+
+  const cleanAltreSpese: RiepilogoUsatoExtraCostItem[] = rawAltreSpese
+    .slice(0, 20)
+    .map((item, idx) => ({
+      id: String(item?.id || `altre_${idx + 1}`).slice(0, 48),
+      descrizione: cleanStr(item?.descrizione, 140),
+      importo: cleanNum(item?.importo),
+    }))
+    .filter((item) => item.importo > 0 || item.descrizione !== '');
+
+  const syncedAltreSpeseTotal =
+    Math.round(cleanAltreSpese.reduce((acc, item) => acc + item.importo, 0) * 100) / 100;
+  const syncedAltreSpeseDesc = cleanAltreSpese
+    .map((item) => item.descrizione)
+    .filter(Boolean)
+    .join(' · ')
+    .slice(0, 140);
+
   return {
     targa: cleanStr(d.targa, 20).toUpperCase(),
     dataImmatricolazione: cleanStr(d.dataImmatricolazione, 20),
@@ -765,8 +825,9 @@ function sanitizeUsatoDetails(raw?: Partial<RiepilogoScontiUsatoDetails>): Riepi
     kitPreconsegnaDesc: cleanStr(d.kitPreconsegnaDesc),
     speseTrasporto: cleanNum(d.speseTrasporto),
     speseTrasportoDesc: cleanStr(d.speseTrasportoDesc),
-    altreSpeseVarie: cleanNum(d.altreSpeseVarie),
-    altreSpeseVarieDesc: cleanStr(d.altreSpeseVarieDesc),
+    altreSpeseVarie: syncedAltreSpeseTotal,
+    altreSpeseVarieDesc: syncedAltreSpeseDesc,
+    altreSpeseList: cleanAltreSpese,
     minivoltureRottamazione: cleanNum(d.minivoltureRottamazione),
     minivoltureRottamazioneDesc: cleanStr(d.minivoltureRottamazioneDesc),
     costoAcquistoVettura: cleanNum(d.costoAcquistoVettura),

@@ -696,6 +696,12 @@ export interface RiepilogoUsatoPolicyItem {
   vendita: number;
 }
 
+export interface RiepilogoUsatoExtraCostItem {
+  id: string;
+  descrizione: string;
+  importo: number;
+}
+
 export interface RiepilogoScontiUsatoDetails {
   targa: string;
   dataImmatricolazione: string; // YYYY-MM-DD
@@ -722,6 +728,7 @@ export interface RiepilogoScontiUsatoDetails {
   speseTrasportoDesc: string;
   altreSpeseVarie: number;
   altreSpeseVarieDesc: string;
+  altreSpeseList?: RiepilogoUsatoExtraCostItem[];
   minivoltureRottamazione: number;
   minivoltureRottamazioneDesc: string;
   costoAcquistoVettura: number;

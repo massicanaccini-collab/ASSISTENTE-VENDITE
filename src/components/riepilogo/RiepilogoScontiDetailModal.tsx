@@ -55,6 +55,7 @@ import {
   doesSummaryRequireUsedCert,
   formatRiepilogoTimestamp,
   getBackOfficeTeamLabel,
+  getEffectiveUsatoAltreSpese,
   getEffectiveUsatoPolicies,
   getRiepilogoWhatsAppRecipient,
   hasNuovoSignature,
@@ -125,6 +126,13 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
   );
   const usatoPolicies = useMemo(
     () => getEffectiveUsatoPolicies(usatoDetails),
+    [usatoDetails]
+  );
+  const usatoAltreSpese = useMemo(
+    () =>
+      getEffectiveUsatoAltreSpese(usatoDetails).filter(
+        (item) => (Number(item.importo) || 0) > 0 || String(item.descrizione || '').trim() !== ''
+      ),
     [usatoDetails]
   );
   const usatoTotals = useMemo(
@@ -973,56 +981,70 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                   </span>
                 </div>
                 <div className="divide-y divide-slate-100 text-xs">
-                  {[
-                    ['Prezzo Pattuito (al netto permuta)', usatoDetails.prezzoPattuito, usatoDetails.prezzoPattuitoDesc, false],
-                    ['Usato Reso in Permuta', usatoDetails.usatoResoPermuta, usatoDetails.usatoResoPermutaDesc, false],
-                    ['TOTALE PREZZO DI VENDITA', usatoTotals.totalePrezzoVendita, '', true],
-                    ...(
-                      [
-                        ['Volture', usatoDetails.volture, usatoDetails.voltureDesc, false],
-                        ['Ripristino Carrozzeria', usatoDetails.ripristinoCarrozzeria, usatoDetails.ripristinoCarrozzeriaDesc, false],
-                        ['Ripristino Officina', usatoDetails.ripristinoOfficina, usatoDetails.ripristinoOfficinaDesc, false],
-                        ['Revisione', usatoDetails.revisione, usatoDetails.revisioneDesc, false],
-                        ['Kit Preconsegna', usatoDetails.kitPreconsegna, usatoDetails.kitPreconsegnaDesc, false],
-                        ['Spese Trasporto', usatoDetails.speseTrasporto, usatoDetails.speseTrasportoDesc, false],
-                        ['Altre Spese Varie', usatoDetails.altreSpeseVarie, usatoDetails.altreSpeseVarieDesc, false],
-                        ['Minivolture / Rottamazione', usatoDetails.minivoltureRottamazione, usatoDetails.minivoltureRottamazioneDesc, false],
-                        ['Costo Acquisto Vettura Venduta', usatoDetails.costoAcquistoVettura, usatoDetails.costoAcquistoVetturaDesc, false],
-                      ] as Array<[string, number, string, boolean]>
-                    ).filter(([, val, desc]) => (Number(val) || 0) > 0 || String(desc || '').trim() !== ''),
-                    ...(data.hasMediazione
-                      ? ([
-                          [
-                            'Mediazione',
-                            usatoTotals.costoMediazione,
-                            `Salonista: ${(data.mediazioneNomeSalonista || '').trim() || 'Non indicato'}`,
-                            false,
-                          ],
-                        ] as Array<[string, number, string, boolean]>)
-                      : []),
-                    ...(data.hasPresentazione
-                      ? ([
-                          [
-                            'Presentazione (Costo Automatico)',
-                            usatoTotals.costoPresentazione,
-                            `Presentatore: ${(data.presentazioneNome || '').trim() || 'Non indicato'}`,
-                            false,
-                          ],
-                        ] as Array<[string, number, string, boolean]>)
-                      : []),
-                  ].map(([lbl, val, desc, isSub]) => (
+                  {(
+                    [
+                      ['prezzo_pattuito', 'Prezzo Pattuito (al netto permuta)', usatoDetails.prezzoPattuito, usatoDetails.prezzoPattuitoDesc, false],
+                      ['usato_permuta', 'Usato Reso in Permuta', usatoDetails.usatoResoPermuta, usatoDetails.usatoResoPermutaDesc, false],
+                      ['totale_vendita', 'TOTALE PREZZO DI VENDITA', usatoTotals.totalePrezzoVendita, '', true],
+                      ...(
+                        [
+                          ['volture', 'Volture', usatoDetails.volture, usatoDetails.voltureDesc, false],
+                          ['ripristino_carrozzeria', 'Ripristino Carrozzeria', usatoDetails.ripristinoCarrozzeria, usatoDetails.ripristinoCarrozzeriaDesc, false],
+                          ['ripristino_officina', 'Ripristino Officina', usatoDetails.ripristinoOfficina, usatoDetails.ripristinoOfficinaDesc, false],
+                          ['revisione', 'Revisione', usatoDetails.revisione, usatoDetails.revisioneDesc, false],
+                          ['kit_preconsegna', 'Kit Preconsegna', usatoDetails.kitPreconsegna, usatoDetails.kitPreconsegnaDesc, false],
+                          ['spese_trasporto', 'Spese Trasporto', usatoDetails.speseTrasporto, usatoDetails.speseTrasportoDesc, false],
+                          ...usatoAltreSpese.map(
+                            (item, idx): [string, string, number, string, boolean] => [
+                              `altre_spese_${item.id || idx}`,
+                              usatoAltreSpese.length > 1
+                                ? `Altre Spese Varie #${idx + 1}`
+                                : 'Altre Spese Varie',
+                              item.importo,
+                              item.descrizione,
+                              false,
+                            ]
+                          ),
+                          ['minivolture', 'Minivolture / Rottamazione', usatoDetails.minivoltureRottamazione, usatoDetails.minivoltureRottamazioneDesc, false],
+                          ['costo_acquisto', 'Costo Acquisto Vettura Venduta', usatoDetails.costoAcquistoVettura, usatoDetails.costoAcquistoVetturaDesc, false],
+                        ] as Array<[string, string, number, string, boolean]>
+                      ).filter(([, , val, desc]) => (Number(val) || 0) > 0 || String(desc || '').trim() !== ''),
+                      ...(data.hasMediazione
+                        ? ([
+                            [
+                              'mediazione',
+                              'Mediazione',
+                              usatoTotals.costoMediazione,
+                              `Salonista: ${(data.mediazioneNomeSalonista || '').trim() || 'Non indicato'}`,
+                              false,
+                            ],
+                          ] as Array<[string, string, number, string, boolean]>)
+                        : []),
+                      ...(data.hasPresentazione
+                        ? ([
+                            [
+                              'presentazione',
+                              'Presentazione (Costo Automatico)',
+                              usatoTotals.costoPresentazione,
+                              `Presentatore: ${(data.presentazioneNome || '').trim() || 'Non indicato'}`,
+                              false,
+                            ],
+                          ] as Array<[string, string, number, string, boolean]>)
+                        : []),
+                    ] as Array<[string, string, number, string, boolean]>
+                  ).map(([rowKey, lbl, val, desc, isSub]) => (
                     <div
-                      key={String(lbl)}
+                      key={rowKey}
                       className={`px-4 py-2 grid grid-cols-12 gap-2 items-center ${
                         isSub ? 'bg-blue-50/70 font-bold text-[#0B1F42]' : ''
                       }`}
                     >
-                      <div className="col-span-5 text-slate-800">{String(lbl)}</div>
+                      <div className="col-span-5 text-slate-800">{lbl}</div>
                       <div className="col-span-3 text-right font-mono font-bold text-slate-900">
                         {formatEuro(Number(val) || 0)}
                       </div>
                       <div className="col-span-4 text-[11px] text-slate-500 truncate">
-                        {String(desc || '')}
+                        {desc || ''}
                       </div>
                     </div>
                   ))}

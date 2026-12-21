@@ -4,6 +4,7 @@ import {
   computeRiepilogoUsatoTotals,
   computeUsatoPolicyMargin,
   createDefaultUsatoDetails,
+  getEffectiveUsatoAltreSpese,
   getEffectiveUsatoPolicies,
 } from '../services/riepilogoScontiService';
 import type {
@@ -218,6 +219,10 @@ export function downloadRiepilogoScontiUsatoPdf(
     }
   ) => {
     const rowH = options?.highlight ? 6.0 : 5.1;
+    if (y + rowH > PAGE_H - 18) {
+      doc.addPage();
+      y = 14;
+    }
     if (options?.highlight === 'subtotal') {
       doc.setFillColor(...BLUE_TINT);
       doc.setDrawColor(...BLUE_BORDER);
@@ -273,6 +278,10 @@ export function downloadRiepilogoScontiUsatoPdf(
     highlight: 'subtotal',
   });
 
+  const effectiveAltreSpese = getEffectiveUsatoAltreSpese(u).filter(
+    (item) => (Number(item.importo) || 0) > 0 || String(item.descrizione || '').trim() !== ''
+  );
+
   const costRows: Array<[string, number, string]> = (
     [
       ['Volture', u.volture, u.voltureDesc],
@@ -281,7 +290,11 @@ export function downloadRiepilogoScontiUsatoPdf(
       ['Revisione', u.revisione, u.revisioneDesc],
       ['Kit Preconsegna', u.kitPreconsegna, u.kitPreconsegnaDesc],
       ['Spese Trasporto', u.speseTrasporto, u.speseTrasportoDesc],
-      ['Altre Spese Varie', u.altreSpeseVarie, u.altreSpeseVarieDesc],
+      ...effectiveAltreSpese.map((item, idx): [string, number, string] => [
+        effectiveAltreSpese.length > 1 ? `Altre Spese Varie #${idx + 1}` : 'Altre Spese Varie',
+        item.importo,
+        item.descrizione,
+      ]),
       ['Minivolture / Rottamazione', u.minivoltureRottamazione, u.minivoltureRottamazioneDesc],
       ['Costo Acquisto Vettura Venduta', u.costoAcquistoVettura, u.costoAcquistoVetturaDesc],
     ] as Array<[string, number, string]>
