@@ -1,5 +1,7 @@
 import React from 'react';
+import { resolveInsurancePackageDetails } from '../constants/packages';
 import { FinanziariaLogo, type FinanziariaKey } from './BrandLogos';
+import { InsurancePackageTooltip } from './InsurancePackageTooltip';
 
 const PRESERVED_ACRONYMS = new Set([
   'TAN',
@@ -210,6 +212,7 @@ interface FinancingCellContentProps {
   colIdx: number;
   mode: 'new' | 'used';
   isRowSelected: boolean;
+  finanziariaValue?: string;
 }
 
 /**
@@ -226,6 +229,7 @@ export const FinancingCellContent: React.FC<FinancingCellContentProps> = ({
   colIdx,
   mode,
   isRowSelected,
+  finanziariaValue,
 }) => {
   const val = (rawValue || '').trim();
   if (!val || val === '-') {
@@ -337,10 +341,17 @@ export const FinancingCellContent: React.FC<FinancingCellContentProps> = ({
       ? 'Premio € 50'
       : null;
 
+    const resolvedPkg = resolveInsurancePackageDetails(val, mode, finanziariaValue);
+    const formattedLabel = formatExecutiveText(val);
+
     return (
       <div className="max-w-[165px] whitespace-normal leading-tight">
         <div className={`text-[11.5px] tracking-[-0.005em] ${tierAccent}`}>
-          {formatExecutiveText(val)}
+          {resolvedPkg ? (
+            <InsurancePackageTooltip pkg={resolvedPkg}>{formattedLabel}</InsurancePackageTooltip>
+          ) : (
+            formattedLabel
+          )}
         </div>
         {rewardText && (
           <div className="text-[10px] font-semibold text-amber-800/90 tabular-nums leading-tight mt-0.5">

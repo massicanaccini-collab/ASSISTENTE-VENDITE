@@ -785,6 +785,7 @@ export const FinancingWorkspace: React.FC<FinancingWorkspaceProps> = ({
                                 colIdx={colIdx}
                                 mode="new"
                                 isRowSelected={isRowSelected}
+                                finanziariaValue={findColumnValue(headers, row, /finanziaria|banca|istituto/i)}
                               />
                             </td>
                           ))}

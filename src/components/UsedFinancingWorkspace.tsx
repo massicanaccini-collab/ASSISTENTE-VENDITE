@@ -1183,6 +1183,7 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
                                   colIdx={colIdx}
                                   mode="used"
                                   isRowSelected={isRowSelected}
+                                  finanziariaValue={findColumnValue(headers, row, /finanziaria|banca|istituto/i)}
                                 />
                               </td>
                             ))}

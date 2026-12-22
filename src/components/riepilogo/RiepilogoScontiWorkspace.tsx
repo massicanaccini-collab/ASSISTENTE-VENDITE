@@ -499,14 +499,15 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
       editNotes: string,
       sendDirectlyToCertifier: boolean
     ) => {
+      const latestEditing = summaries.find((s) => s.id === editingSummary.id) ?? editingSummary;
       await modifyDiscountSummaryAsBackOffice(
-        editingSummary,
+        latestEditing,
         updatedData,
         editNotes,
         userProfile,
         sendDirectlyToCertifier
       );
-      const reopenedId = editingSummary.id;
+      const reopenedId = latestEditing.id;
       setEditingSummary(null);
       setActiveView('list');
       setSelectedSummaryId(reopenedId);
@@ -551,8 +552,9 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
     canSellerEditReopenedDiscountSummary(userProfile, fixingSummary)
   ) {
     const handleSellerFixSave = async (updatedData: RiepilogoScontiData) => {
-      const proto = fixingSummary.protocollo;
-      await saveSellerCorrectedDiscountSummary(fixingSummary, updatedData, userProfile);
+      const latestFixing = summaries.find((s) => s.id === fixingSummary.id) ?? fixingSummary;
+      const proto = latestFixing.protocollo;
+      await saveSellerCorrectedDiscountSummary(latestFixing, updatedData, userProfile);
       setFixingSummary(null);
       setActiveView('list');
       setJustFixedProtocollo(proto);

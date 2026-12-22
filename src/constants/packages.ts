@@ -1024,6 +1024,126 @@ export const INSURANCE_PACKAGES: InsurancePackage[] = [
   },
 ];
 
+export interface ResolvedInsurancePackageInfo {
+  id: string;
+  name: string;
+  provider: string;
+  tier: 'platinum' | 'gold' | 'silver' | 'bronze' | 'basic';
+  swatchBg: string;
+  voucherReward?: number;
+  coverages: string[];
+  note?: string;
+  departmentLabel: string;
+}
+
+export function resolveInsurancePackageDetails(
+  rawPackageValue: string,
+  mode: 'new' | 'used',
+  finanziariaValue?: string
+): ResolvedInsurancePackageInfo | null {
+  const upperVal = (rawPackageValue || '').trim().toUpperCase();
+  if (!upperVal || upperVal === '-' || upperVal === '—') return null;
+
+  const tier: ResolvedInsurancePackageInfo['tier'] | null = upperVal.includes('PLATINUM')
+    ? 'platinum'
+    : upperVal.includes('GOLD')
+    ? 'gold'
+    : upperVal.includes('SILVER')
+    ? 'silver'
+    : upperVal.includes('BRONZE')
+    ? 'bronze'
+    : upperVal.includes('BASIC')
+    ? 'basic'
+    : null;
+
+  if (!tier) return null;
+
+  const upperFin = (finanziariaValue || '').trim().toUpperCase();
+  const explicitInsidea = upperVal.includes('INSIDEA');
+  const explicitStellantis = upperVal.includes('STELLANTIS');
+  const finIsStellantis =
+    upperFin.includes('STELLANTIS') || upperFin.includes('FCA') || upperFin.includes('PSA');
+  const finIsNonStellantis =
+    Boolean(upperFin) &&
+    !finIsStellantis &&
+    (upperFin.includes('DEUTSCHE') ||
+      upperFin.includes('DB ') ||
+      upperFin.includes('AVVERA') ||
+      upperFin.includes('CREDEM') ||
+      upperFin.includes('AGOS') ||
+      upperFin.includes('COMPASS') ||
+      upperFin.includes('FINDOMESTIC') ||
+      upperFin.includes('INSIDEA'));
+
+  const isInsidea = explicitInsidea || (!explicitStellantis && finIsNonStellantis);
+
+  if (mode === 'used') {
+    if (isInsidea) {
+      const pkg = USED_INSIDEA_INSURANCE_PACKAGES.find((p) => p.tier === tier);
+      if (!pkg) return null;
+      return {
+        id: pkg.id,
+        name: pkg.name,
+        provider: pkg.provider,
+        tier: pkg.tier,
+        swatchBg: pkg.swatchBg,
+        voucherReward: pkg.voucherReward,
+        coverages: pkg.coverages,
+        note: pkg.note,
+        departmentLabel: "Veicoli d'Occasione",
+      };
+    }
+
+    const pkg = USED_INSURANCE_PACKAGES.find((p) => p.tier === tier);
+    if (!pkg) return null;
+    const coverages = pkg.note
+      ? []
+      : pkg.stellantisCoverage
+          .split(/\s*\+\s*|\s+E\s+(?=FRANCHIGIA)/i)
+          .map((item) => item.trim())
+          .filter(Boolean);
+    return {
+      id: pkg.id,
+      name: `${pkg.name} STELLANTIS`,
+      provider: 'Stellantis F.S.',
+      tier: pkg.tier,
+      swatchBg: pkg.swatchBg,
+      voucherReward: pkg.voucherReward,
+      coverages,
+      note: pkg.note,
+      departmentLabel: "Veicoli d'Occasione",
+    };
+  }
+
+  if (tier === 'basic') {
+    return {
+      id: isInsidea ? 'new-basic-in' : 'new-basic',
+      name: isInsidea ? 'BASIC INSIDEA' : 'BASIC',
+      provider: isInsidea ? 'Deutsche Bank · Avvera · Insidea' : 'Stellantis F.S.',
+      tier: 'basic',
+      swatchBg: '#475569',
+      coverages: [],
+      note: 'Il pacchetto BASIC non prevede polizze assicurative abbinate.',
+      departmentLabel: 'Veicoli Nuovi e Km Zero',
+    };
+  }
+
+  const targetProvider = isInsidea ? 'Deutsche Bank · Avvera · Insidea' : 'Stellantis F.S.';
+  const pkg = INSURANCE_PACKAGES.find((p) => p.tier === tier && p.provider === targetProvider);
+  if (!pkg) return null;
+  return {
+    id: pkg.id,
+    name: pkg.name,
+    provider: pkg.provider,
+    tier: pkg.tier,
+    swatchBg: pkg.swatchBg,
+    voucherReward: pkg.voucherReward,
+    coverages: pkg.coverages,
+    note: pkg.note,
+    departmentLabel: 'Veicoli Nuovi e Km Zero',
+  };
+}
+
 // ============================================================================
 // Gestione e Certificazione Permuta Constants
 // ============================================================================

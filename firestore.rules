@@ -22,6 +22,10 @@ service cloud.firestore {
       return v is string && v.size() <= max;
     }
 
+    function optStrMax(d, k, maxLen) {
+      return !(k in d) || d[k] == null || (d[k] is string && d[k].size() <= maxLen);
+    }
+
     function isValidRoleInviteId(id) {
       return id is string && id.size() >= 1 && id.size() <= 254 && id.matches('^[^/]+$');
     }
@@ -237,7 +241,7 @@ service cloud.firestore {
 
 
     function isPalmucciCommercialBrand(marca) {
-      return marca is string && marca.upper().matches('^.*(FIAT|PEUGEOT)\\s+PROF.*$');
+      return marca is string && marca.lower().matches('.*(fiat|peugeot)[ ]+prof.*');
     }
 
     function userIsPalmucciCommercialCertifier(u) {
@@ -862,7 +866,7 @@ service cloud.firestore {
       let isAdm = isBootAdmin || (u != null && userDocHasRole(u, ['admin'])) || exists(/databases/$(database)/documents/admins/$(request.auth.uid));
       let isTit = u != null && userDocHasRole(u, ['titolare']);
       let isN4m = isNuova4mVgf(e);
-      let isCommVgf = !isN4m && ('marca' in e) && isPalmucciCommercialBrand(e.marca);
+      let isCommVgf = !isN4m && isPalmucciCommercialBrand(e.get('marca', ''));
       let isN4mPrim = u != null && (userDocHasEmail(u, ['maurizio.muffi@nuova4m.it']) || userDocHasRole(u, ['resp_usato_nuova4m']));
       let isN4mBack = u != null && (userDocHasEmail(u, ['massimiliano.parenti@palmucci.it']) || userDocHasRole(u, ['resp_nuovo_nuova4m']));
       let isRN = u != null && userDocHasRole(u, ['resp_nuovo']) && !userIsNuova4mOnly(u);
@@ -2139,19 +2143,21 @@ service cloud.firestore {
 
     function isValidDiscountSummaryUpdateAction(u, isBootAdmin, d, e) {
       let diff = d.diff(e).affectedKeys();
+      let eMarca = e.get('marca', '');
+      let eNotFrozen = e.get('isFrozen', false) == false;
       let eNeedsUsed = ('requiresUsedCertification' in e && e.requiresUsedCertification == true)
         || (e.company == 'NUOVA 4M SRL' && e.tipoVettura == 'USATO')
-        || (e.company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && e.tipoVettura == 'USATO' && ('marca' in e) && isPalmucciCommercialBrand(e.marca));
+        || (e.company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && e.tipoVettura == 'USATO' && isPalmucciCommercialBrand(eMarca));
       let eHasUsed = ('usedCertification' in e && e.usedCertification != null);
-      let canCertPrim = u != null && userCanCertifyRiepilogo(u, e.company, e.tipoVettura, e.marca);
-      let canCertUsed = u != null && eNeedsUsed && userCanCertifyRiepilogoUsed(u, e.company, e.tipoVettura, e.marca);
+      let canCertPrim = u != null && userCanCertifyRiepilogo(u, e.company, e.tipoVettura, eMarca);
+      let canCertUsed = u != null && eNeedsUsed && userCanCertifyRiepilogoUsed(u, e.company, e.tipoVettura, eMarca);
       let canBoSame = u != null && userMatchesBackOfficeCompanies(u, e.company, e.company);
       return d.updatedAt == request.time
         && (
           // Action 1a: Certify (Primary Certifier — final or first half of dual sign)
           (
             e.status == 'IN_ATTESA'
-            && e.isFrozen == false
+            && eNotFrozen
             && e.certifiedAt == null
             && d.certifiedAt == request.time
             && d.certifiedByUid == request.auth.uid
@@ -2175,7 +2181,7 @@ service cloud.firestore {
           // Action 1b: Certify Used Side (Palmucci: Stefano Palmucci / Christian Mendola; Nuova 4M: Maurizio Muffi)
           || (
             e.status == 'IN_ATTESA'
-            && e.isFrozen == false
+            && eNotFrozen
             && eNeedsUsed
             && !eHasUsed
             && ('usedCertification' in d) && d.usedCertification != null
@@ -2196,7 +2202,7 @@ service cloud.firestore {
           || (
             d.status == 'RESPINTO'
             && e.status == 'IN_ATTESA'
-            && e.isFrozen == false
+            && eNotFrozen
             && isStrRange(d.rejectionReason, 3, 1000)
             && isStrMax(d.certifierNotes, 1000)
             && d.rejectedAt == request.time
@@ -2211,9 +2217,9 @@ service cloud.firestore {
           // Action 3: Modify & Save (or Modify & Send Directly to Certifiers) — Scoped Back Office ONLY
           || (
             d.status in ['MODIFICATO_BO', 'IN_ATTESA']
-            && d.revisionCount == e.revisionCount + 1
+            && d.revisionCount == e.get('revisionCount', 0) + 1
             && d.revisionCount <= 100
-            && e.isFrozen == false
+            && eNotFrozen
             && isClearedCertAndReject(d)
             && isClearedPrintableApproval(d)
             && d.reopenRequest == null
@@ -2222,7 +2228,7 @@ service cloud.firestore {
             && d.lastModifiedByBackOfficeAt == request.time
             && isStrMax(d.backOfficeEditNotes, 1000)
             && (
-              (d.status == 'MODIFICATO_BO' && d.resubmittedAt == e.resubmittedAt)
+              (d.status == 'MODIFICATO_BO' && d.get('resubmittedAt', null) == e.get('resubmittedAt', null))
               || (
                 d.status == 'IN_ATTESA'
                 && d.resubmittedAt == request.time
@@ -2249,9 +2255,9 @@ service cloud.firestore {
           // Action 4: Send / Re-send to Certifiers — Scoped Back Office ONLY
           || (
             d.status == 'IN_ATTESA'
-            && d.revisionCount == e.revisionCount
+            && d.get('revisionCount', 0) == e.get('revisionCount', 0)
             && e.status in ['IN_VERIFICA_BO', 'MODIFICATO_BO']
-            && e.isFrozen == false
+            && eNotFrozen
             && (!('requiresUsedCertification' in d) || d.requiresUsedCertification is bool)
             && d.reopenRequest == null
             && d.resubmittedAt == request.time
@@ -2266,7 +2272,7 @@ service cloud.firestore {
           // Action 5: Reopen for Seller Correction — Scoped Back Office, Nuova 4M Certifier (in IN_ATTESA), or Bootstrapped Admin
           || (
             d.status == 'RIAPERTO_VENDITORE'
-            && e.isFrozen == false
+            && eNotFrozen
             && ('reopenRequest' in d) && d.reopenRequest != null
             && isValidReopenRequestMap(d.reopenRequest)
             && d.reopenRequest.reopenedByUid == request.auth.uid
@@ -2303,9 +2309,9 @@ service cloud.firestore {
               (d.company == 'NUOVA 4M SRL' && d.status == 'IN_ATTESA')
               || (d.company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && d.status == 'IN_VERIFICA_BO')
             )
-            && e.isFrozen == false
+            && eNotFrozen
             && e.sellerUid == request.auth.uid
-            && d.revisionCount == e.revisionCount + 1
+            && d.revisionCount == e.get('revisionCount', 0) + 1
             && d.revisionCount <= 100
             && isValidDiscountSummaryEditableData(d)
             && isClearedPrintableApproval(d)
@@ -2346,7 +2352,7 @@ service cloud.firestore {
           || (
             e.company == 'NUOVA 4M SRL'
             && e.status == 'CERTIFICATO'
-            && e.isFrozen == false
+            && eNotFrozen
             && d.printableApprovedByBackOffice == true
             && d.printableApprovedAt == request.time
             && d.printableApprovedByUid == request.auth.uid
@@ -3314,8 +3320,7 @@ service cloud.firestore {
         && dn is string && dn.size() >= 2
         && vName is string
         && (
-          vName == dn
-          || vName == dn.upper()
+          vName.lower() == dn.lower()
           || (isPistoiaGroupUser(u, dn) && isPistoiaRecordName(vName))
         );
     }
@@ -3329,10 +3334,6 @@ service cloud.firestore {
     // can manage Platform 1 contracts and catalogs.
     function canWriteBackOfficeSaleCompany(company) {
       return canManagePlatform1Company(company);
-    }
-
-    function optStrMax(d, k, maxLen) {
-      return !(k in d) || d[k] == null || (d[k] is string && d[k].size() <= maxLen);
     }
 
     match /backoffice_sales/{saleId} {
