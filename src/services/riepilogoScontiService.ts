@@ -2,7 +2,6 @@ import {
   collection,
   deleteDoc,
   doc,
-  increment,
   onSnapshot,
   query,
   serverTimestamp,
@@ -1744,7 +1743,7 @@ export async function modifyDiscountSummaryAsBackOffice(
     rejectedAt: null,
     rejectedByUid: null,
     rejectedByName: null,
-    revisionCount: increment(1),
+    revisionCount: Math.min(1000, Math.max(1, (Number(summary.revisionCount) || 0) + 1)),
     lastModifiedByBackOfficeUid: boUid,
     lastModifiedByBackOfficeName: boName,
     lastModifiedByBackOfficeAt: serverTimestamp(),
@@ -1972,7 +1971,7 @@ export async function saveSellerCorrectedDiscountSummary(
       printableApprovedAt: null,
       printableApprovedByUid: null,
       printableApprovedByName: null,
-      revisionCount: increment(1),
+      revisionCount: Math.min(1000, Math.max(1, (Number(summary.revisionCount) || 0) + 1)),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

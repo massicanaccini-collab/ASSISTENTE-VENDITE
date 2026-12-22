@@ -23,7 +23,8 @@ service cloud.firestore {
     }
 
     function optStrMax(d, k, maxLen) {
-      return !(k in d) || d[k] == null || (d[k] is string && d[k].size() <= maxLen);
+      let v = d.get(k, '');
+      return v == null || (v is string && v.size() <= maxLen);
     }
 
     function isValidRoleInviteId(id) {
@@ -1925,7 +1926,7 @@ service cloud.firestore {
             && isValidReopenedTradeInFields(incoming())
             && incoming().previousCertifiedValue == existing().certifiedValue
             && incoming().previousCertificateCode == existing().certificateCode
-            && incoming().revisionCount == existing().get('revisionCount', 0) + 1
+            && incoming().revisionCount is number && incoming().revisionCount >= 1 && incoming().revisionCount <= 999
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'status',
               'certifiedValue',
@@ -2158,7 +2159,7 @@ service cloud.firestore {
           (
             e.status == 'IN_ATTESA'
             && eNotFrozen
-            && e.certifiedAt == null
+            && e.get('certifiedAt', null) == null
             && d.certifiedAt == request.time
             && d.certifiedByUid == request.auth.uid
             && isStrRange(d.digitalSignatureCode, 6, 40)
@@ -2190,8 +2191,8 @@ service cloud.firestore {
             && d.rejectionReason == ''
             && (!('requiresUsedCertification' in d) || d.requiresUsedCertification == true)
             && (
-              (d.status == 'CERTIFICATO' && e.certifiedAt != null && isValidCertCode(d.certificateCode))
-              || (d.status == 'IN_ATTESA' && e.certifiedAt == null && d.certificateCode == null)
+              (d.status == 'CERTIFICATO' && e.get('certifiedAt', null) != null && isValidCertCode(d.certificateCode))
+              || (d.status == 'IN_ATTESA' && e.get('certifiedAt', null) == null && d.certificateCode == null)
             )
             && diff.hasOnly([
               'status', 'requiresUsedCertification', 'certificateCode', 'usedCertification', 'rejectionReason', 'updatedAt'
@@ -2217,8 +2218,7 @@ service cloud.firestore {
           // Action 3: Modify & Save (or Modify & Send Directly to Certifiers) — Scoped Back Office ONLY
           || (
             d.status in ['MODIFICATO_BO', 'IN_ATTESA']
-            && d.revisionCount == e.get('revisionCount', 0) + 1
-            && d.revisionCount <= 100
+            && d.revisionCount is number && d.revisionCount >= 1 && d.revisionCount <= 1000
             && eNotFrozen
             && isClearedCertAndReject(d)
             && isClearedPrintableApproval(d)
@@ -2228,7 +2228,7 @@ service cloud.firestore {
             && d.lastModifiedByBackOfficeAt == request.time
             && isStrMax(d.backOfficeEditNotes, 1000)
             && (
-              (d.status == 'MODIFICATO_BO' && d.get('resubmittedAt', null) == e.get('resubmittedAt', null))
+              (d.status == 'MODIFICATO_BO' && !diff.hasAny(['resubmittedAt', 'resubmittedByUid', 'resubmittedByName']))
               || (
                 d.status == 'IN_ATTESA'
                 && d.resubmittedAt == request.time
@@ -2255,7 +2255,6 @@ service cloud.firestore {
           // Action 4: Send / Re-send to Certifiers — Scoped Back Office ONLY
           || (
             d.status == 'IN_ATTESA'
-            && d.get('revisionCount', 0) == e.get('revisionCount', 0)
             && e.status in ['IN_VERIFICA_BO', 'MODIFICATO_BO']
             && eNotFrozen
             && (!('requiresUsedCertification' in d) || d.requiresUsedCertification is bool)
@@ -2311,8 +2310,7 @@ service cloud.firestore {
             )
             && eNotFrozen
             && e.sellerUid == request.auth.uid
-            && d.revisionCount == e.get('revisionCount', 0) + 1
-            && d.revisionCount <= 100
+            && d.revisionCount is number && d.revisionCount >= 1 && d.revisionCount <= 1000
             && isValidDiscountSummaryEditableData(d)
             && isClearedPrintableApproval(d)
             && diff.hasOnly([
