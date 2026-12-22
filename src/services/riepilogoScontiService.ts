@@ -406,7 +406,8 @@ export function canUserCertifyUsedDiscountSummary(
     effectiveMarca
   );
   const roleAllowed =
-    (effectiveCompany === 'NUOVA 4M SRL' && isRespUsatoNuova4mRole(userProfile.role)) ||
+    (effectiveCompany === 'NUOVA 4M SRL' &&
+      (isRespUsatoNuova4mRole(userProfile.role) || isRespNuovoNuova4mRole(userProfile.role))) ||
     (effectiveCompany !== 'NUOVA 4M SRL' &&
       isRespUsatoPalmucciRole(userProfile.role) &&
       !isNuova4mOnlyProfile(userProfile));
@@ -1556,7 +1557,7 @@ export async function certifyDiscountSummaryUsed(
   if (!canUserCertifyUsedDiscountSummary(userProfile, summary)) {
     throw new Error(
       summary.company === 'NUOVA 4M SRL'
-        ? 'Non sei autorizzato alla certificazione lato Usato Nuova 4M S.r.l. (riservata a maurizio.muffi@nuova4m.it).'
+        ? 'Non sei autorizzato alla certificazione lato Usato Nuova 4M S.r.l. (riservata a maurizio.muffi@nuova4m.it o in assenza a massimiliano.parenti@palmucci.it).'
         : 'Non sei autorizzato alla certificazione lato Usato (riservata a stefano.palmucci@palmucci.it o in alternativa christian.mendola@palmucci.it per pratiche con usato di valore).'
     );
   }

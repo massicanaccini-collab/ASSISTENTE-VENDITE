@@ -253,7 +253,7 @@ service cloud.firestore {
       let em = userEmailLower(u);
       let isComm = isPalmucciCommercialBrand(marca);
       return ('active' in u) && u.active == true && (
-        (company == 'NUOVA 4M SRL' && (em == 'massimiliano.parenti@palmucci.it' || (('role' in u) && u.role == 'resp_nuovo_nuova4m')))
+        (company == 'NUOVA 4M SRL' && (em in ['massimiliano.parenti@palmucci.it', 'massimiliano.parenti@nuova4m.it'] || (('role' in u) && u.role == 'resp_nuovo_nuova4m')))
         || (company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && (
           (isComm && (userIsPalmucciCommercialCertifier(u) || em == 'simone.petroni@palmucci.it'))
           || (!isComm && (
@@ -267,7 +267,7 @@ service cloud.firestore {
     function userCanCertifyRiepilogoUsed(u, company, tipoVettura, marca) {
       let em = userEmailLower(u);
       return ('active' in u) && u.active == true && (
-        (company == 'NUOVA 4M SRL' && (em == 'maurizio.muffi@nuova4m.it' || (('role' in u) && u.role == 'resp_usato_nuova4m')))
+        (company == 'NUOVA 4M SRL' && (em in ['maurizio.muffi@nuova4m.it', 'massimiliano.parenti@palmucci.it', 'massimiliano.parenti@nuova4m.it'] || (('role' in u) && u.role in ['resp_usato_nuova4m', 'resp_nuovo_nuova4m'])))
         || (
           company in ['PALMUCCI SPA', 'PALMUCCI SRL']
           && (tipoVettura != 'USATO' || isPalmucciCommercialBrand(marca))

@@ -185,7 +185,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
         ? 'Certificatore Usato'
         : 'Resp. Vendite Nuovo';
   const usedCertifierFullLabel = isNuova4mCompany
-    ? `Maurizio Muffi (${RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL})`
+    ? `Maurizio Muffi (${RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}) o in assenza Massimiliano Parenti (${RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL})`
     : `Stefano Palmucci (${RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL}) o in alternativa Christian Mendola (${RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL})`;
 
   const cashPkgLabelMap = useMemo(
@@ -2033,12 +2033,18 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                   In attesa della certificazione lato Usato da parte di{' '}
                   <strong>{usedCertifierFullLabel}</strong> per
                   completare la pratica e abilitare la stampa PDF al Back Office.
+                  {canCertifyUsed && (
+                    <>
+                      {' '}
+                      In assenza di Maurizio Muffi puoi apporre anche la firma lato Usato dal riquadro qui sotto.
+                    </>
+                  )}
                 </p>
               </div>
             </div>
           )}
 
-          {/* 1b. Referente Usato Certifier Decision Panel (Palmucci: Stefano Palmucci / Christian Mendola; Nuova 4M: Maurizio Muffi) */}
+          {/* 1b. Referente Usato Certifier Decision Panel (Palmucci: Stefano Palmucci / Christian Mendola; Nuova 4M: Maurizio Muffi o in assenza Massimiliano Parenti) */}
           {canCertifyUsed && summary.status === 'IN_ATTESA' && !summary.isFrozen && !usedSigned && (
             <div className="bg-white border-2 border-indigo-700 rounded-2xl p-5 space-y-4">
               <div className="flex items-start justify-between gap-3">
@@ -2047,15 +2053,18 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     <ShieldCheck className="w-4 h-4" />
                     <span>
                       {isUsatoSummary && isNuova4mCompany
-                        ? 'Area Certificazione Resp. Usato Nuova 4M (Doppia Firma · Sola Lettura)'
-                        : 'Area Certificazione Referente Usato (Usato di Valore · Sola Lettura)'}
+                        ? 'Area Certificazione Lato Usato Nuova 4M (M. Muffi · in assenza M. Parenti)'
+                        : isNuova4mCompany
+                          ? 'Area Certificazione Lato Usato Nuova 4M (M. Muffi · in assenza M. Parenti)'
+                          : 'Area Certificazione Referente Usato (Usato di Valore · Sola Lettura)'}
                     </span>
                   </div>
                   <p className="text-xs text-slate-600 mt-1">
                     {isUsatoSummary && isNuova4mCompany ? (
                       <>
                         Pratica <strong>Usato Nuova 4M S.r.l.</strong> a doppia certificazione
-                        (Maurizio Muffi + Massimiliano Parenti). Verifica i valori e premi{' '}
+                        (Massimiliano Parenti + Maurizio Muffi; in assenza di Maurizio Muffi può
+                        certificare anche Massimiliano Parenti). Verifica i valori e premi{' '}
                         <strong>Conferma / Certifica Lato Usato</strong> per apporre la tua firma
                         digitale (<strong className="text-[#0B1F42]">{userProfile.displayName}</strong>)
                         oppure <strong>Rifiuta</strong> la pratica.
@@ -2581,7 +2590,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     <strong className="text-indigo-800">
                       {RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}
                     </strong>{' '}
-                    (Maurizio Muffi)
+                    (Maurizio Muffi · in assenza: Massimiliano Parenti)
                   </span>
                 ) : (
                   <span>

@@ -444,7 +444,7 @@ export const OPERATIONAL_MANUAL_SECTIONS: ManualSection[] = [
           [
             'Nuovo / Km Zero — Nuova 4M S.r.l. (con usato/permuta)',
             'Massimiliano Parenti (massimiliano.parenti@palmucci.it)',
-            'Doppia firma obbligatoria: + Maurizio Muffi (maurizio.muffi@nuova4m.it)',
+            'Doppia firma: + Maurizio Muffi (maurizio.muffi@nuova4m.it) oppure Massimiliano Parenti in sua assenza',
           ],
           [
             'Validazione Responsabile Usato su Nuovo / Km Zero (Palmucci)',
@@ -459,7 +459,7 @@ export const OPERATIONAL_MANUAL_SECTIONS: ManualSection[] = [
           [
             'Usato — Nuova 4M S.r.l.',
             'Massimiliano Parenti (massimiliano.parenti@palmucci.it)',
-            'Doppia firma obbligatoria: + Maurizio Muffi (maurizio.muffi@nuova4m.it)',
+            'Doppia firma: + Maurizio Muffi (maurizio.muffi@nuova4m.it) oppure Massimiliano Parenti in sua assenza',
           ],
         ],
       },

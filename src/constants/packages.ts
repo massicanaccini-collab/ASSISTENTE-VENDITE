@@ -1261,7 +1261,11 @@ export function isRiepilogoPalmucciCertifierEmail(email?: string | null): boolea
 }
 
 export function isRiepilogoNuova4mCertifierEmail(email?: string | null): boolean {
-  return (email ?? '').trim().toLowerCase() === RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL;
+  const normalized = (email ?? '').trim().toLowerCase();
+  return (
+    normalized === RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL ||
+    normalized === 'massimiliano.parenti@nuova4m.it'
+  );
 }
 
 export function isRiepilogoUsedCertifierEmail(email?: string | null): boolean {
@@ -1284,7 +1288,8 @@ export function isRiepilogoUsatoNuova4mCertifierEmail(email?: string | null): bo
   const normalized = (email ?? '').trim().toLowerCase();
   return (
     normalized === RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL ||
-    normalized === RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL
+    normalized === RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL ||
+    normalized === 'massimiliano.parenti@nuova4m.it'
   );
 }
 
@@ -1346,7 +1351,8 @@ export function canEmailCertifyRiepilogoUsedForCompany(
   marca?: string | null
 ): boolean {
   if (company === 'NUOVA 4M SRL') {
-    return isRiepilogoUsatoNuova4mPrimaryCertifierEmail(email);
+    // Per Nuova 4M S.r.l. certifica lato Usato Maurizio Muffi oppure, in sua assenza, Massimiliano Parenti.
+    return isRiepilogoUsatoNuova4mCertifierEmail(email);
   }
   if (tipoVettura === 'USATO') {
     // Per Palmucci Usato Veicoli Commerciali (Fiat Professional / Peugeot Professional):
