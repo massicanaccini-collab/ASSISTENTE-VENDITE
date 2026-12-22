@@ -22,9 +22,8 @@ service cloud.firestore {
       return v is string && v.size() <= max;
     }
 
-    function optStrMax(d, k, maxLen) {
-      let v = d.get(k, '');
-      return v == null || (v is string && v.size() <= maxLen);
+    function isNullOrStrMax(v, max) {
+      return v == null || (v is string && v.size() <= max);
     }
 
     function isValidRoleInviteId(id) {
@@ -807,8 +806,8 @@ service cloud.firestore {
         && isStrMax(data.reviewerUids[0], 128)
         && data.get('tipoCliente', 'PRIVATO') in ['PRIVATO', 'DITTA_INDIVIDUALE', 'AZIENDA']
         && isStrRange(data.clienteNome, 1, 120)
-        && optStrMax(data, 'clienteNomeProp', 80)
-        && optStrMax(data, 'clienteCognome', 80)
+        && isNullOrStrMax(data.get('clienteNomeProp', ''), 80)
+        && isNullOrStrMax(data.get('clienteCognome', ''), 80)
         && data.get('tipoVgf', 'FREE_VALUE') in [
           'FREE_VALUE', 'RATEALE_FIDELIZZANTE', 'FIAT_PIU_PROMO', 'LANCIA_PIU_PROMO',
           'JEEP_EXCELLENCE_PROMO', 'LIBERAMENTE_ALFA_PROMO', 'LEAP_VALUE_PROMO', 'SAFE_AND_FREE'
@@ -826,11 +825,11 @@ service cloud.firestore {
         && data.kmAnnui is number && data.kmAnnui >= 5000 && data.kmAnnui <= 100000
         && data.vgfProposto is number && data.vgfProposto > 0 && data.vgfProposto <= 1000000
         && isStrMax(data.noteVenditore, 1000)
-        && optStrMax(data, 'riferimentoPratica', 60)
+        && isNullOrStrMax(data.get('riferimentoPratica', ''), 60)
         && data.get('prezzoListino', 0) >= 0 && data.get('prezzoListino', 0) <= 1000000
         && data.get('anticipo', 0) >= 0 && data.get('anticipo', 0) <= 1000000
         && data.get('rataMensile', 0) >= 0 && data.get('rataMensile', 0) <= 50000
-        && optStrMax(data, 'codiceCampagna', 60)
+        && isNullOrStrMax(data.get('codiceCampagna', ''), 60)
         && data.get('kmTotali', 0) >= 0 && data.get('kmTotali', 0) <= 1000000
         && data.get('vgfPercentualeListino', 0) >= 0 && data.get('vgfPercentualeListino', 0) <= 100
         && data.get('valoreRiferimentoEurotax', 0) >= 0 && data.get('valoreRiferimentoEurotax', 0) <= 1000000;
@@ -2012,9 +2011,9 @@ service cloud.firestore {
         || (d.company == 'NUOVA 4M SRL' && d.societa == 'Nuova 4M S.r.l.')
         || (d.company == 'PALMUCCI SRL' && d.societa == 'Palmucci S.r.l.')
       )
-        && d.get('tipoCliente', 'PRIVATO') in ['PRIVATO', 'DITTA_INDIVIDUALE', 'AZIENDA']
-        && optStrMax(d, 'clienteCognome', 80)
-        && optStrMax(d, 'clienteNome', 80)
+        && d.get('tipoCliente', 'PRIVATO') in ['PRIVATO', 'DITTA_INDIVIDUALE', 'AZIENDA', null]
+        && isNullOrStrMax(d.get('clienteCognome', ''), 80)
+        && isNullOrStrMax(d.get('clienteNome', ''), 80)
         && isStrMax(d.marca, 80)
         && isStrMax(d.modello, 120)
         && d.tipoVettura in ['NUOVA', 'KMZERO', 'USATO']
@@ -2135,31 +2134,65 @@ service cloud.firestore {
         && d.certifiedByName == null
         && d.certifiedByEmail == null
         && d.certifierNotes == ''
-        && d.usedCertification == null
+        && d.get('usedCertification', null) == null
         && d.rejectionReason == ''
         && d.rejectedAt == null
         && d.rejectedByUid == null
         && d.rejectedByName == null;
     }
 
-    function isValidDiscountSummaryUpdateAction(u, isBootAdmin, d, e) {
-      let diff = d.diff(e).affectedKeys();
-      let eMarca = e.get('marca', '');
-      let eNotFrozen = e.get('isFrozen', false) == false;
-      let eNeedsUsed = ('requiresUsedCertification' in e && e.requiresUsedCertification == true)
+    function dsNeedsUsedCert(e) {
+      return ('requiresUsedCertification' in e && e.requiresUsedCertification == true)
         || (e.company == 'NUOVA 4M SRL' && e.tipoVettura == 'USATO')
-        || (e.company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && e.tipoVettura == 'USATO' && isPalmucciCommercialBrand(eMarca));
-      let eHasUsed = ('usedCertification' in e && e.usedCertification != null);
-      let canCertPrim = u != null && userCanCertifyRiepilogo(u, e.company, e.tipoVettura, eMarca);
-      let canCertUsed = u != null && eNeedsUsed && userCanCertifyRiepilogoUsed(u, e.company, e.tipoVettura, eMarca);
-      let canBoSame = u != null && userMatchesBackOfficeCompanies(u, e.company, e.company);
-      return d.updatedAt == request.time
+        || (e.company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && e.tipoVettura == 'USATO' && isPalmucciCommercialBrand(e.get('marca', '')));
+    }
+
+    // Action 3: Modify & Save (or Modify & Send Directly to Certifiers) — Scoped Back Office ONLY
+    function isValidDsBoModify(u, d, e, diff) {
+      return u != null
+        && userMatchesBackOfficeCompanies(u, e.company, d.company)
+        && e.get('isFrozen', false) == false
+        && d.status in ['MODIFICATO_BO', 'IN_ATTESA']
+        && d.lastModifiedByBackOfficeAt == request.time
+        && d.lastModifiedByBackOfficeUid == request.auth.uid
+        && isStrRange(d.lastModifiedByBackOfficeName, 1, 120)
+        && isStrMax(d.backOfficeEditNotes, 1000)
+        && d.revisionCount is number && d.revisionCount >= 1 && d.revisionCount <= 1000
+        && isClearedCertAndReject(d)
+        && isClearedPrintableApproval(d)
+        && d.get('reopenRequest', null) == null
         && (
-          // Action 1a: Certify (Primary Certifier — final or first half of dual sign)
+          (d.status == 'MODIFICATO_BO' && !diff.hasAny(['resubmittedAt', 'resubmittedByUid', 'resubmittedByName']))
+          || (d.status == 'IN_ATTESA' && d.resubmittedAt == request.time && d.resubmittedByUid == request.auth.uid && isStrRange(d.resubmittedByName, 1, 120))
+        )
+        && isValidDiscountSummaryEditableData(d)
+        && diff.hasOnly([
+          'status', 'company', 'societa', 'tipoCliente', 'clienteCognome', 'clienteNome', 'marca', 'modello',
+          'tipoVettura', 'tipoPagamento', 'dataContratto', 'totaleTeorico', 'totaleEffettivo',
+          'delta', 'payload', 'requiresUsedCertification', 'usedCertification', 'reopenRequest',
+          'certificateCode', 'digitalSignatureCode', 'certifiedAt', 'certifiedByUid',
+          'certifiedByName', 'certifiedByEmail', 'certifierNotes', 'rejectionReason',
+          'rejectedAt', 'rejectedByUid', 'rejectedByName', 'revisionCount',
+          'lastModifiedByBackOfficeUid', 'lastModifiedByBackOfficeName',
+          'lastModifiedByBackOfficeAt', 'backOfficeEditNotes',
+          'resubmittedAt', 'resubmittedByUid', 'resubmittedByName',
+          'printableApprovedByBackOffice', 'printableApprovedAt', 'printableApprovedByUid', 'printableApprovedByName',
+          'updatedAt'
+        ]);
+    }
+
+    // Actions 1a, 1b, 2: Certifier Sign (Primary / Used) or Reject
+    function isValidDsCertActions(u, d, e, diff) {
+      let eMarca = e.get('marca', '');
+      let eNeedsUsed = dsNeedsUsedCert(e);
+      let eHasUsed = e.get('usedCertification', null) != null;
+      return u != null
+        && e.status == 'IN_ATTESA'
+        && e.get('isFrozen', false) == false
+        && (
+          // Action 1a: Primary Certify
           (
-            e.status == 'IN_ATTESA'
-            && eNotFrozen
-            && e.get('certifiedAt', null) == null
+            e.get('certifiedAt', null) == null
             && d.certifiedAt == request.time
             && d.certifiedByUid == request.auth.uid
             && isStrRange(d.digitalSignatureCode, 6, 40)
@@ -2170,22 +2203,20 @@ service cloud.firestore {
             && (!('requiresUsedCertification' in d) || d.requiresUsedCertification is bool)
             && (
               (d.status == 'CERTIFICATO' && isValidCertCode(d.certificateCode) && (!eNeedsUsed || eHasUsed))
-              || (d.status == 'IN_ATTESA' && d.certificateCode == null && !eHasUsed && ('requiresUsedCertification' in d && d.requiresUsedCertification == true))
+              || (d.status == 'IN_ATTESA' && d.certificateCode == null && !eHasUsed && d.get('requiresUsedCertification', false) == true)
             )
             && diff.hasOnly([
               'status', 'requiresUsedCertification', 'certificateCode', 'digitalSignatureCode',
               'certifiedAt', 'certifiedByUid', 'certifiedByName', 'certifiedByEmail',
               'certifierNotes', 'rejectionReason', 'updatedAt'
             ])
-            && canCertPrim
+            && userCanCertifyRiepilogo(u, e.company, e.tipoVettura, eMarca)
           )
-          // Action 1b: Certify Used Side (Palmucci: Stefano Palmucci / Christian Mendola; Nuova 4M: Maurizio Muffi)
+          // Action 1b: Used Side Certify
           || (
-            e.status == 'IN_ATTESA'
-            && eNotFrozen
-            && eNeedsUsed
+            eNeedsUsed
             && !eHasUsed
-            && ('usedCertification' in d) && d.usedCertification != null
+            && d.get('usedCertification', null) != null
             && isValidUsedCertificationMap(d.usedCertification)
             && d.usedCertification.certifiedByUid == request.auth.uid
             && d.rejectionReason == ''
@@ -2194,182 +2225,129 @@ service cloud.firestore {
               (d.status == 'CERTIFICATO' && e.get('certifiedAt', null) != null && isValidCertCode(d.certificateCode))
               || (d.status == 'IN_ATTESA' && e.get('certifiedAt', null) == null && d.certificateCode == null)
             )
-            && diff.hasOnly([
-              'status', 'requiresUsedCertification', 'certificateCode', 'usedCertification', 'rejectionReason', 'updatedAt'
-            ])
-            && canCertUsed
+            && diff.hasOnly(['status', 'requiresUsedCertification', 'certificateCode', 'usedCertification', 'rejectionReason', 'updatedAt'])
+            && userCanCertifyRiepilogoUsed(u, e.company, e.tipoVettura, eMarca)
           )
-          // Action 2: Reject — Company Certifier OR Used certifier
+          // Action 2: Reject
           || (
             d.status == 'RESPINTO'
-            && e.status == 'IN_ATTESA'
-            && eNotFrozen
             && isStrRange(d.rejectionReason, 3, 1000)
             && isStrMax(d.certifierNotes, 1000)
             && d.rejectedAt == request.time
             && d.rejectedByUid == request.auth.uid
             && isStrRange(d.rejectedByName, 1, 120)
-            && diff.hasOnly([
-              'status', 'rejectionReason', 'certifierNotes',
-              'rejectedAt', 'rejectedByUid', 'rejectedByName', 'updatedAt'
-            ])
-            && (canCertPrim || canCertUsed)
+            && diff.hasOnly(['status', 'rejectionReason', 'certifierNotes', 'rejectedAt', 'rejectedByUid', 'rejectedByName', 'updatedAt'])
+            && (userCanCertifyRiepilogo(u, e.company, e.tipoVettura, eMarca) || (eNeedsUsed && userCanCertifyRiepilogoUsed(u, e.company, e.tipoVettura, eMarca)))
           )
-          // Action 3: Modify & Save (or Modify & Send Directly to Certifiers) — Scoped Back Office ONLY
-          || (
-            d.status in ['MODIFICATO_BO', 'IN_ATTESA']
-            && d.revisionCount is number && d.revisionCount >= 1 && d.revisionCount <= 1000
-            && eNotFrozen
-            && isClearedCertAndReject(d)
-            && isClearedPrintableApproval(d)
-            && d.reopenRequest == null
-            && d.lastModifiedByBackOfficeUid == request.auth.uid
-            && isStrRange(d.lastModifiedByBackOfficeName, 1, 120)
-            && d.lastModifiedByBackOfficeAt == request.time
-            && isStrMax(d.backOfficeEditNotes, 1000)
-            && (
-              (d.status == 'MODIFICATO_BO' && !diff.hasAny(['resubmittedAt', 'resubmittedByUid', 'resubmittedByName']))
-              || (
-                d.status == 'IN_ATTESA'
-                && d.resubmittedAt == request.time
-                && d.resubmittedByUid == request.auth.uid
-                && isStrRange(d.resubmittedByName, 1, 120)
-              )
-            )
-            && isValidDiscountSummaryEditableData(d)
-            && diff.hasOnly([
-              'status', 'company', 'societa', 'tipoCliente', 'clienteCognome', 'clienteNome', 'marca', 'modello',
-              'tipoVettura', 'tipoPagamento', 'dataContratto', 'totaleTeorico', 'totaleEffettivo',
-              'delta', 'payload', 'requiresUsedCertification', 'usedCertification', 'reopenRequest',
-              'certificateCode', 'digitalSignatureCode', 'certifiedAt', 'certifiedByUid',
-              'certifiedByName', 'certifiedByEmail', 'certifierNotes', 'rejectionReason',
-              'rejectedAt', 'rejectedByUid', 'rejectedByName', 'revisionCount',
-              'lastModifiedByBackOfficeUid', 'lastModifiedByBackOfficeName',
-              'lastModifiedByBackOfficeAt', 'backOfficeEditNotes',
-              'resubmittedAt', 'resubmittedByUid', 'resubmittedByName',
-              'printableApprovedByBackOffice', 'printableApprovedAt', 'printableApprovedByUid', 'printableApprovedByName',
-              'updatedAt'
-            ])
-            && u != null && userMatchesBackOfficeCompanies(u, e.company, d.company)
-          )
-          // Action 4: Send / Re-send to Certifiers — Scoped Back Office ONLY
-          || (
-            d.status == 'IN_ATTESA'
-            && e.status in ['IN_VERIFICA_BO', 'MODIFICATO_BO']
-            && eNotFrozen
-            && (!('requiresUsedCertification' in d) || d.requiresUsedCertification is bool)
-            && d.reopenRequest == null
-            && d.resubmittedAt == request.time
-            && d.resubmittedByUid == request.auth.uid
-            && isStrRange(d.resubmittedByName, 1, 120)
-            && diff.hasOnly([
-              'status', 'requiresUsedCertification', 'reopenRequest',
-              'resubmittedAt', 'resubmittedByUid', 'resubmittedByName', 'updatedAt'
-            ])
-            && canBoSame
-          )
-          // Action 5: Reopen for Seller Correction — Scoped Back Office, Nuova 4M Certifier (in IN_ATTESA), or Bootstrapped Admin
-          || (
-            d.status == 'RIAPERTO_VENDITORE'
-            && eNotFrozen
-            && ('reopenRequest' in d) && d.reopenRequest != null
-            && isValidReopenRequestMap(d.reopenRequest)
-            && d.reopenRequest.reopenedByUid == request.auth.uid
-            && isClearedCertAndReject(d)
-            && isClearedPrintableApproval(d)
-            && diff.hasOnly([
-              'status', 'reopenRequest', 'certificateCode', 'digitalSignatureCode',
-              'certifiedAt', 'certifiedByUid', 'certifiedByName', 'certifiedByEmail',
-              'certifierNotes', 'usedCertification', 'rejectionReason',
-              'rejectedAt', 'rejectedByUid', 'rejectedByName',
-              'printableApprovedByBackOffice', 'printableApprovedAt', 'printableApprovedByUid', 'printableApprovedByName',
-              'updatedAt'
-            ])
-            && (
-              canBoSame
-              || (
-                e.status != 'CERTIFICATO'
-                && (
-                  isBootAdmin
-                  || (
-                    e.company == 'NUOVA 4M SRL'
-                    && e.status == 'IN_ATTESA'
-                    && u != null
-                    && (canCertPrim || canCertUsed || userDocHasEmail(u, ['massimiliano.parenti@nuova4m.it']))
+        );
+    }
+
+    // Actions 4, 5, 6, 7, 8: BO Send, Reopen, Seller Fix, Titolare Freeze, Nuova 4M Print Approval
+    function isValidDsWorkflowActions(u, isBootAdmin, d, e, diff) {
+      let eNotFrozen = e.get('isFrozen', false) == false;
+      let canBoSame = u != null && userMatchesBackOfficeCompanies(u, e.company, e.company);
+      return (
+        // Action 4: BO Send / Re-send to Certifiers
+        (
+          d.status == 'IN_ATTESA'
+          && e.status in ['IN_VERIFICA_BO', 'MODIFICATO_BO']
+          && eNotFrozen && canBoSame
+          && (!('requiresUsedCertification' in d) || d.requiresUsedCertification is bool)
+          && d.get('reopenRequest', null) == null
+          && d.resubmittedAt == request.time
+          && d.resubmittedByUid == request.auth.uid
+          && isStrRange(d.resubmittedByName, 1, 120)
+          && diff.hasOnly(['status', 'requiresUsedCertification', 'reopenRequest', 'resubmittedAt', 'resubmittedByUid', 'resubmittedByName', 'updatedAt'])
+        )
+        // Action 5: Reopen for Seller Correction
+        || (
+          d.status == 'RIAPERTO_VENDITORE'
+          && eNotFrozen
+          && d.get('reopenRequest', null) != null
+          && isValidReopenRequestMap(d.reopenRequest)
+          && d.reopenRequest.reopenedByUid == request.auth.uid
+          && isClearedCertAndReject(d)
+          && isClearedPrintableApproval(d)
+          && diff.hasOnly([
+            'status', 'reopenRequest', 'certificateCode', 'digitalSignatureCode',
+            'certifiedAt', 'certifiedByUid', 'certifiedByName', 'certifiedByEmail',
+            'certifierNotes', 'usedCertification', 'rejectionReason',
+            'rejectedAt', 'rejectedByUid', 'rejectedByName',
+            'printableApprovedByBackOffice', 'printableApprovedAt', 'printableApprovedByUid', 'printableApprovedByName',
+            'updatedAt'
+          ])
+          && (
+            canBoSame
+            || (
+              e.status != 'CERTIFICATO'
+              && (
+                isBootAdmin
+                || (
+                  e.company == 'NUOVA 4M SRL' && e.status == 'IN_ATTESA' && u != null
+                  && (
+                    userCanCertifyRiepilogo(u, e.company, e.tipoVettura, e.get('marca', ''))
+                    || (dsNeedsUsedCert(e) && userCanCertifyRiepilogoUsed(u, e.company, e.tipoVettura, e.get('marca', '')))
+                    || userDocHasEmail(u, ['massimiliano.parenti@nuova4m.it'])
                   )
                 )
               )
             )
           )
-          // Action 6: Seller Correction & Resubmit — Original Seller ONLY when RIAPERTO_VENDITORE
-          || (
-            e.status == 'RIAPERTO_VENDITORE'
-            && (
-              (d.company == 'NUOVA 4M SRL' && d.status == 'IN_ATTESA')
-              || (d.company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && d.status == 'IN_VERIFICA_BO')
-            )
-            && eNotFrozen
-            && e.sellerUid == request.auth.uid
-            && d.revisionCount is number && d.revisionCount >= 1 && d.revisionCount <= 1000
-            && isValidDiscountSummaryEditableData(d)
-            && isClearedPrintableApproval(d)
-            && diff.hasOnly([
-              'status', 'company', 'societa', 'tipoCliente', 'clienteCognome', 'clienteNome', 'marca', 'modello',
-              'tipoVettura', 'tipoPagamento', 'dataContratto', 'totaleTeorico', 'totaleEffettivo',
-              'delta', 'payload', 'requiresUsedCertification',
-              'printableApprovedByBackOffice', 'printableApprovedAt', 'printableApprovedByUid', 'printableApprovedByName',
-              'revisionCount', 'updatedAt'
-            ])
+        )
+        // Action 6: Seller Correction & Resubmit
+        || (
+          e.status == 'RIAPERTO_VENDITORE'
+          && e.sellerUid == request.auth.uid
+          && eNotFrozen
+          && ((d.company == 'NUOVA 4M SRL' && d.status == 'IN_ATTESA') || (d.company in ['PALMUCCI SPA', 'PALMUCCI SRL'] && d.status == 'IN_VERIFICA_BO'))
+          && d.revisionCount is number && d.revisionCount >= 1 && d.revisionCount <= 1000
+          && isValidDiscountSummaryEditableData(d)
+          && isClearedPrintableApproval(d)
+          && diff.hasOnly([
+            'status', 'company', 'societa', 'tipoCliente', 'clienteCognome', 'clienteNome', 'marca', 'modello',
+            'tipoVettura', 'tipoPagamento', 'dataContratto', 'totaleTeorico', 'totaleEffettivo',
+            'delta', 'payload', 'requiresUsedCertification',
+            'printableApprovedByBackOffice', 'printableApprovedAt', 'printableApprovedByUid', 'printableApprovedByName',
+            'revisionCount', 'updatedAt'
+          ])
+        )
+        // Action 7: Titolare Freeze / Unfreeze
+        || (
+          d.status == e.status
+          && u != null && userDocHasRole(u, ['titolare'])
+          && d.isFrozen is bool && isStrMax(d.frozenNote, 500)
+          && (
+            (d.isFrozen == true && d.frozenAt == request.time && d.frozenByUid == request.auth.uid && isStrRange(d.frozenByName, 1, 120))
+            || (d.isFrozen == false && d.frozenAt == null && d.frozenByUid == null && d.frozenByName == null && d.frozenNote == '')
           )
-          // Action 7: Freeze / Unfreeze — STRICTLY Titolare ONLY
-          || (
-            d.status == e.status
-            && d.isFrozen is bool
-            && isStrMax(d.frozenNote, 500)
-            && (
-              (
-                d.isFrozen == true
-                && d.frozenAt == request.time
-                && d.frozenByUid == request.auth.uid
-                && isStrRange(d.frozenByName, 1, 120)
-              )
-              || (
-                d.isFrozen == false
-                && d.frozenAt == null
-                && d.frozenByUid == null
-                && d.frozenByName == null
-                && d.frozenNote == ''
-              )
-            )
-            && diff.hasOnly([
-              'isFrozen', 'frozenNote', 'frozenAt', 'frozenByUid', 'frozenByName', 'updatedAt'
-            ])
-            && u != null && userDocHasRole(u, ['titolare'])
-          )
-          // Action 8: Approve Printable PDF — SOLO Nuova 4M S.r.l. Back Office (o Bootstrapped Admin) dopo certificazione
-          || (
-            e.company == 'NUOVA 4M SRL'
-            && e.status == 'CERTIFICATO'
-            && eNotFrozen
-            && d.printableApprovedByBackOffice == true
-            && d.printableApprovedAt == request.time
-            && d.printableApprovedByUid == request.auth.uid
-            && isStrRange(d.printableApprovedByName, 1, 120)
-            && diff.hasOnly([
-              'printableApprovedByBackOffice', 'printableApprovedAt', 'printableApprovedByUid', 'printableApprovedByName', 'updatedAt'
-            ])
-            && (canBoSame || isBootAdmin)
-          )
-        );
+          && diff.hasOnly(['isFrozen', 'frozenNote', 'frozenAt', 'frozenByUid', 'frozenByName', 'updatedAt'])
+        )
+        // Action 8: Approve Printable PDF (Nuova 4M)
+        || (
+          e.company == 'NUOVA 4M SRL' && e.status == 'CERTIFICATO' && eNotFrozen
+          && d.get('printableApprovedByBackOffice', false) == true
+          && d.printableApprovedAt == request.time
+          && d.printableApprovedByUid == request.auth.uid
+          && isStrRange(d.printableApprovedByName, 1, 120)
+          && diff.hasOnly(['printableApprovedByBackOffice', 'printableApprovedAt', 'printableApprovedByUid', 'printableApprovedByName', 'updatedAt'])
+          && (canBoSame || isBootAdmin)
+        )
+      );
     }
 
     function canUpdateDiscountSummary(summaryId, d, e) {
       let isBootAdmin = isBootstrappedAdmin();
       let u = hasUserDoc() ? getUserDoc() : null;
+      let diff = d.diff(e).affectedKeys();
       return isSignedIn()
         && (isBootAdmin || (u != null && userDocIsActiveNonBdcNotDa(u)))
         && isValidDocId64(summaryId)
-        && isValidDiscountSummaryUpdateAction(u, isBootAdmin, d, e);
+        && d.updatedAt == request.time
+        && (
+          isValidDsBoModify(u, d, e, diff)
+          || isValidDsCertActions(u, d, e, diff)
+          || isValidDsWorkflowActions(u, isBootAdmin, d, e, diff)
+        );
     }
 
     match /discount_summaries/{summaryId} {
@@ -3393,8 +3371,8 @@ service cloud.firestore {
           && d.canaleVendita in ['NUOVO', 'KM0', 'USATO', 'NOLEGGIO_LT']
           && d.statoPratica in ['CONTRATTO', 'IMMATRICOLATA', 'CONSEGNATA', 'FATTURATA', 'ANNULLATA']
           && d.clienteNome is string && d.clienteNome.size() >= 1 && d.clienteNome.size() <= 140
-          && optStrMax(d, 'clienteCodiceFiscale', 32)
-          && optStrMax(d, 'clientePartitaIva', 32)
+          && isNullOrStrMax(d.get('clienteCodiceFiscale', ''), 32)
+          && isNullOrStrMax(d.get('clientePartitaIva', ''), 32)
           && d.venditoreNome is string && d.venditoreNome.size() >= 1 && d.venditoreNome.size() <= 120
           && d.marca is string && d.marca.size() >= 1 && d.marca.size() <= 60
           && d.modello is string && d.modello.size() >= 1 && d.modello.size() <= 120
