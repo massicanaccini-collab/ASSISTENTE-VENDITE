@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Award, FileText, Fuel, ShieldCheck } from 'lucide-react';
 import {
   INSURANCE_PACKAGES,
+  USED_AVVERA_INSURANCE_PACKAGES,
   USED_INSIDEA_INSURANCE_PACKAGES,
   USED_INSURANCE_PACKAGES,
 } from '../constants/packages';
@@ -59,12 +60,14 @@ export const InsuranceLegend: React.FC<InsuranceLegendProps> = ({
 
   if (mode === 'used') {
     const activeUsedStellantis = USED_INSURANCE_PACKAGES.find((p) => p.id === selectedUsedId);
+    const activeUsedAvvera = USED_AVVERA_INSURANCE_PACKAGES.find((p) => p.id === selectedUsedId);
     const activeUsedInsidea = USED_INSIDEA_INSURANCE_PACKAGES.find((p) => p.id === selectedUsedId);
+    const activeUsedDetailed = activeUsedAvvera ?? activeUsedInsidea;
     const fallbackUsed = activeUsedStellantis ?? USED_INSURANCE_PACKAGES[0];
-    const activeTier = activeUsedInsidea ? activeUsedInsidea.tier : fallbackUsed.tier;
-    const activeName = activeUsedInsidea ? activeUsedInsidea.name : fallbackUsed.name;
-    const activeVoucher = activeUsedInsidea
-      ? activeUsedInsidea.voucherReward
+    const activeTier = activeUsedDetailed ? activeUsedDetailed.tier : fallbackUsed.tier;
+    const activeName = activeUsedDetailed ? activeUsedDetailed.name : fallbackUsed.name;
+    const activeVoucher = activeUsedDetailed
+      ? activeUsedDetailed.voucherReward
       : fallbackUsed.voucherReward;
     const rewardTheme = getRewardTheme(activeTier);
 
@@ -76,7 +79,7 @@ export const InsuranceLegend: React.FC<InsuranceLegendProps> = ({
               Pacchetti Assicurativi · Veicoli d&apos;Occasione
             </h2>
             <p className="text-xs text-slate-500 mt-1">
-              Seleziona un pacchetto Stellantis F.S. oppure Avvera · Deutsche Bank · Insidea per
+              Seleziona un pacchetto Stellantis F.S., Avvera oppure Deutsche Bank · Insidea per
               verificare le coperture incluse e il premio venditore in buoni benzina previsto.
             </p>
           </div>
@@ -123,10 +126,37 @@ export const InsuranceLegend: React.FC<InsuranceLegendProps> = ({
               </div>
             </div>
 
-            {/* Avvera · Deutsche Bank · Insidea Used Packages (caratteristiche del Nuovo) */}
+            {/* Avvera Dedicated Used Packages */}
             <div className="p-4 sm:p-5 rounded-xl border border-slate-200/90 bg-[#F8FAFC]">
               <div className="mb-3.5 flex items-center gap-3 flex-wrap">
                 <FinanziariaLogo provider="avvera" size="md" />
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                {USED_AVVERA_INSURANCE_PACKAGES.map((pkg) => {
+                  const isSelected = pkg.id === selectedUsedId;
+                  return (
+                    <button
+                      key={pkg.id}
+                      type="button"
+                      onClick={() => setSelectedUsedId(pkg.id)}
+                      style={{ backgroundColor: pkg.swatchBg }}
+                      className={`px-3 py-3 rounded-lg text-white font-display font-bold text-xs tracking-wide transition-all duration-150 cursor-pointer whitespace-nowrap ${
+                        isSelected
+                          ? 'ring-2 ring-offset-2 ring-[#B00014] scale-[1.02] shadow-sm'
+                          : 'hover:brightness-110'
+                      }`}
+                    >
+                      {pkg.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Deutsche Bank · Insidea Used Packages */}
+            <div className="p-4 sm:p-5 rounded-xl border border-slate-200/90 bg-[#F8FAFC]">
+              <div className="mb-3.5 flex items-center gap-3 flex-wrap">
                 <FinanziariaLogo provider="deutsche-bank" size="md" />
                 <FinanziariaLogo provider="insidea" size="md" />
               </div>
@@ -197,27 +227,27 @@ export const InsuranceLegend: React.FC<InsuranceLegendProps> = ({
               </div>
             )}
 
-            {activeUsedInsidea ? (
+            {activeUsedDetailed ? (
               <div className="bg-[#F8FAFC] border border-slate-200 rounded-xl p-5">
                 <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
                   <div className="flex items-center gap-2">
                     <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
                     <span className="font-display font-bold text-sm text-[#0B1F42]">
-                      {activeUsedInsidea.name}
+                      {activeUsedDetailed.name}
                     </span>
                   </div>
                   <span className="text-[11px] text-slate-500 font-medium text-right">
-                    {activeUsedInsidea.provider}
+                    {activeUsedDetailed.provider}
                   </span>
                 </div>
 
-                {activeUsedInsidea.note ? (
+                {activeUsedDetailed.note ? (
                   <p className="mt-3.5 text-xs text-slate-600 font-medium leading-relaxed">
-                    {activeUsedInsidea.note}
+                    {activeUsedDetailed.note}
                   </p>
                 ) : (
                   <ul className="mt-3.5 space-y-2">
-                    {activeUsedInsidea.coverages.map((cov) => (
+                    {activeUsedDetailed.coverages.map((cov) => (
                       <li
                         key={cov}
                         className="text-xs text-slate-700 flex items-start gap-2 leading-relaxed"
@@ -269,8 +299,9 @@ export const InsuranceLegend: React.FC<InsuranceLegendProps> = ({
   }
 
   const standardPackages = INSURANCE_PACKAGES.filter((p) => p.provider === 'Stellantis F.S.');
+  const avveraPackages = INSURANCE_PACKAGES.filter((p) => p.provider === 'Avvera');
   const insideaPackages = INSURANCE_PACKAGES.filter(
-    (p) => p.provider === 'Deutsche Bank · Avvera · Insidea'
+    (p) => p.provider === 'Deutsche Bank · Insidea'
   );
   const activePackage =
     INSURANCE_PACKAGES.find((p) => p.id === selectedNewId) ?? INSURANCE_PACKAGES[0];
@@ -330,10 +361,36 @@ export const InsuranceLegend: React.FC<InsuranceLegendProps> = ({
             </div>
           </div>
 
-          {/* Avvera · Deutsche Bank · Insidea Packages */}
+          {/* Avvera Dedicated Packages */}
           <div className="p-4 sm:p-5 rounded-xl border border-slate-200/90 bg-[#F8FAFC]">
             <div className="mb-3.5 flex items-center gap-3 flex-wrap">
               <FinanziariaLogo provider="avvera" size="md" />
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {avveraPackages.map((pkg) => {
+                const isSelected = pkg.id === selectedNewId;
+                return (
+                  <button
+                    key={pkg.id}
+                    type="button"
+                    onClick={() => setSelectedNewId(pkg.id)}
+                    style={{ backgroundColor: pkg.swatchBg }}
+                    className={`px-3 py-3 rounded-lg text-white font-display font-bold text-xs tracking-wide transition-all duration-150 cursor-pointer whitespace-nowrap ${
+                      isSelected
+                        ? 'ring-2 ring-offset-2 ring-[#B00014] scale-[1.02] shadow-sm'
+                        : 'hover:brightness-110'
+                    }`}
+                  >
+                    {pkg.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Deutsche Bank · Insidea Packages */}
+          <div className="p-4 sm:p-5 rounded-xl border border-slate-200/90 bg-[#F8FAFC]">
+            <div className="mb-3.5 flex items-center gap-3 flex-wrap">
               <FinanziariaLogo provider="deutsche-bank" size="md" />
               <FinanziariaLogo provider="insidea" size="md" />
             </div>

@@ -767,11 +767,58 @@ export const USED_INSURANCE_PACKAGES: UsedInsurancePackage[] = [
   },
 ];
 
+export const USED_AVVERA_INSURANCE_PACKAGES: InsurancePackage[] = [
+  {
+    id: 'used-plat-avv',
+    name: 'PLATINUM',
+    provider: 'Avvera',
+    tier: 'platinum',
+    swatchBg: '#0F172A',
+    voucherReward: 150,
+    coverages: ['ZURICH CVT KASKO', 'GAP', 'CPI PREMIUM', 'MANUTENZIONE PROGRAMMATA'],
+  },
+  {
+    id: 'used-gold-avv',
+    name: 'GOLD',
+    provider: 'Avvera',
+    tier: 'gold',
+    swatchBg: '#D97706',
+    voucherReward: 100,
+    coverages: ['F/I ZURICH CVT KASKO', 'GAP', 'CPI PREMIUM'],
+  },
+  {
+    id: 'used-silv-avv',
+    name: 'SILVER',
+    provider: 'Avvera',
+    tier: 'silver',
+    swatchBg: '#64748B',
+    voucherReward: 50,
+    coverages: ['F/I ZURICH CVT TOP', 'GAP', 'CPI PREMIUM'],
+  },
+  {
+    id: 'used-bron-avv',
+    name: 'BRONZE',
+    provider: 'Avvera',
+    tier: 'bronze',
+    swatchBg: '#92400E',
+    coverages: ['F/I ZURICH CVT TOP', 'GAP'],
+  },
+  {
+    id: 'used-basic-avv',
+    name: 'BASIC',
+    provider: 'Avvera',
+    tier: 'basic',
+    swatchBg: '#475569',
+    coverages: [],
+    note: 'Il pacchetto BASIC non prevede polizze assicurative abbinate.',
+  },
+];
+
 export const USED_INSIDEA_INSURANCE_PACKAGES: InsurancePackage[] = [
   {
     id: 'used-plat-in',
     name: 'PLATINUM INSIDEA',
-    provider: 'Deutsche Bank · Avvera · Insidea',
+    provider: 'Deutsche Bank · Insidea',
     tier: 'platinum',
     swatchBg: '#1E3A8A',
     voucherReward: 150,
@@ -787,7 +834,7 @@ export const USED_INSIDEA_INSURANCE_PACKAGES: InsurancePackage[] = [
   {
     id: 'used-gold-in',
     name: 'GOLD INSIDEA',
-    provider: 'Deutsche Bank · Avvera · Insidea',
+    provider: 'Deutsche Bank · Insidea',
     tier: 'gold',
     swatchBg: '#B45309',
     voucherReward: 100,
@@ -802,7 +849,7 @@ export const USED_INSIDEA_INSURANCE_PACKAGES: InsurancePackage[] = [
   {
     id: 'used-silv-in',
     name: 'SILVER INSIDEA',
-    provider: 'Deutsche Bank · Avvera · Insidea',
+    provider: 'Deutsche Bank · Insidea',
     tier: 'silver',
     swatchBg: '#475569',
     voucherReward: 50,
@@ -816,7 +863,7 @@ export const USED_INSIDEA_INSURANCE_PACKAGES: InsurancePackage[] = [
   {
     id: 'used-bron-in',
     name: 'BRONZE INSIDEA',
-    provider: 'Deutsche Bank · Avvera · Insidea',
+    provider: 'Deutsche Bank · Insidea',
     tier: 'bronze',
     swatchBg: '#78350F',
     coverages: [
@@ -828,7 +875,7 @@ export const USED_INSIDEA_INSURANCE_PACKAGES: InsurancePackage[] = [
   {
     id: 'used-basic-in',
     name: 'BASIC INSIDEA',
-    provider: 'Deutsche Bank · Avvera · Insidea',
+    provider: 'Deutsche Bank · Insidea',
     tier: 'basic',
     swatchBg: '#334155',
     coverages: [],
@@ -966,9 +1013,44 @@ export const INSURANCE_PACKAGES: InsurancePackage[] = [
     ],
   },
   {
+    id: 'plat-avv',
+    name: 'PLATINUM',
+    provider: 'Avvera',
+    tier: 'platinum',
+    swatchBg: '#0F172A',
+    voucherReward: 150,
+    coverages: ['ZURICH CVT KASKO', 'GAP', 'CPI PREMIUM', 'MANUTENZIONE PROGRAMMATA'],
+  },
+  {
+    id: 'gold-avv',
+    name: 'GOLD',
+    provider: 'Avvera',
+    tier: 'gold',
+    swatchBg: '#D97706',
+    voucherReward: 100,
+    coverages: ['F/I ZURICH CVT KASKO', 'GAP', 'CPI PREMIUM'],
+  },
+  {
+    id: 'silv-avv',
+    name: 'SILVER',
+    provider: 'Avvera',
+    tier: 'silver',
+    swatchBg: '#64748B',
+    voucherReward: 50,
+    coverages: ['F/I ZURICH CVT TOP', 'GAP', 'CPI PREMIUM'],
+  },
+  {
+    id: 'bron-avv',
+    name: 'BRONZE',
+    provider: 'Avvera',
+    tier: 'bronze',
+    swatchBg: '#92400E',
+    coverages: ['F/I ZURICH CVT TOP', 'GAP'],
+  },
+  {
     id: 'plat-in',
     name: 'PLATINUM INSIDEA',
-    provider: 'Deutsche Bank · Avvera · Insidea',
+    provider: 'Deutsche Bank · Insidea',
     tier: 'platinum',
     swatchBg: '#1E3A8A',
     voucherReward: 150,
@@ -984,7 +1066,7 @@ export const INSURANCE_PACKAGES: InsurancePackage[] = [
   {
     id: 'gold-in',
     name: 'GOLD INSIDEA',
-    provider: 'Deutsche Bank · Avvera · Insidea',
+    provider: 'Deutsche Bank · Insidea',
     tier: 'gold',
     swatchBg: '#B45309',
     voucherReward: 100,
@@ -999,7 +1081,7 @@ export const INSURANCE_PACKAGES: InsurancePackage[] = [
   {
     id: 'silv-in',
     name: 'SILVER INSIDEA',
-    provider: 'Deutsche Bank · Avvera · Insidea',
+    provider: 'Deutsche Bank · Insidea',
     tier: 'silver',
     swatchBg: '#475569',
     voucherReward: 50,
@@ -1013,7 +1095,7 @@ export const INSURANCE_PACKAGES: InsurancePackage[] = [
   {
     id: 'bron-in',
     name: 'BRONZE INSIDEA',
-    provider: 'Deutsche Bank · Avvera · Insidea',
+    provider: 'Deutsche Bank · Insidea',
     tier: 'bronze',
     swatchBg: '#78350F',
     coverages: [
@@ -1036,6 +1118,11 @@ export interface ResolvedInsurancePackageInfo {
   departmentLabel: string;
 }
 
+export function isAvveraFinanziaria(finanziariaValue?: string): boolean {
+  const upperFin = (finanziariaValue || '').trim().toUpperCase();
+  return upperFin.includes('AVVERA') || upperFin.includes('CREDEM');
+}
+
 export function resolveInsurancePackageDetails(
   rawPackageValue: string,
   mode: 'new' | 'used',
@@ -1050,7 +1137,7 @@ export function resolveInsurancePackageDetails(
     ? 'gold'
     : upperVal.includes('SILVER')
     ? 'silver'
-    : upperVal.includes('BRONZE')
+    : upperVal.includes('BRONZ')
     ? 'bronze'
     : upperVal.includes('BASIC')
     ? 'basic'
@@ -1061,6 +1148,63 @@ export function resolveInsurancePackageDetails(
   const upperFin = (finanziariaValue || '').trim().toUpperCase();
   const explicitInsidea = upperVal.includes('INSIDEA');
   const explicitStellantis = upperVal.includes('STELLANTIS');
+  const explicitAvvera = upperVal.includes('AVVERA');
+  const finIsAvvera = isAvveraFinanziaria(finanziariaValue);
+
+  // 1. If the listino cell explicitly specifies INSIDEA (e.g. "BRONZE INSIDEA"),
+  //    ALWAYS resolve to the Insidea package, even when Finanziaria is Avvera.
+  // 2. Otherwise, if the row's Finanziaria is Avvera (or package explicitly says AVVERA),
+  //    resolve to the dedicated Avvera package.
+  const isAvveraPackage =
+    !explicitInsidea && (explicitAvvera || (!explicitStellantis && finIsAvvera));
+
+  if (isAvveraPackage) {
+    const departmentLabel =
+      mode === 'used' ? "Veicoli d'Occasione" : 'Veicoli Nuovi e Km Zero';
+    if (mode === 'used') {
+      const pkg = USED_AVVERA_INSURANCE_PACKAGES.find((p) => p.tier === tier);
+      if (!pkg) return null;
+      return {
+        id: pkg.id,
+        name: pkg.name,
+        provider: pkg.provider,
+        tier: pkg.tier,
+        swatchBg: pkg.swatchBg,
+        voucherReward: pkg.voucherReward,
+        coverages: pkg.coverages,
+        note: pkg.note,
+        departmentLabel,
+      };
+    }
+
+    if (tier === 'basic') {
+      return {
+        id: 'new-basic-avv',
+        name: 'BASIC',
+        provider: 'Avvera',
+        tier: 'basic',
+        swatchBg: '#475569',
+        coverages: [],
+        note: 'Il pacchetto BASIC non prevede polizze assicurative abbinate.',
+        departmentLabel,
+      };
+    }
+
+    const pkg = INSURANCE_PACKAGES.find((p) => p.tier === tier && p.provider === 'Avvera');
+    if (!pkg) return null;
+    return {
+      id: pkg.id,
+      name: pkg.name,
+      provider: pkg.provider,
+      tier: pkg.tier,
+      swatchBg: pkg.swatchBg,
+      voucherReward: pkg.voucherReward,
+      coverages: pkg.coverages,
+      note: pkg.note,
+      departmentLabel,
+    };
+  }
+
   const finIsStellantis =
     upperFin.includes('STELLANTIS') || upperFin.includes('FCA') || upperFin.includes('PSA');
   const finIsNonStellantis =
@@ -1068,8 +1212,6 @@ export function resolveInsurancePackageDetails(
     !finIsStellantis &&
     (upperFin.includes('DEUTSCHE') ||
       upperFin.includes('DB ') ||
-      upperFin.includes('AVVERA') ||
-      upperFin.includes('CREDEM') ||
       upperFin.includes('AGOS') ||
       upperFin.includes('COMPASS') ||
       upperFin.includes('FINDOMESTIC') ||
@@ -1119,7 +1261,7 @@ export function resolveInsurancePackageDetails(
     return {
       id: isInsidea ? 'new-basic-in' : 'new-basic',
       name: isInsidea ? 'BASIC INSIDEA' : 'BASIC',
-      provider: isInsidea ? 'Deutsche Bank · Avvera · Insidea' : 'Stellantis F.S.',
+      provider: isInsidea ? 'Deutsche Bank · Insidea' : 'Stellantis F.S.',
       tier: 'basic',
       swatchBg: '#475569',
       coverages: [],
@@ -1128,7 +1270,7 @@ export function resolveInsurancePackageDetails(
     };
   }
 
-  const targetProvider = isInsidea ? 'Deutsche Bank · Avvera · Insidea' : 'Stellantis F.S.';
+  const targetProvider = isInsidea ? 'Deutsche Bank · Insidea' : 'Stellantis F.S.';
   const pkg = INSURANCE_PACKAGES.find((p) => p.tier === tier && p.provider === targetProvider);
   if (!pkg) return null;
   return {

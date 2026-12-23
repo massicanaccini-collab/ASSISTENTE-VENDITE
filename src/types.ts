@@ -153,7 +153,7 @@ export type UsedMacroFormula = 'STANDARD' | 'PROMO';
 export interface InsurancePackage {
   id: string;
   name: string;
-  provider: 'Stellantis F.S.' | 'Deutsche Bank · Avvera · Insidea';
+  provider: 'Stellantis F.S.' | 'Avvera' | 'Deutsche Bank · Insidea';
   tier: 'platinum' | 'gold' | 'silver' | 'bronze' | 'basic';
   swatchBg: string;
   voucherReward?: number;
