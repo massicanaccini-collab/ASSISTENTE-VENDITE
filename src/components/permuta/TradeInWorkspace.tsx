@@ -284,7 +284,8 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
         item.customerName.toLowerCase().includes(q) ||
         item.sellerName.toLowerCase().includes(q) ||
         item.purchasedModel.toLowerCase().includes(q) ||
-        (item.certificateCode || '').toLowerCase().includes(q)
+        (item.certificateCode || '').toLowerCase().includes(q) ||
+        (item.isForScrapping && 'rottamazione'.includes(q))
       );
     });
   }, [scopedTradeIns, searchQuery, statusFilter]);
@@ -661,8 +662,12 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
                     <tr
                       key={item.id}
                       onClick={() => setSelectedTradeInId(item.id)}
-                      className={`hover:bg-slate-50 transition-colors cursor-pointer ${
-                        item.isFrozen ? 'bg-red-50/35' : ''
+                      className={`transition-colors cursor-pointer ${
+                        item.isFrozen
+                          ? 'bg-red-50/35 hover:bg-red-50/60'
+                          : item.isForScrapping
+                            ? 'bg-red-50/25 hover:bg-red-50/55 border-l-4 border-l-[#B00014]'
+                            : 'hover:bg-slate-50'
                       }`}
                     >
                       <td className="py-3 px-4 whitespace-nowrap">
@@ -673,8 +678,15 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
                       </td>
 
                       <td className="py-3 px-3">
-                        <div className="font-bold text-[#0B1F42] leading-snug">
-                          {item.tradeInBrandModel}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-[#0B1F42] leading-snug">
+                            {item.tradeInBrandModel}
+                          </span>
+                          {item.isForScrapping && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded bg-[#B00014] text-white text-[10px] font-extrabold uppercase tracking-wider">
+                              ROTTAMAZIONE
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
                           <span className="font-mono font-bold text-slate-700">
@@ -701,7 +713,12 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
                       </td>
 
                       <td className="py-3 px-3 text-right font-mono font-semibold text-slate-700 tabular-nums whitespace-nowrap">
-                        {formatEuro(item.proposedValue)}
+                        <div>{formatEuro(item.proposedValue)}</div>
+                        {item.isForScrapping && (
+                          <div className="font-sans text-[10px] font-extrabold uppercase tracking-wider text-[#B00014] mt-0.5">
+                            ROTTAMAZIONE
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3 px-3 text-right font-mono font-bold tabular-nums whitespace-nowrap">

@@ -291,10 +291,24 @@ export async function downloadTradeInCertificatePdf(
     y + 4.8
   );
 
+  const plateText = safePdfText((tradeIn.licensePlate || '-').trim().toUpperCase());
   doc.setTextColor(11, 31, 66);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18.5);
-  doc.text(safePdfText((tradeIn.licensePlate || '-').trim().toUpperCase()), margin + 7.5, y + 12.2);
+  doc.text(plateText, margin + 7.5, y + 12.2);
+
+  if (tradeIn.isForScrapping) {
+    const plateWidth = doc.getTextWidth(plateText);
+    const badgeX = Math.min(margin + 7.5 + plateWidth + 4.5, margin + contentWidth - 88);
+    const badgeW = 36;
+    const badgeH = 6.8;
+    doc.setFillColor(176, 0, 20);
+    doc.roundedRect(badgeX, y + 6.4, badgeW, badgeH, 1.4, 1.4, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.8);
+    doc.text('ROTTAMAZIONE', badgeX + badgeW / 2, y + 11.1, { align: 'center' });
+  }
 
   doc.setTextColor(6, 95, 70);
   doc.setFont('helvetica', 'bold');
@@ -414,7 +428,11 @@ export async function downloadTradeInCertificatePdf(
       label: 'RITIRO & VERIFICA OFFICINA',
       value: logisticAndWorkshopParts.join(' | '),
     },
-    { label: 'CARATTERISTICHE SPECIALI', value: specFlags || 'Ritiro ordinario standard' },
+    {
+      label: 'CARATTERISTICHE SPECIALI',
+      value: specFlags || 'Ritiro ordinario standard',
+      accent: Boolean(tradeIn.isForScrapping),
+    },
     { label: 'DOSSIER FOTOGRAFICO', value: `${tradeIn.photoCount} foto allegate` },
   ];
 

@@ -328,9 +328,16 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
                     </>
                   )}
                 </div>
-                <h2 className="font-display font-extrabold text-lg sm:text-xl tracking-tight truncate mt-0.5">
-                  {tradeIn.tradeInBrandModel} — {tradeIn.licensePlate}
-                </h2>
+                <div className="flex flex-wrap items-center gap-2.5 mt-0.5">
+                  <h2 className="font-display font-extrabold text-lg sm:text-xl tracking-tight truncate">
+                    {tradeIn.tradeInBrandModel} — {tradeIn.licensePlate}
+                  </h2>
+                  {tradeIn.isForScrapping && (
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded bg-[#B00014] border border-red-300/50 text-white text-xs font-extrabold uppercase tracking-wider shrink-0">
+                      ROTTAMAZIONE
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -405,18 +412,48 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
             </div>
           )}
 
+          {/* Scrapping Banner */}
+          {tradeIn.isForScrapping && (
+            <div className="px-4 py-3.5 rounded-xl bg-red-50 border-2 border-[#B00014] flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center px-3 py-1 rounded-md bg-[#B00014] text-white font-display font-extrabold text-sm tracking-widest uppercase shrink-0">
+                ROTTAMAZIONE
+              </span>
+              <span className="text-xs sm:text-sm font-bold text-[#B00014]">
+                Veicolo destinato a rottamazione — valore permuta proposto bloccato a € 0,00.
+              </span>
+            </div>
+          )}
+
           {/* Valuation Summary Strip */}
           <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="p-4 rounded-xl bg-[#F8FAFC] border border-slate-200">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Valore Proposto Venditore
+            <div
+              className={`p-4 rounded-xl border ${
+                tradeIn.isForScrapping
+                  ? 'bg-red-50/60 border-[#B00014]/50'
+                  : 'bg-[#F8FAFC] border-slate-200'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  Valore Proposto Venditore
+                </div>
+                {tradeIn.isForScrapping && (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded bg-[#B00014] text-white text-[10px] font-extrabold uppercase tracking-wider">
+                    ROTTAMAZIONE
+                  </span>
+                )}
               </div>
               <div className="font-display text-2xl font-extrabold text-[#0B1F42] tabular-nums mt-1">
                 {formatEuro(tradeIn.proposedValue)}
               </div>
               <div className="text-xs text-slate-500 mt-1">
                 Proposto da {tradeIn.sellerName}
-                {tradeIn.isForScrapping ? ' · Rottamazione' : ''}
+                {tradeIn.isForScrapping && (
+                  <>
+                    {' · '}
+                    <span className="font-extrabold text-[#B00014] uppercase">ROTTAMAZIONE</span>
+                  </>
+                )}
               </div>
             </div>
 
@@ -958,13 +995,14 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
               )}
               <div>
                 <div className="text-slate-500">Flags Operativi</div>
-                <div className="font-semibold text-[#0B1F42] mt-0.5">
-                  {[
-                    tradeIn.isVgfReturn ? 'Rientro VGF' : null,
-                    tradeIn.isForScrapping ? 'Rottamazione' : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ') || 'Ritiro ordinario'}
+                <div className="font-semibold text-[#0B1F42] mt-0.5 flex flex-wrap items-center gap-1.5">
+                  {tradeIn.isForScrapping && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded bg-[#B00014] text-white text-[11px] font-extrabold uppercase tracking-wider">
+                      ROTTAMAZIONE
+                    </span>
+                  )}
+                  {tradeIn.isVgfReturn && <span>Rientro VGF</span>}
+                  {!tradeIn.isForScrapping && !tradeIn.isVgfReturn && <span>Ritiro ordinario</span>}
                 </div>
               </div>
             </div>

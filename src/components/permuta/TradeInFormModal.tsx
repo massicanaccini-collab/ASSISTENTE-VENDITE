@@ -787,9 +787,14 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                   />
                 </div>
                 {isForScrapping && (
-                  <p className="text-[11px] text-[#B00014] mt-1 font-medium">
-                    Rottamazione attiva: valore bloccato a € 0.
-                  </p>
+                  <div className="mt-1.5 flex items-center gap-1.5">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded bg-[#B00014] text-white text-[10px] font-extrabold uppercase tracking-wider">
+                      ROTTAMAZIONE
+                    </span>
+                    <span className="text-[11px] text-[#B00014] font-bold">
+                      Valore bloccato a € 0
+                    </span>
+                  </div>
                 )}
               </div>
 
@@ -949,14 +954,20 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                   <span>Rientro da VGF</span>
                 </label>
 
-                <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#B00014] cursor-pointer">
+                <label
+                  className={`inline-flex items-center gap-2 text-xs cursor-pointer transition-colors ${
+                    isForScrapping
+                      ? 'px-2.5 py-1 rounded-lg bg-[#B00014] text-white font-extrabold uppercase tracking-wider'
+                      : 'font-bold text-[#B00014]'
+                  }`}
+                >
                   <input
                     type="checkbox"
                     checked={isForScrapping}
                     onChange={(e) => handleToggleScrapping(e.target.checked)}
-                    className="w-4 h-4 rounded border-slate-300 text-[#B00014]"
+                    className="w-4 h-4 rounded border-slate-300 text-[#B00014] accent-white"
                   />
-                  <span>Destinata a Rottamazione</span>
+                  <span>{isForScrapping ? 'ROTTAMAZIONE ATTIVA' : 'Destinata a Rottamazione'}</span>
                 </label>
               </div>
             </div>
