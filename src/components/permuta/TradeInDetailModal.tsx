@@ -8,6 +8,7 @@ import {
   FileDown,
   Lock,
   MessageCircle,
+  Pencil,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
@@ -27,6 +28,7 @@ import {
 import {
   buildTradeInWhatsAppUrl,
   canUserCertifyTradeIn,
+  canUserEditTradeIn,
   canUserReopenTradeIn,
   certifyTradeIn,
   getTradeInWhatsAppRecipients,
@@ -50,6 +52,7 @@ interface TradeInDetailModalProps {
   userProfile: UserProfileDoc;
   whatsAppConfig: TradeInWhatsAppConfigDoc;
   onClose: () => void;
+  onEdit?: (tradeIn: TradeInDoc) => void;
 }
 
 function formatTs(ts: unknown): string {
@@ -93,6 +96,7 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
   userProfile,
   whatsAppConfig,
   onClose,
+  onEdit,
 }) => {
   // STRICT BUSINESS RULES (mirrored 1-to-1 in Firestore rules):
   // 1. NUOVA 4M SRL: ONLY maurizio.muffi@nuova4m.it OR massimiliano.parenti@palmucci.it can certify.
@@ -103,6 +107,7 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
   const isAddettoRitiroPermute = userProfile.role === 'addetto_ritiro_permute';
   const canCertify = canUserCertifyTradeIn(userProfile, tradeIn.company);
   const canReopen = canUserReopenTradeIn(userProfile, tradeIn.company);
+  const canEdit = canUserEditTradeIn(userProfile, tradeIn);
   // 2. ONLY Titolare (role === 'titolare') can freeze / unfreeze!
   const canFreeze = userProfile.role === 'titolare';
   // 3. Certificate PDF print/download ONLY AFTER official certification AND NOT frozen!
@@ -179,7 +184,7 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
     return () => {
       active = false;
     };
-  }, [tradeIn.id, tradeIn.photoCount]);
+  }, [tradeIn.id, tradeIn.photoCount, tradeIn.updatedAt]);
 
   const companyMeta = TRADE_IN_COMPANIES.find((c) => c.value === tradeIn.company);
   const waRecipients = getTradeInWhatsAppRecipients(tradeIn.company, whatsAppConfig);
@@ -342,7 +347,17 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
             </div>
 
             {!isAddettoRitiroPermute && (
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {canEdit && onEdit && (
+                  <button
+                    type="button"
+                    onClick={() => onEdit(tradeIn)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-amber-400 hover:bg-amber-300 text-[#0B1F42] text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Modifica Scheda</span>
+                  </button>
+                )}
                 {waRecipients.map((rec) => (
                   <a
                     key={rec.key}

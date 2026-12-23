@@ -1656,13 +1656,8 @@ service cloud.firestore {
         && (markers.size() == 0 || (markers[0] is map && isValidDamageMarkerItem(markers[0])));
     }
 
-    function isValidNewTradeIn(d, tradeInId) {
-      return d.keys().hasOnly(allAllowedTradeInKeys())
-        && d.id == tradeInId
-        && d.status == 'IN ATTESA'
-        && isValidTradeInCompany(d.company)
-        && d.sellerUid == request.auth.uid
-        && d.sellerName is string && d.sellerName.size() > 0 && d.sellerName.size() <= 120
+    function isValidTradeInEditableFields(d) {
+      return isValidTradeInCompany(d.company)
         && d.get('customerType', 'PRIVATO') in ['PRIVATO', 'DITTA_INDIVIDUALE', 'AZIENDA']
         && d.customerName is string && d.customerName.size() > 0 && d.customerName.size() <= 120
         && d.purchaseType in ['Nuovo', 'Km Zero', 'Usato']
@@ -1692,7 +1687,22 @@ service cloud.firestore {
         && d.photoSlots is list
         && d.photoSlots.size() <= 12
         && (d.photoSlots.size() == 0 || d.photoSlots.hasOnly(allowedTradeInPhotoSlots()))
-        && d.photoCount == d.photoSlots.size()
+        && d.photoCount == d.photoSlots.size();
+    }
+
+    function isPendingOwnTradeIn(p) {
+      return p.sellerUid == request.auth.uid
+        && p.status == 'IN ATTESA'
+        && (!('isFrozen' in p) || p.isFrozen == false);
+    }
+
+    function isValidNewTradeIn(d, tradeInId) {
+      return d.keys().hasOnly(allAllowedTradeInKeys())
+        && d.id == tradeInId
+        && d.status == 'IN ATTESA'
+        && d.sellerUid == request.auth.uid
+        && d.sellerName is string && d.sellerName.size() > 0 && d.sellerName.size() <= 120
+        && isValidTradeInEditableFields(d)
         && d.certifiedValue == null
         && d.managerNotes == ''
         && d.certificateCode == null
@@ -1943,6 +1953,45 @@ service cloud.firestore {
               'updatedAt'
             ])
           )
+          // Action 4: Seller Edit BEFORE certification — strictly blocked once CERTIFICATO or frozen
+          || (
+            canCreateOperationalDoc()
+            && isPendingOwnTradeIn(existing())
+            && incoming().status == 'IN ATTESA'
+            && isValidTradeInEditableFields(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'company',
+              'customerType',
+              'customerName',
+              'purchaseType',
+              'purchasedModel',
+              'tradeInBrandModel',
+              'licensePlate',
+              'registrationDate',
+              'registrationYear',
+              'revisionExpiryDate',
+              'mileageKm',
+              'fuelAndGearbox',
+              'vatRegime',
+              'resaleChannel',
+              'expectedReturnDate',
+              'requiresTowTruck',
+              'testedByWorkshopManager',
+              'isFloodedVehicle',
+              'isVgfReturn',
+              'isForScrapping',
+              'tireConditionPercent',
+              'hasSpareKey',
+              'tradeInOwner',
+              'damageMarkers',
+              'conditionNotes',
+              'proposedValue',
+              'customerSignature',
+              'photoSlots',
+              'photoCount',
+              'updatedAt'
+            ])
+          )
         );
 
       allow delete: if isSignedIn() && isValidDocId64(tradeInId) && isBootstrappedAdmin();
@@ -1952,26 +2001,33 @@ service cloud.firestore {
           && canReadTradeInPhoto(get(/databases/$(database)/documents/tradeIns/$(tradeInId)).data)
           && isValidTradeInPhotoSlot(resource.data.slot);
 
-        allow create: if isSignedIn()
+        allow create, update: if isSignedIn()
           && canCreateOperationalDoc()
           && isValidDocId64(tradeInId)
           && isValidTradeInPhotoDoc(incoming(), slotKey)
           && (
             (
               exists(/databases/$(database)/documents/tradeIns/$(tradeInId))
-              && get(/databases/$(database)/documents/tradeIns/$(tradeInId)).data.sellerUid == request.auth.uid
+              && isPendingOwnTradeIn(get(/databases/$(database)/documents/tradeIns/$(tradeInId)).data)
             )
             || (
-              existsAfter(/databases/$(database)/documents/tradeIns/$(tradeInId))
-              && getAfter(/databases/$(database)/documents/tradeIns/$(tradeInId)).data.sellerUid == request.auth.uid
+              !exists(/databases/$(database)/documents/tradeIns/$(tradeInId))
+              && existsAfter(/databases/$(database)/documents/tradeIns/$(tradeInId))
+              && isPendingOwnTradeIn(getAfter(/databases/$(database)/documents/tradeIns/$(tradeInId)).data)
             )
           );
 
-        allow update: if false;
         allow delete: if isSignedIn()
           && isValidDocId64(tradeInId)
           && isValidTradeInPhotoSlot(slotKey)
-          && isBootstrappedAdmin();
+          && (
+            isBootstrappedAdmin()
+            || (
+              canCreateOperationalDoc()
+              && exists(/databases/$(database)/documents/tradeIns/$(tradeInId))
+              && isPendingOwnTradeIn(get(/databases/$(database)/documents/tradeIns/$(tradeInId)).data)
+            )
+          );
       }
     }
 

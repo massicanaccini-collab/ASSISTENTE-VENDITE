@@ -7,6 +7,7 @@ import {
   FileDown,
   Lock,
   MessageCircle,
+  Pencil,
   Plus,
   RotateCcw,
   Search,
@@ -33,6 +34,7 @@ import {
 import { isBootstrappedAdminEmail } from '../../services/firestoreService';
 import {
   canUserCertifyTradeIn,
+  canUserEditTradeIn,
   canUserViewAllTradeIns,
   deleteTradeInWithPhotos,
   saveTradeInWhatsAppConfig,
@@ -117,6 +119,7 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
 
   // Modals
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [editingTradeIn, setEditingTradeIn] = useState<TradeInDoc | null>(null);
   const [selectedTradeInId, setSelectedTradeInId] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [confirmDeleteItem, setConfirmDeleteItem] = useState<TradeInDoc | null>(null);
@@ -194,7 +197,7 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
     if (userProfile.role === 'admin') {
       return 'Amministratore Suite · Gestione impostazioni e inserimento schede; rilascio certificato riservato ai certificatori aziendali.';
     }
-    return 'Consulente Vendite · Inserimento schede permuta (3 aziende), invio WhatsApp e stampa certificati post-approvazione.';
+    return 'Consulente Vendite · Inserimento e modifica schede permuta fino alla certificazione, invio WhatsApp e stampa certificati post-approvazione.';
   }, [
     isAddettoRitiroPermute,
     isDirAmmNuova4m,
@@ -762,6 +765,18 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="inline-flex items-center gap-1.5">
+                          {canUserEditTradeIn(userProfile, item) && (
+                            <button
+                              type="button"
+                              onClick={() => setEditingTradeIn(item)}
+                              title="Modifica scheda permuta (consentito solo prima della certificazione)"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-amber-950 bg-amber-50 border border-amber-300 hover:bg-amber-100 rounded-md cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              Modifica
+                            </button>
+                          )}
+
                           <button
                             type="button"
                             onClick={() => setSelectedTradeInId(item.id)}
@@ -819,6 +834,18 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
         />
       )}
 
+      {/* Edit Pending Trade-In Modal (Seller own practice, strictly before certification) */}
+      {editingTradeIn && (
+        <TradeInFormModal
+          key={editingTradeIn.id}
+          userProfile={userProfile}
+          whatsAppConfig={whatsAppConfig}
+          initialTradeIn={editingTradeIn}
+          onClose={() => setEditingTradeIn(null)}
+          onUpdated={() => {}}
+        />
+      )}
+
       {/* Detail / Certification / Freeze Modal */}
       {selectedTradeIn && (
         <TradeInDetailModal
@@ -826,6 +853,10 @@ export const TradeInWorkspace: React.FC<TradeInWorkspaceProps> = ({
           userProfile={userProfile}
           whatsAppConfig={whatsAppConfig}
           onClose={() => setSelectedTradeInId(null)}
+          onEdit={(item) => {
+            setSelectedTradeInId(null);
+            setEditingTradeIn(item);
+          }}
         />
       )}
 

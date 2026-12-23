@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
   Camera,
   CheckCircle2,
+  Loader2,
   Lock,
   MessageCircle,
   Plus,
@@ -30,6 +31,8 @@ import {
   compressImageOrScanToDataUrls,
   createTradeInWithPhotos,
   getTradeInWhatsAppRecipients,
+  loadTradeInPhotos,
+  updateTradeInWithPhotos,
 } from '../../services/tradeInService';
 import type {
   ClientEntityType,
@@ -50,54 +53,191 @@ import { CarDamageMap } from './CarDamageMap';
 interface TradeInFormModalProps {
   userProfile: UserProfileDoc;
   whatsAppConfig: TradeInWhatsAppConfigDoc;
+  initialTradeIn?: TradeInDoc;
   onClose: () => void;
-  onCreated: (created: TradeInDoc) => void;
+  onCreated?: (created: TradeInDoc) => void;
+  onUpdated?: (updated: TradeInDoc) => void;
+}
+
+function parseInitialCustomer(doc?: TradeInDoc): {
+  customerType: ClientEntityType;
+  customerSurname: string;
+  customerFirstName: string;
+  customerCompanyName: string;
+} {
+  if (!doc) {
+    return {
+      customerType: 'PRIVATO',
+      customerSurname: '',
+      customerFirstName: '',
+      customerCompanyName: '',
+    };
+  }
+  const customerType: ClientEntityType =
+    doc.customerType === 'AZIENDA' || doc.customerType === 'DITTA_INDIVIDUALE'
+      ? doc.customerType
+      : 'PRIVATO';
+  const rawName = (doc.customerName || '').trim();
+  if (customerType === 'AZIENDA') {
+    return {
+      customerType,
+      customerSurname: '',
+      customerFirstName: '',
+      customerCompanyName: rawName,
+    };
+  }
+  const parts = rawName.split(/\s+/).filter(Boolean);
+  return {
+    customerType,
+    customerSurname: parts[0] || '',
+    customerFirstName: parts.slice(1).join(' '),
+    customerCompanyName: '',
+  };
+}
+
+function parseInitialFuelAndGearbox(raw?: string): { fuel: string; gearbox: string } {
+  const parts = (raw || '')
+    .split('·')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const matchedFuel =
+    TRADE_IN_FUEL_OPTIONS.find((opt) => opt.toLowerCase() === (parts[0] || '').toLowerCase()) ||
+    TRADE_IN_FUEL_OPTIONS[0];
+  const matchedGearbox =
+    TRADE_IN_GEARBOX_OPTIONS.find((opt) => opt.toLowerCase() === (parts[1] || '').toLowerCase()) ||
+    TRADE_IN_GEARBOX_OPTIONS[0];
+  return { fuel: matchedFuel, gearbox: matchedGearbox };
 }
 
 export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
   userProfile,
   whatsAppConfig,
+  initialTradeIn,
   onClose,
   onCreated,
+  onUpdated,
 }) => {
-  const [company, setCompany] = useState<TradeInCompany>('PALMUCCI SPA');
-  const [customerType, setCustomerType] = useState<ClientEntityType>('PRIVATO');
-  const [customerSurname, setCustomerSurname] = useState('');
-  const [customerFirstName, setCustomerFirstName] = useState('');
-  const [customerCompanyName, setCustomerCompanyName] = useState('');
-  const [purchaseType, setPurchaseType] = useState<TradeInPurchaseType>('Nuovo');
-  const [purchasedModel, setPurchasedModel] = useState('');
+  const isEditMode = Boolean(initialTradeIn);
+  const initialCustomer = parseInitialCustomer(initialTradeIn);
+  const initialFuelGearbox = parseInitialFuelAndGearbox(initialTradeIn?.fuelAndGearbox);
+  const initialOwnerIsDifferent = Boolean(
+    initialTradeIn &&
+      initialTradeIn.tradeInOwner &&
+      initialTradeIn.tradeInOwner.trim().toLowerCase() !==
+        (initialTradeIn.customerName || '').trim().toLowerCase()
+  );
 
-  const [tradeInBrandModel, setTradeInBrandModel] = useState('');
-  const [licensePlate, setLicensePlate] = useState('');
-  const [registrationDate, setRegistrationDate] = useState('');
-  const [revisionExpiryDate, setRevisionExpiryDate] = useState('');
-  const [mileageKm, setMileageKm] = useState('');
-  const [fuelType, setFuelType] = useState(TRADE_IN_FUEL_OPTIONS[0]);
-  const [gearboxType, setGearboxType] = useState(TRADE_IN_GEARBOX_OPTIONS[0]);
-  const [vatRegime, setVatRegime] = useState<TradeInVatRegime>('IVA del Margine');
-  const [resaleChannel, setResaleChannel] = useState<TradeInResaleChannel | ''>('');
-  const [expectedReturnDate, setExpectedReturnDate] = useState('');
-  const [requiresTowTruck, setRequiresTowTruck] = useState(false);
-  const [testedByWorkshopManager, setTestedByWorkshopManager] = useState(false);
-  const [isFloodedVehicle, setIsFloodedVehicle] = useState<boolean | null>(null);
-  const [isDifferentTradeInOwner, setIsDifferentTradeInOwner] = useState(false);
-  const [tradeInOwner, setTradeInOwner] = useState('');
-  const [tireConditionPercent, setTireConditionPercent] = useState(60);
-  const [hasSpareKey, setHasSpareKey] = useState(true);
-  const [isVgfReturn, setIsVgfReturn] = useState(false);
-  const [isForScrapping, setIsForScrapping] = useState(false);
-  const [proposedValue, setProposedValue] = useState('');
+  const [company, setCompany] = useState<TradeInCompany>(
+    initialTradeIn?.company || 'PALMUCCI SPA'
+  );
+  const [customerType, setCustomerType] = useState<ClientEntityType>(initialCustomer.customerType);
+  const [customerSurname, setCustomerSurname] = useState(initialCustomer.customerSurname);
+  const [customerFirstName, setCustomerFirstName] = useState(initialCustomer.customerFirstName);
+  const [customerCompanyName, setCustomerCompanyName] = useState(
+    initialCustomer.customerCompanyName
+  );
+  const [purchaseType, setPurchaseType] = useState<TradeInPurchaseType>(
+    initialTradeIn?.purchaseType || 'Nuovo'
+  );
+  const [purchasedModel, setPurchasedModel] = useState(initialTradeIn?.purchasedModel || '');
 
-  const [damageMarkers, setDamageMarkers] = useState<TradeInDamageMarker[]>([]);
-  const [conditionNotes, setConditionNotes] = useState('');
+  const [tradeInBrandModel, setTradeInBrandModel] = useState(
+    initialTradeIn?.tradeInBrandModel || ''
+  );
+  const [licensePlate, setLicensePlate] = useState(initialTradeIn?.licensePlate || '');
+  const [registrationDate, setRegistrationDate] = useState(
+    initialTradeIn?.registrationDate || ''
+  );
+  const [revisionExpiryDate, setRevisionExpiryDate] = useState(
+    initialTradeIn?.revisionExpiryDate || ''
+  );
+  const [mileageKm, setMileageKm] = useState(
+    initialTradeIn ? String(initialTradeIn.mileageKm) : ''
+  );
+  const [fuelType, setFuelType] = useState(initialFuelGearbox.fuel);
+  const [gearboxType, setGearboxType] = useState(initialFuelGearbox.gearbox);
+  const [vatRegime, setVatRegime] = useState<TradeInVatRegime>(
+    initialTradeIn?.vatRegime || 'IVA del Margine'
+  );
+  const [resaleChannel, setResaleChannel] = useState<TradeInResaleChannel | ''>(
+    initialTradeIn?.resaleChannel || ''
+  );
+  const [expectedReturnDate, setExpectedReturnDate] = useState(
+    initialTradeIn?.expectedReturnDate || ''
+  );
+  const [requiresTowTruck, setRequiresTowTruck] = useState(
+    Boolean(initialTradeIn?.requiresTowTruck)
+  );
+  const [testedByWorkshopManager, setTestedByWorkshopManager] = useState(
+    Boolean(initialTradeIn?.testedByWorkshopManager)
+  );
+  const [isFloodedVehicle, setIsFloodedVehicle] = useState<boolean | null>(
+    initialTradeIn && typeof initialTradeIn.isFloodedVehicle === 'boolean'
+      ? initialTradeIn.isFloodedVehicle
+      : null
+  );
+  const [isDifferentTradeInOwner, setIsDifferentTradeInOwner] = useState(initialOwnerIsDifferent);
+  const [tradeInOwner, setTradeInOwner] = useState(
+    initialOwnerIsDifferent && initialTradeIn ? initialTradeIn.tradeInOwner : ''
+  );
+  const [tireConditionPercent, setTireConditionPercent] = useState(
+    initialTradeIn ? initialTradeIn.tireConditionPercent : 60
+  );
+  const [hasSpareKey, setHasSpareKey] = useState(
+    initialTradeIn ? Boolean(initialTradeIn.hasSpareKey) : true
+  );
+  const [isVgfReturn, setIsVgfReturn] = useState(Boolean(initialTradeIn?.isVgfReturn));
+  const [isForScrapping, setIsForScrapping] = useState(Boolean(initialTradeIn?.isForScrapping));
+  const [proposedValue, setProposedValue] = useState(
+    initialTradeIn ? String(initialTradeIn.proposedValue) : ''
+  );
+
+  const [damageMarkers, setDamageMarkers] = useState<TradeInDamageMarker[]>(
+    initialTradeIn ? [...(initialTradeIn.damageMarkers || [])] : []
+  );
+  const [conditionNotes, setConditionNotes] = useState(initialTradeIn?.conditionNotes || '');
   const [photos, setPhotos] = useState<Partial<Record<TradeInPhotoSlotKey, string>>>({});
+  const [dirtyPhotoSlots, setDirtyPhotoSlots] = useState<Set<TradeInPhotoSlotKey>>(() => new Set());
+  const [removedPhotoSlots, setRemovedPhotoSlots] = useState<Set<TradeInPhotoSlotKey>>(
+    () => new Set()
+  );
+  const [loadingExistingPhotos, setLoadingExistingPhotos] = useState(
+    Boolean(initialTradeIn && initialTradeIn.photoCount > 0)
+  );
   const [compressingSlot, setCompressingSlot] = useState<TradeInPhotoSlotKey | null>(null);
   const [extraLibrettoSlots, setExtraLibrettoSlots] = useState(0);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [createdDoc, setCreatedDoc] = useState<TradeInDoc | null>(null);
+
+  useEffect(() => {
+    if (!initialTradeIn || initialTradeIn.photoCount === 0) {
+      setLoadingExistingPhotos(false);
+      return;
+    }
+    let active = true;
+    setLoadingExistingPhotos(true);
+    loadTradeInPhotos(initialTradeIn.id)
+      .then((loaded) => {
+        if (active) {
+          setPhotos(loaded);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setError(
+            'Impossibile caricare alcune foto già allegate. Riprova prima di salvare le modifiche.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingExistingPhotos(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [initialTradeIn]);
 
   const vehiclePhotoSlots = TRADE_IN_PHOTO_SLOTS.filter((s) => !s.key.startsWith('libretto'));
   const allLibrettoPhotoSlots = TRADE_IN_PHOTO_SLOTS.filter((s) => s.key.startsWith('libretto'));
@@ -131,6 +271,20 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
     }
   };
 
+  const markPhotoSlotsDirty = (slots: TradeInPhotoSlotKey[]) => {
+    if (slots.length === 0) return;
+    setDirtyPhotoSlots((prev) => {
+      const next = new Set(prev);
+      slots.forEach((s) => next.add(s));
+      return next;
+    });
+    setRemovedPhotoSlots((prev) => {
+      const next = new Set(prev);
+      slots.forEach((s) => next.delete(s));
+      return next;
+    });
+  };
+
   const handlePhotoUpload = async (
     slotKey: TradeInPhotoSlotKey,
     e: React.ChangeEvent<HTMLInputElement>
@@ -145,6 +299,7 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
       if (slotKey.startsWith('libretto')) {
         const allLibrettoKeys = allLibrettoPhotoSlots.map((s) => s.key);
         const pages = await compressImageOrScanToDataUrls(file, allLibrettoKeys.length);
+        const updatedKeys: TradeInPhotoSlotKey[] = [slotKey];
         setPhotos((prev) => {
           const next = { ...prev, [slotKey]: pages[0] };
           if (pages.length > 1) {
@@ -158,14 +313,17 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
               const targetKey = remainingTargets[idx];
               if (targetKey) {
                 next[targetKey] = pageDataUrl;
+                updatedKeys.push(targetKey);
               }
             });
           }
           return next;
         });
+        markPhotoSlotsDirty(updatedKeys);
       } else {
         const dataUrl = await compressImageFileToDataUrl(file);
         setPhotos((prev) => ({ ...prev, [slotKey]: dataUrl }));
+        markPhotoSlotsDirty([slotKey]);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Errore elaborazione file o scansione.');
@@ -178,6 +336,16 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
     setPhotos((prev) => {
       const next = { ...prev };
       delete next[slotKey];
+      return next;
+    });
+    setDirtyPhotoSlots((prev) => {
+      const next = new Set(prev);
+      next.delete(slotKey);
+      return next;
+    });
+    setRemovedPhotoSlots((prev) => {
+      const next = new Set(prev);
+      next.add(slotKey);
       return next;
     });
   };
@@ -202,12 +370,16 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
         const remainingCapacity = targetKeys.length - cursor;
         const pages = await compressImageOrScanToDataUrls(file, remainingCapacity);
         const batchUpdates: Partial<Record<TradeInPhotoSlotKey, string>> = {};
+        const touchedKeys: TradeInPhotoSlotKey[] = [];
         for (const pageDataUrl of pages) {
           if (cursor >= targetKeys.length) break;
-          batchUpdates[targetKeys[cursor]] = pageDataUrl;
+          const k = targetKeys[cursor];
+          batchUpdates[k] = pageDataUrl;
+          touchedKeys.push(k);
           cursor += 1;
         }
         setPhotos((prev) => ({ ...prev, ...batchUpdates }));
+        markPhotoSlotsDirty(touchedKeys);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Errore elaborazione scansione libretto.');
         break;
@@ -287,10 +459,8 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
 
     setSubmitting(true);
     try {
-      const saved = await createTradeInWithPhotos({
+      const commonFields = {
         company,
-        sellerUid: userProfile.uid,
-        sellerName: userProfile.displayName,
         customerType,
         customerName: resolvedCustomerName,
         purchaseType,
@@ -315,11 +485,29 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
         damageMarkers,
         conditionNotes,
         proposedValue: propNum,
-        customerSignature: null,
-        photos,
-      });
-      setCreatedDoc(saved);
-      onCreated(saved);
+        customerSignature: initialTradeIn?.customerSignature ?? null,
+      };
+
+      if (isEditMode && initialTradeIn) {
+        const updated = await updateTradeInWithPhotos({
+          ...commonFields,
+          existingTradeIn: initialTradeIn,
+          photos,
+          dirtyPhotoSlots: Array.from(dirtyPhotoSlots),
+          removedPhotoSlots: Array.from(removedPhotoSlots),
+        });
+        setCreatedDoc(updated);
+        onUpdated?.(updated);
+      } else {
+        const saved = await createTradeInWithPhotos({
+          ...commonFields,
+          sellerUid: userProfile.uid,
+          sellerName: userProfile.displayName,
+          photos,
+        });
+        setCreatedDoc(saved);
+        onCreated?.(saved);
+      }
     } catch (err) {
       setError(
         err instanceof Error
@@ -341,7 +529,9 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
             <div className="flex items-center gap-2">
               <CheckCircle2 className="w-5 h-5 text-emerald-400" />
               <h2 className="font-display font-bold text-base">
-                Scheda Permuta Inviata in Certificazione
+                {isEditMode
+                  ? 'Modifiche Scheda Permuta Salvate'
+                  : 'Scheda Permuta Inviata in Certificazione'}
               </h2>
             </div>
             <button
@@ -359,8 +549,11 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                 {createdDoc.tradeInBrandModel} · {createdDoc.licensePlate}
               </p>
               <p className="text-xs text-emerald-900">
-                La pratica è stata registrata in stato <strong>IN ATTESA</strong>. La stampa del
-                certificato ufficiale si sbloccherà automaticamente non appena{' '}
+                {isEditMode
+                  ? 'La scheda permuta è stata aggiornata e rimane in stato '
+                  : 'La pratica è stata registrata in stato '}
+                <strong>IN ATTESA</strong>. La stampa del certificato ufficiale si sbloccherà
+                automaticamente non appena{' '}
                 {isNuova4mCreated ? (
                   <>
                     <strong>Maurizio Muffi</strong> (o, in alternativa,{' '}
@@ -423,11 +616,14 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
               <div className="h-7 w-px bg-white/15 hidden sm:block shrink-0" aria-hidden="true" />
               <div className="min-w-0">
                 <h2 className="font-display font-bold text-lg tracking-tight truncate">
-                  Nuova Scheda Perizia &amp; Certificazione Permuta
+                  {isEditMode
+                    ? 'Modifica Scheda Perizia & Certificazione Permuta'
+                    : 'Nuova Scheda Perizia & Certificazione Permuta'}
                 </h2>
                 <p className="text-xs text-slate-300 mt-0.5 truncate">
-                  Consulente: {userProfile.displayName} · Stato iniziale: IN ATTESA di certificazione
-                  Resp. Usato
+                  {isEditMode
+                    ? `Consulente: ${initialTradeIn?.sellerName || userProfile.displayName} · Modifica consentita fino alla certificazione ufficiale`
+                    : `Consulente: ${userProfile.displayName} · Stato iniziale: IN ATTESA di certificazione Resp. Usato`}
                 </p>
               </div>
             </div>
@@ -479,7 +675,7 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                 <div className="relative">
                   <input
                     type="text"
-                    value={userProfile.displayName}
+                    value={initialTradeIn?.sellerName || userProfile.displayName}
                     readOnly
                     className="w-full pl-3 pr-8 py-2 text-sm bg-slate-100 border border-slate-300 rounded-lg text-slate-700 font-semibold cursor-not-allowed"
                   />
@@ -1030,9 +1226,18 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                 </p>
               </div>
               <span className="font-mono text-xs font-bold text-slate-600 tabular-nums">
-                {uploadedPhotoCount} / {TRADE_IN_PHOTO_SLOTS.length} foto caricate
+                {loadingExistingPhotos
+                  ? 'Caricamento foto esistenti...'
+                  : `${uploadedPhotoCount} / ${TRADE_IN_PHOTO_SLOTS.length} foto caricate`}
               </span>
             </div>
+
+            {loadingExistingPhotos && (
+              <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-[#0B1F42] flex items-center gap-2">
+                <Loader2 className="w-4 h-4 animate-spin text-[#0B1F42] shrink-0" />
+                <span>Caricamento delle foto già allegate alla pratica in corso...</span>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {vehiclePhotoSlots.map((slot) => {
@@ -1232,10 +1437,18 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
               </div>
               <button
                 type="submit"
-                disabled={submitting || compressingSlot !== null}
+                disabled={submitting || compressingSlot !== null || loadingExistingPhotos}
                 className="px-6 py-2.5 text-xs font-semibold text-white bg-[#B00014] hover:bg-[#930011] disabled:opacity-60 rounded-xl cursor-pointer whitespace-nowrap shrink-0"
               >
-                {submitting ? 'Salvataggio pratica...' : 'Invia Scheda in Certificazione'}
+                {submitting
+                  ? isEditMode
+                    ? 'Salvataggio modifiche...'
+                    : 'Salvataggio pratica...'
+                  : loadingExistingPhotos
+                    ? 'Caricamento foto...'
+                    : isEditMode
+                      ? 'Salva Modifiche'
+                      : 'Invia Scheda in Certificazione'}
               </button>
             </div>
           </footer>

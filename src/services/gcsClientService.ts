@@ -145,7 +145,7 @@ export async function uploadDataUrlToGcs(params: {
   fileName: string;
 }): Promise<GcsUploadResult> {
   const { blob, mimeType } = dataUrlToBlob(params.dataUrl);
-  return uploadBlobToGcs({
+  const result = await uploadBlobToGcs({
     folder: params.folder,
     entityId: params.entityId,
     docId: params.docId,
@@ -153,6 +153,8 @@ export async function uploadDataUrlToGcs(params: {
     fileName: params.fileName,
     mimeType,
   });
+  dataUrlCache.delete(result.gcsPath.trim());
+  return result;
 }
 
 export async function fetchGcsFileBlob(

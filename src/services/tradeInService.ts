@@ -1,6 +1,8 @@
 import {
   collection,
+  deleteDoc,
   doc,
+  getDoc,
   getDocs,
   onSnapshot,
   query,
@@ -125,6 +127,33 @@ export function canUserViewAllTradeIns(
   userProfile: Pick<UserProfileDoc, 'role' | 'email'>
 ): boolean {
   return isGlobalCrossCompanyProfile(userProfile) || userProfile.role === 'back_office';
+}
+
+const NON_CREATOR_TRADE_IN_ROLES = new Set<string>([
+  'titolare',
+  'back_office',
+  'back_office_palmucci',
+  'back_office_nuova4m',
+  'direttore_amministrativo',
+  'direttore_amministrativo_nuova4m',
+  'referente_bdc',
+  'addetto_ritiro_permute',
+]);
+
+/**
+ * Mirrors Firestore security rules 1-to-1:
+ * Sellers (and operational creators) can edit their own Trade-In ONLY while it is
+ * still in status 'IN ATTESA' and NOT frozen. Once 'CERTIFICATO', editing is strictly locked.
+ */
+export function canUserEditTradeIn(
+  userProfile: Pick<UserProfileDoc, 'uid' | 'role' | 'email'>,
+  tradeIn: Pick<TradeInDoc, 'sellerUid' | 'status' | 'isFrozen'>
+): boolean {
+  if (NON_CREATOR_TRADE_IN_ROLES.has(userProfile.role)) return false;
+  if (tradeIn.status !== 'IN ATTESA') return false;
+  if (tradeIn.isFrozen) return false;
+  const currentUid = (auth.currentUser?.uid || userProfile.uid || '').trim();
+  return Boolean(currentUid) && tradeIn.sellerUid === currentUid;
 }
 
 const ALLOWED_PHOTO_SLOTS = new Set<TradeInPhotoSlotKey>(
@@ -403,10 +432,8 @@ export async function loadTradeInPhotos(
   }
 }
 
-export interface CreateTradeInInput {
+export interface EditableTradeInFieldsInput {
   company: TradeInCompany;
-  sellerUid: string;
-  sellerName: string;
   customerType?: ClientEntityType;
   customerName: string;
   purchaseType: TradeInPurchaseType;
@@ -432,13 +459,22 @@ export interface CreateTradeInInput {
   conditionNotes: string;
   proposedValue: number;
   customerSignature: string | null;
+}
+
+export interface CreateTradeInInput extends EditableTradeInFieldsInput {
+  sellerUid: string;
+  sellerName: string;
   photos: Partial<Record<TradeInPhotoSlotKey, string>>;
 }
 
-export async function createTradeInWithPhotos(input: CreateTradeInInput): Promise<TradeInDoc> {
-  const tradeInId = generateTradeInId();
-  const path = `tradeIns/${tradeInId}`;
+export interface UpdateTradeInInput extends EditableTradeInFieldsInput {
+  existingTradeIn: TradeInDoc;
+  photos: Partial<Record<TradeInPhotoSlotKey, string>>;
+  dirtyPhotoSlots: TradeInPhotoSlotKey[];
+  removedPhotoSlots: TradeInPhotoSlotKey[];
+}
 
+function sanitizeEditableTradeInFields(input: EditableTradeInFieldsInput) {
   const rawRegDate = (input.registrationDate || '').trim().slice(0, 10);
   const regDate = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(rawRegDate)
     ? rawRegDate
@@ -487,17 +523,6 @@ export async function createTradeInWithPhotos(input: CreateTradeInInput): Promis
       };
     });
 
-  const photoEntries = (Object.entries(input.photos || {}) as Array<[TradeInPhotoSlotKey, string]>)
-    .filter(
-      ([slot, dataUrl]) =>
-        ALLOWED_PHOTO_SLOTS.has(slot) &&
-        typeof dataUrl === 'string' &&
-        dataUrl.length >= 30 &&
-        dataUrl.length <= MAX_PHOTO_DATA_URL_LEN
-    )
-    .slice(0, TRADE_IN_PHOTO_SLOTS.length);
-
-  const photoSlots = photoEntries.map(([slot]) => slot);
   const cleanSignature =
     input.customerSignature &&
     input.customerSignature.length >= 30 &&
@@ -513,17 +538,8 @@ export async function createTradeInWithPhotos(input: CreateTradeInInput): Promis
   const cleanMileage = Math.max(0, Math.min(2000000, Math.round(Number(input.mileageKm) || 0)));
   const cleanTires = Math.max(0, Math.min(100, Math.round(Number(input.tireConditionPercent) || 0)));
 
-  const docPayload = {
-    id: tradeInId,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-    status: 'IN ATTESA' as const,
+  return {
     company: input.company,
-    sellerUid: (auth.currentUser?.uid || input.sellerUid || '').trim().slice(0, 128),
-    sellerName:
-      (input.sellerName || auth.currentUser?.displayName || auth.currentUser?.email?.split('@')[0] || 'Consulente')
-        .trim()
-        .slice(0, 120) || 'Consulente',
     customerType: cleanCustomerType,
     customerName: input.customerName.trim().slice(0, 120),
     purchaseType: input.purchaseType,
@@ -550,6 +566,38 @@ export async function createTradeInWithPhotos(input: CreateTradeInInput): Promis
     conditionNotes: input.conditionNotes.trim().slice(0, 1200),
     proposedValue: cleanProposedValue,
     customerSignature: cleanSignature,
+  };
+}
+
+export async function createTradeInWithPhotos(input: CreateTradeInInput): Promise<TradeInDoc> {
+  const tradeInId = generateTradeInId();
+  const path = `tradeIns/${tradeInId}`;
+
+  const editableFields = sanitizeEditableTradeInFields(input);
+
+  const photoEntries = (Object.entries(input.photos || {}) as Array<[TradeInPhotoSlotKey, string]>)
+    .filter(
+      ([slot, dataUrl]) =>
+        ALLOWED_PHOTO_SLOTS.has(slot) &&
+        typeof dataUrl === 'string' &&
+        dataUrl.length >= 30 &&
+        dataUrl.length <= MAX_PHOTO_DATA_URL_LEN
+    )
+    .slice(0, TRADE_IN_PHOTO_SLOTS.length);
+
+  const photoSlots = photoEntries.map(([slot]) => slot);
+
+  const docPayload = {
+    id: tradeInId,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    status: 'IN ATTESA' as const,
+    sellerUid: (auth.currentUser?.uid || input.sellerUid || '').trim().slice(0, 128),
+    sellerName:
+      (input.sellerName || auth.currentUser?.displayName || auth.currentUser?.email?.split('@')[0] || 'Consulente')
+        .trim()
+        .slice(0, 120) || 'Consulente',
+    ...editableFields,
     photoSlots,
     photoCount: photoSlots.length,
     certifiedValue: null,
@@ -602,6 +650,140 @@ export async function createTradeInWithPhotos(input: CreateTradeInInput): Promis
   return {
     ...docPayload,
     createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Allows the seller who created the Trade-In to modify its details & photos
+ * STRICTLY BEFORE certification (status === 'IN ATTESA' and not frozen).
+ * Enforced both here and in Firestore security rules.
+ */
+export async function updateTradeInWithPhotos(input: UpdateTradeInInput): Promise<TradeInDoc> {
+  const { existingTradeIn } = input;
+  const tradeInId = existingTradeIn.id;
+  const path = `tradeIns/${tradeInId}`;
+
+  if (existingTradeIn.status !== 'IN ATTESA') {
+    throw new Error('Questa pratica è già stata certificata e non può più essere modificata.');
+  }
+  if (existingTradeIn.isFrozen) {
+    throw new Error('Questa pratica è congelata dalla Direzione e non può essere modificata.');
+  }
+
+  const parentRef = doc(db, 'tradeIns', tradeInId);
+  const latestSnap = await getDoc(parentRef);
+  if (!latestSnap.exists()) {
+    throw new Error('Pratica permuta non trovata.');
+  }
+  const latestData = latestSnap.data() as Partial<TradeInDoc>;
+  if (latestData.status !== 'IN ATTESA') {
+    throw new Error('Questa pratica è appena stata certificata e non può più essere modificata.');
+  }
+  if (latestData.isFrozen) {
+    throw new Error('Questa pratica è stata congelata dalla Direzione e non può essere modificata.');
+  }
+
+  const editableFields = sanitizeEditableTradeInFields(input);
+
+  const validCurrentPhotoEntries = (
+    Object.entries(input.photos || {}) as Array<[TradeInPhotoSlotKey, string]>
+  )
+    .filter(
+      ([slot, dataUrl]) =>
+        ALLOWED_PHOTO_SLOTS.has(slot) &&
+        typeof dataUrl === 'string' &&
+        dataUrl.length >= 30 &&
+        dataUrl.length <= MAX_PHOTO_DATA_URL_LEN
+    )
+    .slice(0, TRADE_IN_PHOTO_SLOTS.length);
+
+  const currentPhotoMap = new Map<TradeInPhotoSlotKey, string>(validCurrentPhotoEntries);
+  const photoSlots = Array.from(currentPhotoMap.keys());
+
+  const dirtySet = new Set<TradeInPhotoSlotKey>(
+    (input.dirtyPhotoSlots || []).filter((slot) => ALLOWED_PHOTO_SLOTS.has(slot))
+  );
+  const removedSlots = Array.from(
+    new Set<TradeInPhotoSlotKey>(
+      (input.removedPhotoSlots || []).filter(
+        (slot) => ALLOWED_PHOTO_SLOTS.has(slot) && !currentPhotoMap.has(slot)
+      )
+    )
+  );
+
+  // 1. Upload only newly added or replaced photos
+  for (const slot of dirtySet) {
+    const dataUrl = currentPhotoMap.get(slot);
+    if (!dataUrl) continue;
+    const photoPath = `tradeIns/${tradeInId}/photos/${slot}`;
+    let uploadedGcsPath = '';
+    try {
+      const uploaded = await uploadDataUrlToGcs({
+        folder: 'tradeins',
+        entityId: tradeInId,
+        docId: slot,
+        dataUrl,
+        fileName: `${slot}.jpg`,
+      });
+      uploadedGcsPath = uploaded.gcsPath;
+
+      const photoRef = doc(db, 'tradeIns', tradeInId, 'photos', slot);
+      await setDoc(photoRef, {
+        slot,
+        gcsPath: uploadedGcsPath,
+        dataUrl: '',
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      if (uploadedGcsPath) {
+        await deleteGcsFile(uploadedGcsPath);
+      }
+      handleFirestoreError(error, OperationType.WRITE, photoPath);
+    }
+  }
+
+  // 2. Delete removed photo docs & clean up their GCS blobs (best-effort)
+  for (const slot of removedSlots) {
+    const photoPath = `tradeIns/${tradeInId}/photos/${slot}`;
+    const photoRef = doc(db, 'tradeIns', tradeInId, 'photos', slot);
+    let oldGcsPath = '';
+    try {
+      const photoSnap = await getDoc(photoRef);
+      if (photoSnap.exists()) {
+        const photoData = photoSnap.data() as Partial<TradeInPhotoDoc>;
+        if (typeof photoData.gcsPath === 'string') {
+          oldGcsPath = photoData.gcsPath.trim();
+        }
+        await deleteDoc(photoRef);
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, photoPath);
+    }
+    if (oldGcsPath) {
+      await deleteGcsFile(oldGcsPath);
+    }
+  }
+
+  // 3. Update ONLY editable fields on parent document
+  const updatePayload = {
+    ...editableFields,
+    photoSlots,
+    photoCount: photoSlots.length,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await updateDoc(parentRef, updatePayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+
+  return {
+    ...existingTradeIn,
+    ...editableFields,
+    photoSlots,
+    photoCount: photoSlots.length,
     updatedAt: new Date().toISOString(),
   };
 }
