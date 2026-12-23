@@ -1681,7 +1681,7 @@ export const BackOfficePalmucciDailyReportView: React.FC<BackOfficePalmucciDaily
       )}
 
       {/* ====================================================================
-          IN-APP PDF VIEWER & PRINT MODAL (Direct pdfBytes + Landscape Print)
+          IN-APP PDF VIEWER & PRINT MODAL (Direct pdfBytes + Portrait Print)
       ==================================================================== */}
       {pdfPreview && (
         <PdfDocumentViewerModal
