@@ -1446,19 +1446,20 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     {summary.tipoVettura === 'KMZERO'
                       ? 'Usato + Sconto Km0 + Sconti Conc.'
                       : 'Usato + Sconti + Incentivi'}
-                    {totals.costoMediazione > 0 || totals.costoPresentazione > 0
-                      ? ' + Med./Pres.'
-                      : ''}
                   </div>
                 </div>
                 <div className="bg-white border border-slate-200 rounded-xl p-4">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Totale Effettivo Contratto
+                    Totale Effettivo
                   </div>
                   <div className="font-mono tabular-nums text-2xl font-extrabold text-slate-900 mt-1">
-                    {formatEuro(data.totaleEffettivo)}
+                    {formatEuro(totals.totaleEffettivo)}
                   </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">Importo applicato su contratto</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {totals.costoMediazione > 0 || totals.costoPresentazione > 0
+                      ? `Contratto ${formatEuro(totals.totaleEffettivoBase)} + Med./Pres. ${formatEuro(totals.costoMediazione + totals.costoPresentazione)}`
+                      : 'Importo applicato su contratto'}
+                  </div>
                 </div>
                 <div className="bg-white border border-slate-200 rounded-xl p-4">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
@@ -1720,7 +1721,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 <div className="bg-amber-50/75 border border-amber-200 rounded-xl p-4 space-y-2">
                   <div className="flex items-center justify-between border-b border-amber-200/80 pb-2 text-xs">
                     <span className="font-extrabold uppercase tracking-wider text-amber-950">
-                      Mediazione &amp; Presentazione (sommati al Totale Teorico)
+                      Mediazione &amp; Presentazione (sommati al Totale Effettivo)
                     </span>
                     <span className="font-mono font-extrabold text-amber-900">
                       + {formatEuro(totals.costoMediazione + totals.costoPresentazione)}

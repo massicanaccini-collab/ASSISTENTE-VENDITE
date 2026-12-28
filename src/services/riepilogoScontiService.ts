@@ -1233,7 +1233,7 @@ export async function createDiscountSummary(
       10000000
     ),
     totaleEffettivo: clampMoney(
-      isUsato ? usatoTotals!.totalePrezzoVendita : payload.totaleEffettivo,
+      isUsato ? usatoTotals!.totalePrezzoVendita : nuovoTotals!.totaleEffettivo,
       0,
       10000000
     ),
@@ -1719,7 +1719,7 @@ export async function modifyDiscountSummaryAsBackOffice(
       10000000
     ),
     totaleEffettivo: clampMoney(
-      isUsato ? usatoTotals!.totalePrezzoVendita : payload.totaleEffettivo,
+      isUsato ? usatoTotals!.totalePrezzoVendita : nuovoTotals!.totaleEffettivo,
       0,
       10000000
     ),
@@ -1957,7 +1957,7 @@ export async function saveSellerCorrectedDiscountSummary(
         10000000
       ),
       totaleEffettivo: clampMoney(
-        isUsato ? usatoTotals!.totalePrezzoVendita : payload.totaleEffettivo,
+        isUsato ? usatoTotals!.totalePrezzoVendita : nuovoTotals!.totaleEffettivo,
         0,
         10000000
       ),
