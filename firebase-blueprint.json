@@ -308,6 +308,15 @@
           "minLength": 1,
           "maxLength": 60
         },
+        "activePeriodId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "savedPeriods": {
+          "type": "array",
+          "description": "Elenco dei mesi archiviati/pronti per questo brand (max 24)."
+        },
         "dealershipId": {
           "type": "string",
           "enum": ["gruppo-palmucci"]
@@ -443,6 +452,18 @@
         "insuranceDriveUrl": {
           "type": "string",
           "maxLength": 400
+        },
+        "listinoRevision": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "listinoPublishedLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "listinoPublishedAtIso": {
+          "type": "string",
+          "maxLength": 40
         },
         "updatedBy": {
           "type": "string",
@@ -3433,7 +3454,11 @@
     },
     "/brands/{brandId}/tables/{formulaId}": {
       "schema": { "$ref": "#/entities/FinancingTable" },
-      "description": "Matrici finanziamenti mensili (L, V, D, E) per brand."
+      "description": "Matrici finanziamenti mensili attive (L, V, D, E) per brand."
+    },
+    "/brands/{brandId}/period_tables/{tableId}": {
+      "schema": { "$ref": "#/entities/FinancingTable" },
+      "description": "Matrici finanziamenti (L, V, D, E) archiviate o in preparazione per specifici mesi (ID: periodId__formula)."
     },
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/DealershipSettings" },

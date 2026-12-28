@@ -75,6 +75,7 @@ import {
   cleanupRemovedTestSellerCanaccini,
   deleteFinancingTableRowAdmin,
   isBootstrappedAdminEmail,
+  isSelfPublishedListinoRevision,
   seedFiatNovember2026,
   subscribeAllUsers,
   subscribeBrandTables,
@@ -163,7 +164,12 @@ function SuiteMadreShell() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [seedingFiat, setSeedingFiat] = useState(false);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
+  const [pendingListinoReload, setPendingListinoReload] = useState<{
+    revision: string;
+    label: string;
+  } | null>(null);
 
+  const initialListinoRevisionRef = useRef<string | null>(null);
   const autoSeedAttemptedRef = useRef(false);
   const fawAutoEnsureRef = useRef(false);
   const nuova4mAutoEnsureRef = useRef(false);
@@ -425,8 +431,23 @@ function SuiteMadreShell() {
   useEffect(() => {
     if (!userProfile?.active || isReferenteBdc || isAddettoRitiroPermute) return;
 
-    const unsubSettings = subscribeDealershipSettings((docData) => {
+    const unsubSettings = subscribeDealershipSettings((docData, meta) => {
       setSettings(docData);
+      if (meta?.fromServerDoc) {
+        const incomingRev = (docData.listinoRevision || '').trim();
+        if (initialListinoRevisionRef.current === null) {
+          initialListinoRevisionRef.current = incomingRev;
+        } else if (
+          incomingRev &&
+          incomingRev !== initialListinoRevisionRef.current &&
+          !isSelfPublishedListinoRevision(incomingRev)
+        ) {
+          setPendingListinoReload({
+            revision: incomingRev,
+            label: (docData.listinoPublishedLabel || '').trim(),
+          });
+        }
+      }
     });
 
     if (!canUseAssistente) {
@@ -1044,7 +1065,7 @@ function SuiteMadreShell() {
                     setAssistenteView('admin');
                     setMobileSidebarOpen(false);
                   }}
-                  title="Gestisci marchi ed Excel"
+                  title="Caricamento Listini"
                   className="p-1 text-slate-400 hover:text-[#0B1F42] rounded cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -1119,6 +1140,40 @@ function SuiteMadreShell() {
     <div className="min-h-screen bg-[#F3F5F9] flex flex-col">
       {/* Unified Suite Madre Executive Header (3-Zone Contract) */}
       <header className="no-print sticky top-0 z-30 bg-white border-b border-slate-200/90 shadow-[0_1px_2px_rgba(11,31,66,0.04)]">
+        {/* Mandatory Persistent Reload Banner on New Listino Publication (Cannot be dismissed until reload) */}
+        {canUseAssistente && pendingListinoReload && (
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="bg-[#B00014] text-white border-b-2 border-amber-300 shadow-md"
+          >
+            <div className="max-w-[1920px] mx-auto px-4 sm:px-6 py-3 flex flex-col sm:flex-row items-center justify-between gap-3">
+              <div className="flex items-center gap-3 text-center sm:text-left">
+                <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-amber-300 text-[#0B1F42] shrink-0 animate-pulse">
+                  <AlertTriangle className="w-5 h-5" />
+                </span>
+                <div>
+                  <div className="font-display font-extrabold text-xs sm:text-sm tracking-wide uppercase">
+                    AGGIORNAMENTO LISTINI ASSISTENTE VENDITE, RICARICARE LA PAGINA PER ATTIVARE NUOVO LISTINO
+                  </div>
+                  {pendingListinoReload.label && (
+                    <div className="text-[11px] font-semibold text-amber-200 mt-0.5">
+                      Nuovo listino pubblicato: {pendingListinoReload.label}
+                    </div>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-300 hover:bg-amber-200 text-[#0B1F42] font-display font-extrabold text-xs uppercase tracking-wider shadow-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <RefreshCw className="w-4 h-4" />
+                Ricarica Pagina Ora
+              </button>
+            </div>
+          </div>
+        )}
         <div
           className={`${
             activeModule === 'gestione_finanziamenti'
@@ -1750,7 +1805,7 @@ function SuiteMadreShell() {
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0B1F42] hover:bg-[#132E5E] rounded-lg cursor-pointer whitespace-nowrap"
                     >
                       <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                      Aggiorna Excel
+                      Caricamento Listini
                     </button>
                   )}
                 </div>

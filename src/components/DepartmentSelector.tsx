@@ -84,7 +84,7 @@ export const DepartmentSelector: React.FC<DepartmentSelectorProps> = ({
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#B00014] hover:bg-[#930011] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />
-              Aggiorna Excel Listini
+              Caricamento Listini
             </button>
           )}
         </div>

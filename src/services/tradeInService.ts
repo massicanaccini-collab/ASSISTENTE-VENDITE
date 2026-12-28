@@ -1,6 +1,7 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -445,7 +446,7 @@ export interface EditableTradeInFieldsInput {
   mileageKm: number;
   fuelAndGearbox: string;
   vatRegime: TradeInVatRegime;
-  resaleChannel: TradeInResaleChannel;
+  resaleChannel?: TradeInResaleChannel | '';
   expectedReturnDate: string; // YYYY-MM-DD
   requiresTowTruck: boolean;
   testedByWorkshopManager: boolean;
@@ -485,11 +486,12 @@ function sanitizeEditableTradeInFields(input: EditableTradeInFieldsInput) {
       ? parsedYear
       : new Date().getFullYear();
 
-  const rawExpectedReturn = (input.expectedReturnDate || '').trim().slice(0, 10);
+  const isScrapping = Boolean(input.isForScrapping);
+  const rawExpectedReturn = isScrapping ? '' : (input.expectedReturnDate || '').trim().slice(0, 10);
   const cleanExpectedReturnDate = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(rawExpectedReturn)
     ? rawExpectedReturn
     : '';
-  const rawRevisionExpiry = (input.revisionExpiryDate || '').trim().slice(0, 10);
+  const rawRevisionExpiry = isScrapping ? '' : (input.revisionExpiryDate || '').trim().slice(0, 10);
   const cleanRevisionExpiryDate = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(rawRevisionExpiry)
     ? rawRevisionExpiry
     : '';
@@ -498,30 +500,38 @@ function sanitizeEditableTradeInFields(input: EditableTradeInFieldsInput) {
       ? input.customerType
       : 'PRIVATO';
   const cleanResaleChannel: TradeInResaleChannel | undefined =
-    input.resaleChannel === 'Commerciante' || input.resaleChannel === 'Privato'
+    !isScrapping &&
+    (input.resaleChannel === 'Commerciante' || input.resaleChannel === 'Privato')
       ? input.resaleChannel
       : undefined;
-  const cleanFuelAndGearbox =
-    (input.fuelAndGearbox || '').trim().slice(0, 100) || 'Benzina · Manuale';
+  const cleanFuelAndGearbox = isScrapping
+    ? 'N/D'
+    : (input.fuelAndGearbox || '').trim().slice(0, 100) || 'Benzina · Manuale';
 
-  const sanitizedMarkers: TradeInDamageMarker[] = (input.damageMarkers || [])
-    .slice(0, 30)
-    .map((m, index) => {
-      const rawX = Number(m.x);
-      const rawY = Number(m.y);
-      const safeX = Number.isFinite(rawX) ? Math.max(0, Math.min(100, Math.round(rawX * 10) / 10)) : 50;
-      const safeY = Number.isFinite(rawY) ? Math.max(0, Math.min(100, Math.round(rawY * 10) / 10)) : 50;
-      return {
-        id: String(m.id || `dmg_${index + 1}`).slice(0, 48),
-        x: safeX,
-        y: safeY,
-        zone: String(m.zone || 'Carrozzeria').trim().slice(0, 80) || 'Carrozzeria',
-        type:
-          m.type === 'Ammaccatura' || m.type === 'Graffio' || m.type === 'Danno'
-            ? m.type
-            : 'Danno',
-      };
-    });
+  const sanitizedMarkers: TradeInDamageMarker[] = isScrapping
+    ? []
+    : (input.damageMarkers || [])
+        .slice(0, 30)
+        .map((m, index) => {
+          const rawX = Number(m.x);
+          const rawY = Number(m.y);
+          const safeX = Number.isFinite(rawX)
+            ? Math.max(0, Math.min(100, Math.round(rawX * 10) / 10))
+            : 50;
+          const safeY = Number.isFinite(rawY)
+            ? Math.max(0, Math.min(100, Math.round(rawY * 10) / 10))
+            : 50;
+          return {
+            id: String(m.id || `dmg_${index + 1}`).slice(0, 48),
+            x: safeX,
+            y: safeY,
+            zone: String(m.zone || 'Carrozzeria').trim().slice(0, 80) || 'Carrozzeria',
+            type:
+              m.type === 'Ammaccatura' || m.type === 'Graffio' || m.type === 'Danno'
+                ? m.type
+                : 'Danno',
+          };
+        });
 
   const cleanSignature =
     input.customerSignature &&
@@ -531,12 +541,16 @@ function sanitizeEditableTradeInFields(input: EditableTradeInFieldsInput) {
       ? input.customerSignature
       : null;
 
-  const cleanProposedValue = input.isForScrapping
+  const cleanProposedValue = isScrapping
     ? 0
     : Math.max(0, Math.min(10000000, Math.round(Number(input.proposedValue) || 0)));
 
-  const cleanMileage = Math.max(0, Math.min(2000000, Math.round(Number(input.mileageKm) || 0)));
-  const cleanTires = Math.max(0, Math.min(100, Math.round(Number(input.tireConditionPercent) || 0)));
+  const cleanMileage = isScrapping
+    ? 0
+    : Math.max(0, Math.min(2000000, Math.round(Number(input.mileageKm) || 0)));
+  const cleanTires = isScrapping
+    ? 0
+    : Math.max(0, Math.min(100, Math.round(Number(input.tireConditionPercent) || 0)));
 
   return {
     company: input.company,
@@ -551,19 +565,19 @@ function sanitizeEditableTradeInFields(input: EditableTradeInFieldsInput) {
     revisionExpiryDate: cleanRevisionExpiryDate,
     mileageKm: cleanMileage,
     fuelAndGearbox: cleanFuelAndGearbox,
-    vatRegime: input.vatRegime,
+    vatRegime: isScrapping ? ('IVA del Margine' as TradeInVatRegime) : input.vatRegime,
     ...(cleanResaleChannel ? { resaleChannel: cleanResaleChannel } : {}),
     expectedReturnDate: cleanExpectedReturnDate,
     requiresTowTruck: Boolean(input.requiresTowTruck),
-    testedByWorkshopManager: Boolean(input.testedByWorkshopManager),
-    isFloodedVehicle: Boolean(input.isFloodedVehicle),
-    isVgfReturn: Boolean(input.isVgfReturn),
-    isForScrapping: Boolean(input.isForScrapping),
+    testedByWorkshopManager: isScrapping ? false : Boolean(input.testedByWorkshopManager),
+    isFloodedVehicle: isScrapping ? false : Boolean(input.isFloodedVehicle),
+    isVgfReturn: isScrapping ? false : Boolean(input.isVgfReturn),
+    isForScrapping: isScrapping,
     tireConditionPercent: cleanTires,
-    hasSpareKey: Boolean(input.hasSpareKey),
+    hasSpareKey: isScrapping ? false : Boolean(input.hasSpareKey),
     tradeInOwner: (input.tradeInOwner.trim() || input.customerName.trim()).slice(0, 120),
     damageMarkers: sanitizedMarkers,
-    conditionNotes: input.conditionNotes.trim().slice(0, 1200),
+    conditionNotes: isScrapping ? '' : input.conditionNotes.trim().slice(0, 1200),
     proposedValue: cleanProposedValue,
     customerSignature: cleanSignature,
   };
@@ -766,8 +780,9 @@ export async function updateTradeInWithPhotos(input: UpdateTradeInInput): Promis
   }
 
   // 3. Update ONLY editable fields on parent document
-  const updatePayload = {
+  const updatePayload: Record<string, unknown> = {
     ...editableFields,
+    ...(editableFields.resaleChannel ? {} : { resaleChannel: deleteField() }),
     photoSlots,
     photoCount: photoSlots.length,
     updatedAt: serverTimestamp(),
@@ -782,6 +797,7 @@ export async function updateTradeInWithPhotos(input: UpdateTradeInInput): Promis
   return {
     ...existingTradeIn,
     ...editableFields,
+    resaleChannel: editableFields.resaleChannel,
     photoSlots,
     photoCount: photoSlots.length,
     updatedAt: new Date().toISOString(),

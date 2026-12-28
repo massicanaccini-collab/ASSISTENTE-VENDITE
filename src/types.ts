@@ -55,11 +55,21 @@ export interface RowCounts {
   E: number;
 }
 
+export interface BrandPeriodSummary {
+  id: string;
+  periodLabel: string;
+  rowCounts: RowCounts;
+  sourceFileName: string;
+  updatedAtIso: string;
+}
+
 export interface BrandDoc {
   id: string;
   name: string;
   accentColor: string;
   periodLabel: string;
+  activePeriodId?: string;
+  savedPeriods?: BrandPeriodSummary[];
   dealershipId: 'gruppo-palmucci';
   sortOrder: number;
   active: boolean;
@@ -92,6 +102,9 @@ export interface DealershipSettingsDoc {
   insideaUrl: string;
   avveraUrl?: string;
   insuranceDriveUrl: string;
+  listinoRevision?: string;
+  listinoPublishedLabel?: string;
+  listinoPublishedAtIso?: string;
   updatedBy?: string;
   updatedAt?: unknown;
 }

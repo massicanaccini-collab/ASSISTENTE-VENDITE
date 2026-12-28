@@ -31,6 +31,7 @@ import usedSeedData from '../data/usedNovember2026.json';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import type {
   BrandDoc,
+  BrandPeriodSummary,
   DealershipSettingsDoc,
   FinancingTableDoc,
   FormulaCode,
@@ -82,6 +83,130 @@ export function slugifyBrandId(rawName: string): string {
     .replace(/^-+|-+$/g, '')
     .slice(0, 64);
   return cleaned || `brand-${Date.now()}`;
+}
+
+export function slugifyPeriodId(rawPeriodLabel: string): string {
+  const cleaned = rawPeriodLabel
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+  return cleaned || `periodo-${Date.now()}`;
+}
+
+function periodTableDocId(periodId: string, formula: FormulaCode): string {
+  return `${periodId}__${formula}`;
+}
+
+function normalizeSavedPeriods(raw: unknown): BrandPeriodSummary[] {
+  if (!Array.isArray(raw)) return [];
+  const out: BrandPeriodSummary[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const id = typeof obj.id === 'string' && ID_PATTERN.test(obj.id) ? obj.id.slice(0, 80) : '';
+    const periodLabel =
+      typeof obj.periodLabel === 'string' ? obj.periodLabel.trim().slice(0, 60) : '';
+    if (!id || !periodLabel || seen.has(id)) continue;
+    seen.add(id);
+    const rc = (obj.rowCounts && typeof obj.rowCounts === 'object'
+      ? obj.rowCounts
+      : {}) as Record<string, unknown>;
+    const toCount = (v: unknown) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n >= 0 ? Math.min(1500, Math.floor(n)) : 0;
+    };
+    out.push({
+      id,
+      periodLabel,
+      rowCounts: {
+        L: toCount(rc.L),
+        V: toCount(rc.V),
+        D: toCount(rc.D),
+        E: toCount(rc.E),
+      },
+      sourceFileName:
+        typeof obj.sourceFileName === 'string'
+          ? obj.sourceFileName.trim().slice(0, 160)
+          : 'Importazione Excel',
+      updatedAtIso:
+        typeof obj.updatedAtIso === 'string' && obj.updatedAtIso.trim()
+          ? obj.updatedAtIso.trim().slice(0, 40)
+          : new Date().toISOString(),
+    });
+    if (out.length >= 48) break;
+  }
+  return out;
+}
+
+function upsertSavedPeriodList(
+  existing: BrandPeriodSummary[],
+  entry: BrandPeriodSummary,
+  pinnedActivePeriodId?: string
+): BrandPeriodSummary[] {
+  const withoutCurrent = existing.filter((p) => p.id !== entry.id);
+  const next = [entry, ...withoutCurrent];
+  if (next.length <= 48) return next;
+  // Keep newest 48 while ensuring the active period is never evicted
+  const trimmed = next.slice(0, 48);
+  if (pinnedActivePeriodId && !trimmed.some((p) => p.id === pinnedActivePeriodId)) {
+    const pinned = next.find((p) => p.id === pinnedActivePeriodId);
+    if (pinned) {
+      trimmed[trimmed.length - 1] = pinned;
+    }
+  }
+  return trimmed;
+}
+
+const selfPublishedListinoRevisions = new Set<string>();
+
+export function isSelfPublishedListinoRevision(revision?: string | null): boolean {
+  if (!revision) return false;
+  return selfPublishedListinoRevisions.has(revision.trim());
+}
+
+export async function broadcastListinoPublished(label: string): Promise<string> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) return '';
+  const revision = `rev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const cleanLabel = label.trim().slice(0, 120) || 'Nuovo Listino';
+  const nowIso = new Date().toISOString();
+  selfPublishedListinoRevisions.add(revision);
+
+  const ref = doc(db, 'settings', 'dealership');
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        listinoRevision: revision,
+        listinoPublishedLabel: cleanLabel,
+        listinoPublishedAtIso: nowIso,
+        updatedBy: currentUser.uid,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        dealershipName: DEFAULT_SETTINGS.dealershipName,
+        stellantisUrl: DEFAULT_SETTINGS.stellantisUrl,
+        deutscheBankUrl: DEFAULT_SETTINGS.deutscheBankUrl,
+        insideaUrl: DEFAULT_SETTINGS.insideaUrl,
+        avveraUrl: DEFAULT_SETTINGS.avveraUrl ?? '',
+        insuranceDriveUrl: DEFAULT_SETTINGS.insuranceDriveUrl,
+        listinoRevision: revision,
+        listinoPublishedLabel: cleanLabel,
+        listinoPublishedAtIso: nowIso,
+        updatedBy: currentUser.uid,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch {
+    // Non-blocking: listino tables are already saved even if broadcast doc fails
+  }
+  return revision;
 }
 
 function sanitizeColor(hex: string): string {
@@ -1147,7 +1272,7 @@ export function subscribeBrandTables(
 }
 
 export function subscribeDealershipSettings(
-  onData: (settings: DealershipSettingsDoc) => void
+  onData: (settings: DealershipSettingsDoc, meta?: { fromServerDoc: boolean }) => void
 ): Unsubscribe {
   const path = 'settings/dealership';
   const ref = doc(db, 'settings', 'dealership');
@@ -1161,20 +1286,23 @@ export function subscribeDealershipSettings(
           !rawAvvera || /crea\.avverafinanziamenti\.it/i.test(rawAvvera)
             ? DEFAULT_SETTINGS.avveraUrl
             : rawAvvera;
-        onData({
-          ...DEFAULT_SETTINGS,
-          ...remote,
-          avveraUrl: normalizedAvveraUrl,
-        });
+        onData(
+          {
+            ...DEFAULT_SETTINGS,
+            ...remote,
+            avveraUrl: normalizedAvveraUrl,
+          },
+          { fromServerDoc: true }
+        );
       } else {
-        onData(DEFAULT_SETTINGS);
+        onData(DEFAULT_SETTINGS, { fromServerDoc: true });
       }
     },
     (error) => {
       try {
         handleFirestoreError(error, OperationType.GET, path);
       } catch {
-        onData(DEFAULT_SETTINGS);
+        onData(DEFAULT_SETTINGS, { fromServerDoc: false });
       }
     }
   );
@@ -1267,6 +1395,21 @@ export async function upsertBrand(input: {
 export async function deleteBrandAndTables(brandId: string): Promise<void> {
   const path = `brands/${brandId}`;
   try {
+    const brandSnap = await getDoc(doc(db, 'brands', brandId));
+    const savedPeriods = brandSnap.exists()
+      ? normalizeSavedPeriods((brandSnap.data() as BrandDoc).savedPeriods)
+      : [];
+
+    for (const period of savedPeriods) {
+      for (const formula of FORMULA_ORDER) {
+        const ptRef = doc(db, 'brands', brandId, 'period_tables', periodTableDocId(period.id, formula));
+        const ptSnap = await getDoc(ptRef);
+        if (ptSnap.exists()) {
+          await deleteDoc(ptRef);
+        }
+      }
+    }
+
     for (const formula of FORMULA_ORDER) {
       const tRef = doc(db, 'brands', brandId, 'tables', formula);
       const tSnap = await getDoc(tRef);
@@ -1280,17 +1423,109 @@ export async function deleteBrandAndTables(brandId: string): Promise<void> {
   }
 }
 
+async function ensureCurrentActivePeriodArchived(
+  brandId: string,
+  existingBrand: BrandDoc,
+  currentUserUid: string
+): Promise<{ activePeriodId: string; savedPeriods: BrandPeriodSummary[] }> {
+  const currentActiveLabel = (existingBrand.periodLabel || 'Listino Attivo').trim().slice(0, 60);
+  const currentActiveId =
+    existingBrand.activePeriodId && ID_PATTERN.test(existingBrand.activePeriodId)
+      ? existingBrand.activePeriodId
+      : slugifyPeriodId(currentActiveLabel);
+
+  const existingSaved = normalizeSavedPeriods(existingBrand.savedPeriods);
+  const alreadyArchived = existingSaved.some((p) => p.id === currentActiveId);
+
+  const liveCounts: RowCounts = {
+    L: existingBrand.rowCounts?.L ?? 0,
+    V: existingBrand.rowCounts?.V ?? 0,
+    D: existingBrand.rowCounts?.D ?? 0,
+    E: existingBrand.rowCounts?.E ?? 0,
+  };
+  const hasLiveRows = liveCounts.L + liveCounts.V + liveCounts.D + liveCounts.E > 0;
+
+  if (alreadyArchived || !hasLiveRows) {
+    return { activePeriodId: currentActiveId, savedPeriods: existingSaved };
+  }
+
+  // Snapshot existing live tables into period_tables so switching months never loses the current active month
+  const archivedCounts: RowCounts = { L: 0, V: 0, D: 0, E: 0 };
+  let archivedSourceFile = 'Listino Attivo';
+  let copiedAny = false;
+
+  for (const formula of FORMULA_ORDER) {
+    const liveSnap = await getDoc(doc(db, 'brands', brandId, 'tables', formula));
+    if (!liveSnap.exists()) continue;
+    const liveData = liveSnap.data() as FinancingTableDoc;
+    const { headers, rows } = sanitizeTablePayload(liveData.headers || [], liveData.rows || []);
+    archivedCounts[formula] = rows.length;
+    if (liveData.sourceFileName) {
+      archivedSourceFile = liveData.sourceFileName.trim().slice(0, 160);
+    }
+    const ptRef = doc(db, 'brands', brandId, 'period_tables', periodTableDocId(currentActiveId, formula));
+    const ptSnap = await getDoc(ptRef);
+    if (ptSnap.exists()) {
+      await updateDoc(ptRef, {
+        periodLabel: currentActiveLabel,
+        headers,
+        rows,
+        rowCount: rows.length,
+        sourceFileName: archivedSourceFile,
+        updatedBy: currentUserUid,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ptRef, {
+        brandId,
+        formula,
+        dealershipId: DEALERSHIP_ID,
+        periodLabel: currentActiveLabel,
+        headers,
+        rows,
+        rowCount: rows.length,
+        sourceFileName: archivedSourceFile,
+        updatedBy: currentUserUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    copiedAny = true;
+  }
+
+  if (!copiedAny) {
+    return { activePeriodId: currentActiveId, savedPeriods: existingSaved };
+  }
+
+  const archivedEntry: BrandPeriodSummary = {
+    id: currentActiveId,
+    periodLabel: currentActiveLabel,
+    rowCounts: archivedCounts,
+    sourceFileName: archivedSourceFile,
+    updatedAtIso: new Date().toISOString(),
+  };
+
+  return {
+    activePeriodId: currentActiveId,
+    savedPeriods: upsertSavedPeriodList(existingSaved, archivedEntry, currentActiveId),
+  };
+}
+
 export async function saveFormulaTables(params: {
   brandId: string;
   periodLabel: string;
   sourceFileName: string;
   tables: Partial<Record<FormulaCode, { headers: string[]; rows: TableRowMap[] }>>;
+  activateImmediately?: boolean;
+  notifySellers?: boolean;
 }): Promise<RowCounts> {
   const currentUser = auth.currentUser;
   if (!currentUser) throw new Error('Utente non autenticato.');
 
+  const activateImmediately = params.activateImmediately !== false;
+  const shouldNotifySellers = activateImmediately && params.notifySellers !== false;
   const brandRef = doc(db, 'brands', params.brandId);
-  const path = `brands/${params.brandId}/tables`;
+  const path = `brands/${params.brandId}/${activateImmediately ? 'tables' : 'period_tables'}`;
 
   try {
     let brandSnap = await getDoc(brandRef);
@@ -1307,12 +1542,16 @@ export async function saveFormulaTables(params: {
       const fallbackColor = sanitizeColor(
         isUsedStd ? '#0B1F42' : isUsedPromo ? '#B00014' : preset?.accentColor || '#1E293B'
       );
-      const initialPeriod = params.periodLabel.trim().slice(0, 60) || 'Listino Attivo';
+      const initialPeriod = activateImmediately
+        ? params.periodLabel.trim().slice(0, 60) || 'Listino Attivo'
+        : 'Nessun listino attivo';
       await setDoc(brandRef, {
         id: params.brandId,
         name: fallbackName,
         accentColor: fallbackColor,
         periodLabel: initialPeriod,
+        activePeriodId: activateImmediately ? slugifyPeriodId(initialPeriod) : '',
+        savedPeriods: [],
         dealershipId: DEALERSHIP_ID,
         sortOrder: isUsedStd ? 901 : isUsedPromo ? 902 : 90,
         active: true,
@@ -1326,15 +1565,25 @@ export async function saveFormulaTables(params: {
     } else {
       existingBrand = brandSnap.data() as BrandDoc;
     }
-    const nextRowCounts: RowCounts = {
-      L: existingBrand.rowCounts?.L ?? 0,
-      V: existingBrand.rowCounts?.V ?? 0,
-      D: existingBrand.rowCounts?.D ?? 0,
-      E: existingBrand.rowCounts?.E ?? 0,
-    };
+
+    const { activePeriodId: currentActivePeriodId, savedPeriods: baseSavedPeriods } =
+      await ensureCurrentActivePeriodArchived(params.brandId, existingBrand, currentUser.uid);
 
     const safePeriod = params.periodLabel.trim().slice(0, 60) || existingBrand.periodLabel;
+    const targetPeriodId = slugifyPeriodId(safePeriod);
     const safeFile = params.sourceFileName.trim().slice(0, 160) || 'Importazione Excel';
+    const isUpdatingSameActivePeriod =
+      activateImmediately &&
+      Boolean(currentActivePeriodId) &&
+      targetPeriodId === currentActivePeriodId;
+
+    const existingPeriodEntry = baseSavedPeriods.find((p) => p.id === targetPeriodId);
+    const periodRowCounts: RowCounts = {
+      L: existingPeriodEntry?.rowCounts.L ?? (isUpdatingSameActivePeriod ? existingBrand.rowCounts?.L ?? 0 : 0),
+      V: existingPeriodEntry?.rowCounts.V ?? (isUpdatingSameActivePeriod ? existingBrand.rowCounts?.V ?? 0 : 0),
+      D: existingPeriodEntry?.rowCounts.D ?? (isUpdatingSameActivePeriod ? existingBrand.rowCounts?.D ?? 0 : 0),
+      E: existingPeriodEntry?.rowCounts.E ?? (isUpdatingSameActivePeriod ? existingBrand.rowCounts?.E ?? 0 : 0),
+    };
 
     const formulasToWrite = (Object.keys(params.tables) as FormulaCode[]).filter((code) => {
       const entry = params.tables[code];
@@ -1342,14 +1591,21 @@ export async function saveFormulaTables(params: {
     });
 
     for (const formula of formulasToWrite) {
-      const ref = doc(db, 'brands', params.brandId, 'tables', formula);
-      const snap = await getDoc(ref);
       const raw = params.tables[formula]!;
       const { headers, rows } = sanitizeTablePayload(raw.headers, raw.rows);
-      nextRowCounts[formula] = rows.length;
+      periodRowCounts[formula] = rows.length;
 
-      if (snap.exists()) {
-        await updateDoc(ref, {
+      // 1. Always write to period_tables archive for this (brandId, targetPeriodId, formula)
+      const ptRef = doc(
+        db,
+        'brands',
+        params.brandId,
+        'period_tables',
+        periodTableDocId(targetPeriodId, formula)
+      );
+      const ptSnap = await getDoc(ptRef);
+      if (ptSnap.exists()) {
+        await updateDoc(ptRef, {
           periodLabel: safePeriod,
           headers,
           rows,
@@ -1359,7 +1615,7 @@ export async function saveFormulaTables(params: {
           updatedAt: serverTimestamp(),
         });
       } else {
-        await setDoc(ref, {
+        await setDoc(ptRef, {
           brandId: params.brandId,
           formula,
           dealershipId: DEALERSHIP_ID,
@@ -1373,19 +1629,298 @@ export async function saveFormulaTables(params: {
           updatedAt: serverTimestamp(),
         });
       }
+
+      // 2. If updating the already-active period in place, mirror straight to live tables
+      if (isUpdatingSameActivePeriod) {
+        const liveRef = doc(db, 'brands', params.brandId, 'tables', formula);
+        const liveSnap = await getDoc(liveRef);
+        if (liveSnap.exists()) {
+          await updateDoc(liveRef, {
+            periodLabel: safePeriod,
+            headers,
+            rows,
+            rowCount: rows.length,
+            sourceFileName: safeFile,
+            updatedBy: currentUser.uid,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(liveRef, {
+            brandId: params.brandId,
+            formula,
+            dealershipId: DEALERSHIP_ID,
+            periodLabel: safePeriod,
+            headers,
+            rows,
+            rowCount: rows.length,
+            sourceFileName: safeFile,
+            updatedBy: currentUser.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
     }
 
-    await updateDoc(brandRef, {
+    const updatedPeriodEntry: BrandPeriodSummary = {
+      id: targetPeriodId,
       periodLabel: safePeriod,
+      rowCounts: periodRowCounts,
+      sourceFileName: safeFile,
+      updatedAtIso: new Date().toISOString(),
+    };
+    const nextSavedPeriods = upsertSavedPeriodList(
+      baseSavedPeriods,
+      updatedPeriodEntry,
+      activateImmediately ? targetPeriodId : currentActivePeriodId
+    );
+
+    if (isUpdatingSameActivePeriod) {
+      await updateDoc(brandRef, {
+        periodLabel: safePeriod,
+        activePeriodId: targetPeriodId,
+        savedPeriods: nextSavedPeriods,
+        rowCounts: periodRowCounts,
+        updatedBy: currentUser.uid,
+        updatedByEmail: deleteField(),
+        updatedAt: serverTimestamp(),
+      });
+      if (shouldNotifySellers) {
+        await broadcastListinoPublished(`${existingBrand.name} · ${safePeriod}`);
+      }
+      return periodRowCounts;
+    }
+
+    // Save period metadata into brand.savedPeriods without touching live tables yet
+    await updateDoc(brandRef, {
+      activePeriodId: currentActivePeriodId,
+      savedPeriods: nextSavedPeriods,
+      updatedBy: currentUser.uid,
+      updatedByEmail: deleteField(),
+      updatedAt: serverTimestamp(),
+    });
+
+    if (activateImmediately) {
+      const activated = await activateBrandPeriod(params.brandId, targetPeriodId, {
+        notifySellers: shouldNotifySellers,
+      });
+      return activated.rowCounts;
+    }
+
+    return periodRowCounts;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function activateBrandPeriod(
+  brandId: string,
+  periodId: string,
+  options?: { notifySellers?: boolean }
+): Promise<{ periodLabel: string; rowCounts: RowCounts }> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) throw new Error('Utente non autenticato.');
+
+  const brandRef = doc(db, 'brands', brandId);
+  const path = `brands/${brandId}/tables`;
+
+  try {
+    const brandSnap = await getDoc(brandRef);
+    if (!brandSnap.exists()) {
+      throw new Error('Brand non trovato sul cloud.');
+    }
+    const existingBrand = brandSnap.data() as BrandDoc;
+
+    // Preserve currently live month before switching away
+    const { savedPeriods } = await ensureCurrentActivePeriodArchived(
+      brandId,
+      existingBrand,
+      currentUser.uid
+    );
+
+    const targetPeriod = savedPeriods.find((p) => p.id === periodId);
+    if (!targetPeriod) {
+      throw new Error('Listino mensile selezionato non trovato in archivio.');
+    }
+
+    const periodSnaps = await Promise.all(
+      FORMULA_ORDER.map((formula) =>
+        getDoc(doc(db, 'brands', brandId, 'period_tables', periodTableDocId(periodId, formula)))
+      )
+    );
+
+    const loadedTables: Partial<Record<FormulaCode, FinancingTableDoc>> = {};
+    FORMULA_ORDER.forEach((formula, idx) => {
+      if (periodSnaps[idx].exists()) {
+        loadedTables[formula] = periodSnaps[idx].data() as FinancingTableDoc;
+      }
+    });
+
+    if (Object.keys(loadedTables).length === 0) {
+      throw new Error(
+        `Nessuna tabella salvata trovata per "${targetPeriod.periodLabel}". Ricarica il file Excel per questo mese.`
+      );
+    }
+
+    const nextRowCounts: RowCounts = { L: 0, V: 0, D: 0, E: 0 };
+
+    for (const formula of FORMULA_ORDER) {
+      const liveRef = doc(db, 'brands', brandId, 'tables', formula);
+      const liveSnap = await getDoc(liveRef);
+      const source = loadedTables[formula];
+
+      if (source) {
+        const { headers, rows } = sanitizeTablePayload(source.headers || [], source.rows || []);
+        nextRowCounts[formula] = rows.length;
+        const safeFile =
+          (source.sourceFileName || targetPeriod.sourceFileName || 'Archivio Mensile')
+            .trim()
+            .slice(0, 160);
+        if (liveSnap.exists()) {
+          await updateDoc(liveRef, {
+            periodLabel: targetPeriod.periodLabel,
+            headers,
+            rows,
+            rowCount: rows.length,
+            sourceFileName: safeFile,
+            updatedBy: currentUser.uid,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(liveRef, {
+            brandId,
+            formula,
+            dealershipId: DEALERSHIP_ID,
+            periodLabel: targetPeriod.periodLabel,
+            headers,
+            rows,
+            rowCount: rows.length,
+            sourceFileName: safeFile,
+            updatedBy: currentUser.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } else if (liveSnap.exists()) {
+        // Formula not present in the newly activated month -> remove stale live table
+        await deleteDoc(liveRef);
+      }
+    }
+
+    const refreshedEntry: BrandPeriodSummary = {
+      ...targetPeriod,
+      rowCounts: nextRowCounts,
+    };
+    const nextSavedPeriods = upsertSavedPeriodList(savedPeriods, refreshedEntry, periodId);
+
+    await updateDoc(brandRef, {
+      periodLabel: targetPeriod.periodLabel,
+      activePeriodId: periodId,
+      savedPeriods: nextSavedPeriods,
       rowCounts: nextRowCounts,
       updatedBy: currentUser.uid,
       updatedByEmail: deleteField(),
       updatedAt: serverTimestamp(),
     });
 
-    return nextRowCounts;
+    if (options?.notifySellers !== false) {
+      await broadcastListinoPublished(`${existingBrand.name} · ${targetPeriod.periodLabel}`);
+    }
+
+    return { periodLabel: targetPeriod.periodLabel, rowCounts: nextRowCounts };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function activatePeriodAcrossBrands(
+  targets: Array<{ brandId: string; brandName: string; periodId: string }>,
+  periodLabel: string
+): Promise<{ activatedCount: number; failedBrands: string[] }> {
+  let activatedCount = 0;
+  const failedBrands: string[] = [];
+
+  for (const item of targets) {
+    try {
+      await activateBrandPeriod(item.brandId, item.periodId, { notifySellers: false });
+      activatedCount += 1;
+    } catch {
+      failedBrands.push(item.brandName);
+    }
+  }
+
+  if (activatedCount > 0) {
+    await broadcastListinoPublished(
+      `${periodLabel} (${activatedCount} ${activatedCount === 1 ? 'brand' : 'brand'})`
+    );
+  }
+
+  return { activatedCount, failedBrands };
+}
+
+export async function fetchBrandPeriodTables(
+  brandId: string,
+  periodId: string
+): Promise<Partial<Record<FormulaCode, FinancingTableDoc>>> {
+  const path = `brands/${brandId}/period_tables`;
+  try {
+    const snaps = await Promise.all(
+      FORMULA_ORDER.map((formula) =>
+        getDoc(doc(db, 'brands', brandId, 'period_tables', periodTableDocId(periodId, formula)))
+      )
+    );
+    const out: Partial<Record<FormulaCode, FinancingTableDoc>> = {};
+    FORMULA_ORDER.forEach((formula, idx) => {
+      if (snaps[idx].exists()) {
+        out[formula] = snaps[idx].data() as FinancingTableDoc;
+      }
+    });
+    return out;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function deleteBrandPeriod(brandId: string, periodId: string): Promise<void> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) throw new Error('Utente non autenticato.');
+
+  const brandRef = doc(db, 'brands', brandId);
+  const path = `brands/${brandId}/period_tables`;
+
+  try {
+    const brandSnap = await getDoc(brandRef);
+    if (!brandSnap.exists()) {
+      throw new Error('Brand non trovato.');
+    }
+    const existingBrand = brandSnap.data() as BrandDoc;
+    const activeId =
+      existingBrand.activePeriodId || slugifyPeriodId(existingBrand.periodLabel || '');
+    if (periodId === activeId) {
+      throw new Error(
+        'Non puoi eliminare il listino attualmente operativo. Attiva prima un altro mese.'
+      );
+    }
+
+    for (const formula of FORMULA_ORDER) {
+      const ptRef = doc(db, 'brands', brandId, 'period_tables', periodTableDocId(periodId, formula));
+      const ptSnap = await getDoc(ptRef);
+      if (ptSnap.exists()) {
+        await deleteDoc(ptRef);
+      }
+    }
+
+    const nextSaved = normalizeSavedPeriods(existingBrand.savedPeriods).filter(
+      (p) => p.id !== periodId
+    );
+    await updateDoc(brandRef, {
+      savedPeriods: nextSaved,
+      updatedBy: currentUser.uid,
+      updatedByEmail: deleteField(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 

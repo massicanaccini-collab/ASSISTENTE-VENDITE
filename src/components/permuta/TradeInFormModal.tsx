@@ -268,6 +268,29 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
     if (checked) {
       setProposedValue('0');
       setTestedByWorkshopManager(false);
+      setResaleChannel('');
+      setExpectedReturnDate('');
+      setRevisionExpiryDate('');
+      setMileageKm('0');
+      setTireConditionPercent(0);
+      setHasSpareKey(false);
+      setIsVgfReturn(false);
+      setIsFloodedVehicle(false);
+    } else {
+      if (proposedValue === '0') {
+        setProposedValue('');
+      }
+      if (mileageKm === '0') {
+        setMileageKm('');
+      }
+      if (tireConditionPercent === 0) {
+        setTireConditionPercent(60);
+      }
+      setIsFloodedVehicle(
+        typeof initialTradeIn?.isFloodedVehicle === 'boolean'
+          ? initialTradeIn.isFloodedVehicle
+          : null
+      );
     }
   };
 
@@ -419,12 +442,16 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
       setError('Seleziona la data completa di immatricolazione.');
       return;
     }
-    if (revisionExpiryDate && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(revisionExpiryDate)) {
+    if (
+      !isForScrapping &&
+      revisionExpiryDate &&
+      !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(revisionExpiryDate)
+    ) {
       setError('Seleziona una Data Scadenza Revisione valida.');
       return;
     }
-    const kmNum = Number.parseInt(mileageKm.replace(/\D+/g, ''), 10);
-    if (Number.isNaN(kmNum) || kmNum < 0 || kmNum > 2000000) {
+    const kmNum = isForScrapping ? 0 : Number.parseInt(mileageKm.replace(/\D+/g, ''), 10);
+    if (!isForScrapping && (Number.isNaN(kmNum) || kmNum < 0 || kmNum > 2000000)) {
       setError('Inserisci un chilometraggio valido (0 – 2.000.000 km).');
       return;
     }
@@ -440,15 +467,15 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
       setError("Inserisci il nominativo dell'intestatario della permuta.");
       return;
     }
-    if (!resaleChannel) {
+    if (!isForScrapping && !resaleChannel) {
       setError('Seleziona obbligatoriamente se la vettura è da rivendere a Commerciante o Privato.');
       return;
     }
-    if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(expectedReturnDate)) {
+    if (!isForScrapping && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(expectedReturnDate)) {
       setError('Seleziona obbligatoriamente la Data rientro previsto.');
       return;
     }
-    if (isFloodedVehicle === null) {
+    if (!isForScrapping && isFloodedVehicle === null) {
       setError('Indica obbligatoriamente se la vettura è alluvionata (Sì o No).');
       return;
     }
@@ -468,33 +495,42 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
         tradeInBrandModel: tradeInBrandModel.trim(),
         licensePlate: cleanPlate,
         registrationDate,
-        revisionExpiryDate,
-        mileageKm: kmNum,
-        fuelAndGearbox: `${fuelType} · ${gearboxType}`,
-        vatRegime,
-        resaleChannel,
-        expectedReturnDate,
+        revisionExpiryDate: isForScrapping ? '' : revisionExpiryDate,
+        mileageKm: isForScrapping ? 0 : kmNum,
+        fuelAndGearbox: isForScrapping ? 'N/D' : `${fuelType} · ${gearboxType}`,
+        vatRegime: isForScrapping ? ('IVA del Margine' as TradeInVatRegime) : vatRegime,
+        resaleChannel: isForScrapping ? '' : resaleChannel,
+        expectedReturnDate: isForScrapping ? '' : expectedReturnDate,
         requiresTowTruck,
-        testedByWorkshopManager: showWorkshopTestOption ? testedByWorkshopManager : false,
-        isFloodedVehicle,
-        isVgfReturn,
+        testedByWorkshopManager:
+          !isForScrapping && showWorkshopTestOption ? testedByWorkshopManager : false,
+        isFloodedVehicle: isForScrapping ? false : Boolean(isFloodedVehicle),
+        isVgfReturn: isForScrapping ? false : isVgfReturn,
         isForScrapping,
-        tireConditionPercent,
-        hasSpareKey,
+        tireConditionPercent: isForScrapping ? 0 : tireConditionPercent,
+        hasSpareKey: isForScrapping ? false : hasSpareKey,
         tradeInOwner: resolvedTradeInOwner,
-        damageMarkers,
-        conditionNotes,
-        proposedValue: propNum,
+        damageMarkers: isForScrapping ? [] : damageMarkers,
+        conditionNotes: isForScrapping ? '' : conditionNotes,
+        proposedValue: isForScrapping ? 0 : propNum,
         customerSignature: initialTradeIn?.customerSignature ?? null,
       };
 
       if (isEditMode && initialTradeIn) {
+        const effectiveRemovedSlots = isForScrapping
+          ? Array.from(
+              new Set<TradeInPhotoSlotKey>([
+                ...Array.from(removedPhotoSlots),
+                ...(initialTradeIn.photoSlots || []),
+              ])
+            )
+          : Array.from(removedPhotoSlots);
         const updated = await updateTradeInWithPhotos({
           ...commonFields,
           existingTradeIn: initialTradeIn,
-          photos,
-          dirtyPhotoSlots: Array.from(dirtyPhotoSlots),
-          removedPhotoSlots: Array.from(removedPhotoSlots),
+          photos: isForScrapping ? {} : photos,
+          dirtyPhotoSlots: isForScrapping ? [] : Array.from(dirtyPhotoSlots),
+          removedPhotoSlots: effectiveRemovedSlots,
         });
         setCreatedDoc(updated);
         onUpdated?.(updated);
@@ -503,7 +539,7 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
           ...commonFields,
           sellerUid: userProfile.uid,
           sellerName: userProfile.displayName,
-          photos,
+          photos: isForScrapping ? {} : photos,
         });
         setCreatedDoc(saved);
         onCreated?.(saved);
@@ -795,6 +831,49 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
               </h3>
             </div>
 
+            {/* Flag prominente in rosso: Destinata alla rottamazione */}
+            <label
+              className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 rounded-xl border-2 cursor-pointer select-none transition-colors ${
+                isForScrapping
+                  ? 'bg-[#B00014] border-[#8A0010] text-white shadow-sm'
+                  : 'bg-red-50 border-[#B00014] text-[#B00014] hover:bg-red-100/80'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <input
+                  type="checkbox"
+                  checked={isForScrapping}
+                  onChange={(e) => handleToggleScrapping(e.target.checked)}
+                  className="w-5 h-5 rounded border-2 border-[#B00014] accent-[#B00014] shrink-0 cursor-pointer"
+                />
+                <div className="min-w-0">
+                  <div className="text-sm font-extrabold uppercase tracking-wide">
+                    {isForScrapping
+                      ? 'DESTINATA ALLA ROTTAMAZIONE — ATTIVA'
+                      : 'DESTINATA ALLA ROTTAMAZIONE'}
+                  </div>
+                  <p
+                    className={`text-xs mt-0.5 font-medium ${
+                      isForScrapping ? 'text-red-100' : 'text-[#930011]'
+                    }`}
+                  >
+                    {isForScrapping
+                      ? 'Valore permuta impostato automaticamente a € 0. Compila solo i dati essenziali del veicolo.'
+                      : 'Spunta questa opzione se la vettura in permuta è destinata a rottamazione (valore € 0 e scheda semplificata).'}
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`px-2.5 py-1 rounded-md text-[11px] font-extrabold uppercase tracking-wider shrink-0 ${
+                  isForScrapping
+                    ? 'bg-white text-[#B00014]'
+                    : 'bg-[#B00014] text-white'
+                }`}
+              >
+                {isForScrapping ? 'VALORE € 0' : 'ROTTAMAZIONE'}
+              </span>
+            </label>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <div className="sm:col-span-2">
                 <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
@@ -838,88 +917,92 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
-                  Scadenza Revisione
-                </label>
-                <input
-                  type="date"
-                  value={revisionExpiryDate}
-                  onChange={(e) => setRevisionExpiryDate(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
-                />
-              </div>
+              {!isForScrapping && (
+                <>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                      Scadenza Revisione
+                    </label>
+                    <input
+                      type="date"
+                      value={revisionExpiryDate}
+                      onChange={(e) => setRevisionExpiryDate(e.target.value)}
+                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
-                  Chilometraggio Attuale (km) *
-                </label>
-                <input
-                  type="number"
-                  required
-                  min={0}
-                  max={2000000}
-                  value={mileageKm}
-                  onChange={(e) => setMileageKm(e.target.value)}
-                  placeholder="Es. 68500"
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
-                />
-              </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                      Chilometraggio Attuale (km) *
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min={0}
+                      max={2000000}
+                      value={mileageKm}
+                      onChange={(e) => setMileageKm(e.target.value)}
+                      placeholder="Es. 68500"
+                      className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
-                  Alimentazione e Cambio *
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    aria-label="Alimentazione"
-                    value={fuelType}
-                    onChange={(e) => {
-                      const nextFuel = e.target.value;
-                      setFuelType(nextFuel);
-                      if (nextFuel === 'Elettrica') {
-                        setGearboxType('Automatico');
-                      }
-                    }}
-                    className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900"
-                  >
-                    {TRADE_IN_FUEL_OPTIONS.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    aria-label="Cambio"
-                    value={gearboxType}
-                    onChange={(e) => setGearboxType(e.target.value)}
-                    className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900"
-                  >
-                    {TRADE_IN_GEARBOX_OPTIONS.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                      Alimentazione e Cambio *
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        aria-label="Alimentazione"
+                        value={fuelType}
+                        onChange={(e) => {
+                          const nextFuel = e.target.value;
+                          setFuelType(nextFuel);
+                          if (nextFuel === 'Elettrica') {
+                            setGearboxType('Automatico');
+                          }
+                        }}
+                        className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900"
+                      >
+                        {TRADE_IN_FUEL_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        aria-label="Cambio"
+                        value={gearboxType}
+                        onChange={(e) => setGearboxType(e.target.value)}
+                        className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900"
+                      >
+                        {TRADE_IN_GEARBOX_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
-                  Regime Fiscale IVA *
-                </label>
-                <select
-                  value={vatRegime}
-                  onChange={(e) => setVatRegime(e.target.value as TradeInVatRegime)}
-                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
-                >
-                  {TRADE_IN_VAT_REGIMES.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                      Regime Fiscale IVA *
+                    </label>
+                    <select
+                      value={vatRegime}
+                      onChange={(e) => setVatRegime(e.target.value as TradeInVatRegime)}
+                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                    >
+                      {TRADE_IN_VAT_REGIMES.map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-[#0B1F42] mb-1.5">
@@ -958,127 +1041,122 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                 )}
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
-                  Valore Permuta Proposto (€) *
-                </label>
-                <div className="relative">
-                  <input
-                    type="number"
-                    required
-                    min={0}
-                    max={10000000}
-                    disabled={isForScrapping}
-                    value={isForScrapping ? '0' : proposedValue}
-                    onChange={(e) => {
-                      const nextVal = e.target.value;
-                      setProposedValue(nextVal);
-                      const nextNum = Number.parseInt(nextVal.replace(/\D+/g, ''), 10) || 0;
-                      if (nextNum < TRADE_IN_WORKSHOP_TEST_THRESHOLD) {
-                        setTestedByWorkshopManager(false);
-                      }
-                    }}
-                    placeholder="Es. 12500"
-                    className="w-full px-3 py-2 text-sm font-mono font-bold tabular-nums bg-white border border-slate-300 rounded-lg disabled:bg-slate-100 disabled:text-slate-500"
-                  />
-                </div>
-                {isForScrapping && (
-                  <div className="mt-1.5 flex items-center gap-1.5">
-                    <span className="inline-flex items-center px-2 py-0.5 rounded bg-[#B00014] text-white text-[10px] font-extrabold uppercase tracking-wider">
-                      ROTTAMAZIONE
-                    </span>
-                    <span className="text-[11px] text-[#B00014] font-bold">
-                      Valore bloccato a € 0
-                    </span>
+              {!isForScrapping && (
+                <>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                      Valore Permuta Proposto (€) *
+                    </label>
+                    <div className="relative">
+                      <input
+                        type="number"
+                        required
+                        min={0}
+                        max={10000000}
+                        value={proposedValue}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          setProposedValue(nextVal);
+                          const nextNum = Number.parseInt(nextVal.replace(/\D+/g, ''), 10) || 0;
+                          if (nextNum < TRADE_IN_WORKSHOP_TEST_THRESHOLD) {
+                            setTestedByWorkshopManager(false);
+                          }
+                        }}
+                        placeholder="Es. 12500"
+                        className="w-full px-3 py-2 text-sm font-mono font-bold tabular-nums bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
                   </div>
-                )}
-              </div>
 
-              {/* Destinazione Rivendita (vincolante) */}
-              <div>
-                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
-                  Vettura da rivendere a *
-                </label>
-                <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-lg border border-slate-200">
-                  {TRADE_IN_RESALE_CHANNELS.map((channel) => (
+                  {/* Destinazione Rivendita (vincolante) */}
+                  <div>
+                    <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                      Vettura da rivendere a *
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-lg border border-slate-200">
+                      {TRADE_IN_RESALE_CHANNELS.map((channel) => (
+                        <button
+                          key={channel}
+                          type="button"
+                          onClick={() => setResaleChannel(channel)}
+                          className={`py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                            resaleChannel === channel
+                              ? 'bg-[#0B1F42] text-white shadow-xs'
+                              : 'text-slate-600 hover:text-[#0B1F42]'
+                          }`}
+                        >
+                          {channel}
+                        </button>
+                      ))}
+                    </div>
+                    {!resaleChannel && (
+                      <p className="text-[10px] text-amber-700 mt-1 font-medium">
+                        Scelta obbligatoria (Commerciante o Privato)
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Data rientro previsto (vincolante) */}
+                  <div>
+                    <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                      Data Rientro Previsto *
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={expectedReturnDate}
+                      onChange={(e) => setExpectedReturnDate(e.target.value)}
+                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </>
+              )}
+
+              {/* Vettura Alluvionata Sì / No (vincolante) */}
+              {!isForScrapping && (
+                <div>
+                  <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                    Vettura Alluvionata *
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-lg border border-slate-200">
                     <button
-                      key={channel}
                       type="button"
-                      onClick={() => setResaleChannel(channel)}
-                      className={`py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                        resaleChannel === channel
-                          ? 'bg-[#0B1F42] text-white shadow-xs'
+                      onClick={() => setIsFloodedVehicle(false)}
+                      className={`py-1.5 text-xs font-bold rounded-md transition-colors cursor-pointer ${
+                        isFloodedVehicle === false
+                          ? 'bg-emerald-700 text-white shadow-xs'
                           : 'text-slate-600 hover:text-[#0B1F42]'
                       }`}
                     >
-                      {channel}
+                      No
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      onClick={() => setIsFloodedVehicle(true)}
+                      className={`py-1.5 text-xs font-bold rounded-md transition-colors cursor-pointer ${
+                        isFloodedVehicle === true
+                          ? 'bg-[#B00014] text-white shadow-xs'
+                          : 'text-slate-600 hover:text-[#B00014]'
+                      }`}
+                    >
+                      Sì
+                    </button>
+                  </div>
+                  {isFloodedVehicle === false ? (
+                    <p className="text-[10px] text-emerald-700 mt-1 font-medium">
+                      Verrà inclusa la dichiarazione di veicolo non alluvionato sul PDF.
+                    </p>
+                  ) : isFloodedVehicle === true ? (
+                    <p className="text-[10px] text-[#B00014] mt-1 font-medium">
+                      Segnalata come vettura alluvionata (nessuna dichiarazione di esenzione).
+                    </p>
+                  ) : (
+                    <p className="text-[10px] text-amber-700 mt-1 font-medium">
+                      Seleziona obbligatoriamente Sì o No
+                    </p>
+                  )}
                 </div>
-                {!resaleChannel && (
-                  <p className="text-[10px] text-amber-700 mt-1 font-medium">
-                    Scelta obbligatoria (Commerciante o Privato)
-                  </p>
-                )}
-              </div>
-
-              {/* Data rientro previsto (vincolante) */}
-              <div>
-                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
-                  Data Rientro Previsto *
-                </label>
-                <input
-                  type="date"
-                  required
-                  value={expectedReturnDate}
-                  onChange={(e) => setExpectedReturnDate(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
-                />
-              </div>
-
-              {/* Vettura Alluvionata Sì / No (vincolante) */}
-              <div>
-                <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
-                  Vettura Alluvionata *
-                </label>
-                <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-lg border border-slate-200">
-                  <button
-                    type="button"
-                    onClick={() => setIsFloodedVehicle(false)}
-                    className={`py-1.5 text-xs font-bold rounded-md transition-colors cursor-pointer ${
-                      isFloodedVehicle === false
-                        ? 'bg-emerald-700 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-[#0B1F42]'
-                    }`}
-                  >
-                    No
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsFloodedVehicle(true)}
-                    className={`py-1.5 text-xs font-bold rounded-md transition-colors cursor-pointer ${
-                      isFloodedVehicle === true
-                        ? 'bg-[#B00014] text-white shadow-xs'
-                        : 'text-slate-600 hover:text-[#B00014]'
-                    }`}
-                  >
-                    Sì
-                  </button>
-                </div>
-                {isFloodedVehicle === false ? (
-                  <p className="text-[10px] text-emerald-700 mt-1 font-medium">
-                    Verrà inclusa la dichiarazione di veicolo non alluvionato sul PDF.
-                  </p>
-                ) : isFloodedVehicle === true ? (
-                  <p className="text-[10px] text-[#B00014] mt-1 font-medium">
-                    Segnalata come vettura alluvionata (nessuna dichiarazione di esenzione).
-                  </p>
-                ) : (
-                  <p className="text-[10px] text-amber-700 mt-1 font-medium">
-                    Seleziona obbligatoriamente Sì o No
-                  </p>
-                )}
-              </div>
+              )}
             </div>
 
             {/* Conditional Workshop Manager Test Flag (value >= € 9.500) */}
@@ -1100,35 +1178,41 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
             )}
 
             {/* Tire slider + Boolean Flags */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-              <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-[#0B1F42]">Stato Residuo Pneumatici</span>
-                  <span className="font-mono font-bold text-[#0B1F42] tabular-nums">
-                    {tireConditionPercent}%
-                  </span>
+            <div
+              className={`grid grid-cols-1 ${isForScrapping ? '' : 'md:grid-cols-2'} gap-4 pt-1`}
+            >
+              {!isForScrapping && (
+                <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-[#0B1F42]">Stato Residuo Pneumatici</span>
+                    <span className="font-mono font-bold text-[#0B1F42] tabular-nums">
+                      {tireConditionPercent}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={tireConditionPercent}
+                    onChange={(e) => setTireConditionPercent(Number(e.target.value))}
+                    className="w-full accent-[#0B1F42]"
+                  />
                 </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={5}
-                  value={tireConditionPercent}
-                  onChange={(e) => setTireConditionPercent(Number(e.target.value))}
-                  className="w-full accent-[#0B1F42]"
-                />
-              </div>
+              )}
 
               <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200 flex flex-wrap items-center gap-x-5 gap-y-2.5">
-                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={hasSpareKey}
-                    onChange={(e) => setHasSpareKey(e.target.checked)}
-                    className="w-4 h-4 rounded border-slate-300 text-[#0B1F42]"
-                  />
-                  <span>Doppia chiave presente</span>
-                </label>
+                {!isForScrapping && (
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={hasSpareKey}
+                      onChange={(e) => setHasSpareKey(e.target.checked)}
+                      className="w-4 h-4 rounded border-slate-300 text-[#0B1F42]"
+                    />
+                    <span>Doppia chiave presente</span>
+                  </label>
+                )}
 
                 <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
                   <input
@@ -1140,61 +1224,51 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                   <span>Eventuale ritiro con carroattrezzi</span>
                 </label>
 
-                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={isVgfReturn}
-                    onChange={(e) => setIsVgfReturn(e.target.checked)}
-                    className="w-4 h-4 rounded border-slate-300 text-[#0B1F42]"
-                  />
-                  <span>Rientro da VGF</span>
-                </label>
-
-                <label
-                  className={`inline-flex items-center gap-2 text-xs cursor-pointer transition-colors ${
-                    isForScrapping
-                      ? 'px-2.5 py-1 rounded-lg bg-[#B00014] text-white font-extrabold uppercase tracking-wider'
-                      : 'font-bold text-[#B00014]'
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={isForScrapping}
-                    onChange={(e) => handleToggleScrapping(e.target.checked)}
-                    className="w-4 h-4 rounded border-slate-300 text-[#B00014] accent-white"
-                  />
-                  <span>{isForScrapping ? 'ROTTAMAZIONE ATTIVA' : 'Destinata a Rottamazione'}</span>
-                </label>
+                {!isForScrapping && (
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isVgfReturn}
+                      onChange={(e) => setIsVgfReturn(e.target.checked)}
+                      className="w-4 h-4 rounded border-slate-300 text-[#0B1F42]"
+                    />
+                    <span>Rientro da VGF</span>
+                  </label>
+                )}
               </div>
             </div>
 
             {/* Live Preview of Declarations printed on the unified PDF */}
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1">
-              <div className="font-bold text-[#0B1F42]">
-                Dichiarazioni integrate nel Certificato PDF (firma unica cliente):
-              </div>
-              <p>
-                <strong className="text-[#0B1F42]">1. Regime IVA ({vatRegime}):</strong>{' '}
-                {TRADE_IN_VAT_DECLARATION_META[vatRegime].boxLabel}
-              </p>
-              {isFloodedVehicle === false && (
+            {!isForScrapping && (
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1">
+                <div className="font-bold text-[#0B1F42]">
+                  Dichiarazioni integrate nel Certificato PDF (firma unica cliente):
+                </div>
                 <p>
-                  <strong className="text-emerald-800">
-                    2. Dichiarazione Veicolo Non Alluvionato:
-                  </strong>{' '}
-                  inclusa automaticamente sul foglio unico di firma.
+                  <strong className="text-[#0B1F42]">1. Regime IVA ({vatRegime}):</strong>{' '}
+                  {TRADE_IN_VAT_DECLARATION_META[vatRegime].boxLabel}
                 </p>
-              )}
-            </div>
+                {isFloodedVehicle === false && (
+                  <p>
+                    <strong className="text-emerald-800">
+                      2. Dichiarazione Veicolo Non Alluvionato:
+                    </strong>{' '}
+                    inclusa automaticamente sul foglio unico di firma.
+                  </p>
+                )}
+              </div>
+            )}
           </section>
 
-          {/* 03. Mappa Danni & Note Stato d'Uso */}
-          <section className="space-y-4">
-            <div className="pb-2 border-b border-slate-200">
-              <h3 className="font-display font-bold text-sm text-[#0B1F42]">
-                03. Mappa Danni Carrozzeria e Note Stato d&apos;Uso
-              </h3>
-            </div>
+          {!isForScrapping && (
+            <>
+              {/* 03. Mappa Danni & Note Stato d'Uso */}
+              <section className="space-y-4">
+                <div className="pb-2 border-b border-slate-200">
+                  <h3 className="font-display font-bold text-sm text-[#0B1F42]">
+                    03. Mappa Danni Carrozzeria e Note Stato d&apos;Uso
+                  </h3>
+                </div>
 
             <CarDamageMap markers={damageMarkers} onChange={setDamageMarkers} />
 
@@ -1404,6 +1478,8 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
               </div>
             </div>
           </section>
+            </>
+          )}
 
             </div>
           </div>

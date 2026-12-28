@@ -606,7 +606,7 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
                   className="inline-flex items-center gap-2 px-4 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  Area F&amp;I · Aggiorna Excel Usato
+                  Caricamento Listini
                 </button>
               </div>
             )}
@@ -666,7 +666,7 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  Aggiorna Excel Usato
+                  Caricamento Listini
                 </button>
               )}
             </div>
@@ -960,7 +960,7 @@ export const UsedFinancingWorkspace: React.FC<UsedFinancingWorkspaceProps> = ({
                   className="mt-4 inline-flex items-center gap-2 px-4 py-2 bg-[#0B1F42] hover:bg-[#132E5E] text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
                 >
                   <Lock className="w-3.5 h-3.5" />
-                  Area F&amp;I · Importa Excel Usato
+                  Caricamento Listini
                 </button>
               </div>
             ) : !filterDuration ? (

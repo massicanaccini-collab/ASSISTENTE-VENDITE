@@ -146,21 +146,6 @@ service cloud.firestore {
         || (isSignedIn() && hasUserDoc() && userDocIsActiveNonBdcNotDa(getUserDoc()));
     }
 
-    function isRespNuovo() {
-      return isSignedIn() && hasUserDoc() && userDocHasRole(getUserDoc(), ['resp_nuovo']);
-    }
-
-    function isRespUsato() {
-      return isSignedIn() && hasUserDoc() && userDocHasRole(getUserDoc(), ['resp_usato']);
-    }
-
-    function isRespNuovoNuova4m() {
-      return isSignedIn() && hasUserDoc() && userDocHasRole(getUserDoc(), ['resp_nuovo_nuova4m']);
-    }
-
-    function isRespUsatoNuova4m() {
-      return isSignedIn() && hasUserDoc() && userDocHasRole(getUserDoc(), ['resp_usato_nuova4m']);
-    }
 
     function userHasNuova4mScope(u) {
       return userDocHasRole(u, [
@@ -184,9 +169,6 @@ service cloud.firestore {
         && userHasNuova4mScope(u);
     }
 
-    function isNuova4mOnlyUser() {
-      return isSignedIn() && hasUserDoc() && userIsNuova4mOnly(getUserDoc());
-    }
 
     function isTitolare() {
       return isSignedIn() && hasUserDoc() && userDocHasRole(getUserDoc(), ['titolare']);
@@ -222,16 +204,6 @@ service cloud.firestore {
         || (isSignedIn() && hasUserDoc() && userDocHasRole(getUserDoc(), ['back_office_palmucci', 'back_office']));
     }
 
-    function isNuova4mPrimaryCertifier() {
-      return isSignedIn() && hasUserDoc() && userDocHasEmail(getUserDoc(), ['maurizio.muffi@nuova4m.it']);
-    }
-
-    function isNuova4mBackupCertifier() {
-      return isSignedIn() && hasUserDoc() && userDocHasEmail(getUserDoc(), [
-        'massimiliano.parenti@palmucci.it',
-        'massimiliano.parenti@nuova4m.it'
-      ]);
-    }
 
 
     function isNuova4mVgf(data) {
@@ -519,8 +491,8 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'name', 'accentColor', 'periodLabel', 'dealershipId',
-          'sortOrder', 'active', 'rowCounts', 'updatedBy',
+          'id', 'name', 'accentColor', 'periodLabel', 'activePeriodId', 'savedPeriods',
+          'dealershipId', 'sortOrder', 'active', 'rowCounts', 'updatedBy',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -529,6 +501,15 @@ service cloud.firestore {
         && data.accentColor is string && data.accentColor.size() >= 4 && data.accentColor.size() <= 20
         && data.accentColor.matches('^#[0-9a-fA-F]{6}$')
         && data.periodLabel is string && data.periodLabel.size() >= 1 && data.periodLabel.size() <= 60
+        && (!('activePeriodId' in data) || data.activePeriodId == '' || (isValidId(data.activePeriodId) && data.activePeriodId.size() <= 80))
+        && (
+          !('savedPeriods' in data)
+          || (
+            data.savedPeriods is list
+            && data.savedPeriods.size() <= 48
+            && (data.savedPeriods.size() == 0 || (data.savedPeriods[0] is map && data.savedPeriods[0].id is string))
+          )
+        )
         && data.dealershipId == 'gruppo-palmucci'
         && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000
         && data.active is bool
@@ -540,14 +521,12 @@ service cloud.firestore {
     }
 
     function isValidFinancingTable(data) {
-      return data.keys().hasAll([
-          'brandId', 'formula', 'dealershipId', 'periodLabel', 'headers',
-          'rows', 'rowCount', 'sourceFileName', 'updatedBy', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'brandId', 'formula', 'dealershipId', 'periodLabel', 'headers',
-          'rows', 'rowCount', 'sourceFileName', 'updatedBy', 'createdAt', 'updatedAt'
-        ])
+      let req = [
+        'brandId', 'formula', 'dealershipId', 'periodLabel', 'headers',
+        'rows', 'rowCount', 'sourceFileName', 'updatedBy', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasAll(req)
+        && data.keys().hasOnly(req)
         && isValidId(data.brandId)
         && data.brandId.size() <= 64
         && data.formula in ['L', 'V', 'D', 'E']
@@ -574,14 +553,19 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'dealershipName', 'stellantisUrl', 'deutscheBankUrl',
-          'insideaUrl', 'avveraUrl', 'insuranceDriveUrl', 'updatedBy', 'updatedAt'
+          'insideaUrl', 'avveraUrl', 'insuranceDriveUrl',
+          'listinoRevision', 'listinoPublishedLabel', 'listinoPublishedAtIso',
+          'updatedBy', 'updatedAt'
         ])
-        && data.dealershipName is string && data.dealershipName.size() >= 1 && data.dealershipName.size() <= 100
-        && data.stellantisUrl is string && data.stellantisUrl.size() <= 300
-        && data.deutscheBankUrl is string && data.deutscheBankUrl.size() <= 300
-        && data.insideaUrl is string && data.insideaUrl.size() <= 300
-        && (!('avveraUrl' in data) || (data.avveraUrl is string && data.avveraUrl.size() <= 300))
-        && data.insuranceDriveUrl is string && data.insuranceDriveUrl.size() <= 400
+        && isStrRange(data.dealershipName, 1, 100)
+        && isStrMax(data.stellantisUrl, 300)
+        && isStrMax(data.deutscheBankUrl, 300)
+        && isStrMax(data.insideaUrl, 300)
+        && (!('avveraUrl' in data) || isStrMax(data.avveraUrl, 300))
+        && isStrMax(data.insuranceDriveUrl, 400)
+        && (!('listinoRevision' in data) || isStrMax(data.listinoRevision, 64))
+        && (!('listinoPublishedLabel' in data) || isStrMax(data.listinoPublishedLabel, 120))
+        && (!('listinoPublishedAtIso' in data) || isStrMax(data.listinoPublishedAtIso, 40))
         && isValidId(data.updatedBy)
         && data.updatedBy == request.auth.uid
         && data.updatedAt is timestamp;
@@ -1173,28 +1157,25 @@ service cloud.firestore {
       allow get: if isNonBdcActiveSuiteUser() && isValidId(brandId);
       allow list: if isNonBdcActiveSuiteUser() && resource.data.dealershipId == 'gruppo-palmucci';
 
-      allow create: if isSignedIn()
+      allow create, update: if isSignedIn()
         && isValidId(brandId)
         && isValidBrand(incoming())
         && incoming().id == brandId
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && canManageExcelCatalog();
-
-      allow update: if isSignedIn()
-        && isValidId(brandId)
-        && isValidBrand(incoming())
-        && incoming().id == existing().id
-        && incoming().dealershipId == existing().dealershipId
-        && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          canManageExcelCatalog()
-          && incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'accentColor', 'periodLabel', 'sortOrder', 'active',
-            'rowCounts', 'updatedBy', 'updatedByEmail', 'updatedAt'
-          ])
-        );
+          resource == null
+            ? incoming().createdAt == request.time
+            : (
+                incoming().id == existing().id
+                && incoming().dealershipId == existing().dealershipId
+                && incoming().createdAt == existing().createdAt
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'name', 'accentColor', 'periodLabel', 'activePeriodId', 'savedPeriods',
+                  'sortOrder', 'active', 'rowCounts', 'updatedBy', 'updatedByEmail', 'updatedAt'
+                ])
+              )
+        )
+        && canManageExcelCatalog();
 
       allow delete: if isSignedIn() && isValidId(brandId) && canManageExcelCatalog();
 
@@ -1208,39 +1189,62 @@ service cloud.firestore {
           && resource.data.dealershipId == 'gruppo-palmucci'
           && resource.data.brandId == brandId;
 
-        allow create: if isSignedIn()
+        allow create, update: if isSignedIn()
           && isValidId(brandId)
           && formulaId in ['L', 'V', 'D', 'E']
           && isValidFinancingTable(incoming())
           && incoming().brandId == brandId
           && incoming().formula == formulaId
-          && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
+          && (
+            resource == null
+              ? incoming().createdAt == request.time
+              : (
+                  incoming().createdAt == existing().createdAt
+                  && incoming().diff(existing()).affectedKeys().hasOnly([
+                    'periodLabel', 'headers', 'rows', 'rowCount',
+                    'sourceFileName', 'updatedBy', 'updatedAt'
+                  ])
+                )
+          )
           && canManageExcelCatalog()
           && exists(/databases/$(database)/documents/brands/$(brandId));
-
-        allow update: if isSignedIn()
-          && isValidId(brandId)
-          && formulaId in ['L', 'V', 'D', 'E']
-          && isValidFinancingTable(incoming())
-          && incoming().brandId == existing().brandId
-          && incoming().formula == existing().formula
-          && incoming().dealershipId == existing().dealershipId
-          && incoming().createdAt == existing().createdAt
-          && incoming().updatedAt == request.time
-          && exists(/databases/$(database)/documents/brands/$(brandId))
-          && (
-            canManageExcelCatalog()
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'periodLabel', 'headers', 'rows', 'rowCount',
-              'sourceFileName', 'updatedBy', 'updatedAt'
-            ])
-          );
 
         allow delete: if isSignedIn()
           && isValidId(brandId)
           && formulaId in ['L', 'V', 'D', 'E']
           && canManageExcelCatalog();
+      }
+
+      match /period_tables/{tableId} {
+        allow get, delete: if isSignedIn()
+          && isValidId(brandId)
+          && isValidId(tableId)
+          && canManageExcelCatalog()
+          && exists(/databases/$(database)/documents/brands/$(brandId));
+
+        allow list: if false;
+
+        allow create, update: if isSignedIn()
+          && isValidId(brandId)
+          && isValidId(tableId)
+          && isValidFinancingTable(incoming())
+          && incoming().brandId == brandId
+          && incoming().updatedAt == request.time
+          && (
+            resource == null
+              ? incoming().createdAt == request.time
+              : (
+                  incoming().formula == existing().formula
+                  && incoming().createdAt == existing().createdAt
+                  && incoming().diff(existing()).affectedKeys().hasOnly([
+                    'periodLabel', 'headers', 'rows', 'rowCount',
+                    'sourceFileName', 'updatedBy', 'updatedAt'
+                  ])
+                )
+          )
+          && canManageExcelCatalog()
+          && exists(/databases/$(database)/documents/brands/$(brandId));
       }
     }
 
@@ -1248,27 +1252,29 @@ service cloud.firestore {
     // Collection: /settings/{settingId}
     // =========================================================================
     match /settings/{settingId} {
-      allow get: if isNonBdcActiveSuiteUser() && isValidId(settingId) && settingId == 'dealership';
+      allow get: if isNonBdcActiveSuiteUser() && settingId == 'dealership';
       allow list: if false;
 
       allow create: if isSignedIn()
-        && isValidId(settingId)
         && settingId == 'dealership'
         && isValidDealershipSettings(incoming())
         && incoming().updatedAt == request.time
-        && isAdmin();
+        && canManageExcelCatalog();
 
       allow update: if isSignedIn()
-        && isValidId(settingId)
         && settingId == 'dealership'
         && isValidDealershipSettings(incoming())
         && incoming().updatedAt == request.time
         && (
           isAdmin()
-          && incoming().diff(existing()).affectedKeys().hasOnly([
-            'dealershipName', 'stellantisUrl', 'deutscheBankUrl',
-            'insideaUrl', 'avveraUrl', 'insuranceDriveUrl', 'updatedBy', 'updatedAt'
-          ])
+          || (
+            hasUserDoc()
+            && userCanManageExcelCatalog(getUserDoc())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'listinoRevision', 'listinoPublishedLabel', 'listinoPublishedAtIso',
+              'updatedBy', 'updatedAt'
+            ])
+          )
         );
 
       allow delete: if false;
@@ -1281,25 +1287,21 @@ service cloud.firestore {
       allow get: if isNonBdcActiveSuiteUser() && isValidId(settingId) && settingId == 'default';
       allow list: if false;
 
-      allow create: if isSignedIn()
-        && isValidId(settingId)
-        && settingId == 'default'
-        && isValidBuybackClausesSettings(incoming())
-        && incoming().updatedAt == request.time
-        && isAdmin();
-
-      allow update: if isSignedIn()
+      allow create, update: if isSignedIn()
         && isValidId(settingId)
         && settingId == 'default'
         && isValidBuybackClausesSettings(incoming())
         && incoming().updatedAt == request.time
         && isAdmin()
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'costoEccedenzaKm', 'tolleranzaKm', 'sogliaDecadenzaKmPercent', 'giorniPreavviso',
-          'speseVolturaACarico', 'franchigiaDanni', 'penaleMancataManutenzione',
-          'battistradaMinMm', 'manutenzioneReteUfficiale', 'foroCompetente',
-          'clausoleAggiuntive', 'updatedBy', 'updatedAt'
-        ]);
+        && (
+          resource == null
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'costoEccedenzaKm', 'tolleranzaKm', 'sogliaDecadenzaKmPercent', 'giorniPreavviso',
+              'speseVolturaACarico', 'franchigiaDanni', 'penaleMancataManutenzione',
+              'battistradaMinMm', 'manutenzioneReteUfficiale', 'foroCompetente',
+              'clausoleAggiuntive', 'updatedBy', 'updatedAt'
+            ])
+        );
 
       allow delete: if false;
     }
@@ -1315,15 +1317,7 @@ service cloud.firestore {
         && settingId in ['default', 'palmucci_spa_models'];
       allow list: if false;
 
-      allow create: if isSignedIn()
-        && isValidId(settingId)
-        && incoming().updatedAt == request.time
-        && (
-          (settingId == 'default' && isBootstrappedAdmin() && isValidRiepilogoScontiCatalog(incoming()))
-          || (settingId == 'palmucci_spa_models' && canManagePalmucciSpaModels() && isValidPalmucciSpaModelsCatalog(incoming()))
-        );
-
-      allow update: if isSignedIn()
+      allow create, update: if isSignedIn()
         && isValidId(settingId)
         && incoming().updatedAt == request.time
         && (
@@ -1331,18 +1325,24 @@ service cloud.firestore {
             settingId == 'default'
             && isBootstrappedAdmin()
             && isValidRiepilogoScontiCatalog(incoming())
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'finanziariePalmucciSpa', 'finanziarieNuova4m', 'finanziariePalmucciSrl',
-              'serviceGroups', 'cashPackages', 'updatedBy', 'updatedAt'
-            ])
+            && (
+              resource == null
+                || incoming().diff(existing()).affectedKeys().hasOnly([
+                  'finanziariePalmucciSpa', 'finanziarieNuova4m', 'finanziariePalmucciSrl',
+                  'serviceGroups', 'cashPackages', 'updatedBy', 'updatedAt'
+                ])
+            )
           )
           || (
             settingId == 'palmucci_spa_models'
             && canManagePalmucciSpaModels()
             && isValidPalmucciSpaModelsCatalog(incoming())
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'models', 'updatedBy', 'updatedByName', 'updatedAt'
-            ])
+            && (
+              resource == null
+                || incoming().diff(existing()).affectedKeys().hasOnly([
+                  'models', 'updatedBy', 'updatedByName', 'updatedAt'
+                ])
+            )
           )
         );
 
@@ -1352,24 +1352,30 @@ service cloud.firestore {
     // =========================================================================
     // Collection: /whatsapp_confermatori/{side}
     // =========================================================================
+    function canWriteWhatsAppConfermatore(side) {
+      let u = (isSignedIn() && hasUserDoc()) ? getUserDoc() : null;
+      return isBootstrappedAdmin()
+        || (u != null && userDocIsActive(u) && (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+          || userDocHasRole(u, ['admin'])
+          || (side == 'nuovo' && userDocHasRole(u, ['resp_nuovo']) && !userIsNuova4mOnly(u))
+          || (side == 'usato' && ((userDocHasRole(u, ['resp_usato']) && !userIsNuova4mOnly(u)) || userDocHasEmail(u, ['stefano.palmucci@palmucci.it'])))
+          || (side == 'palmucci_commerciali' && userIsPalmucciCommercialCertifier(u) && !userIsNuova4mOnly(u))
+          || (side == 'nuova4m_muffi' && (userDocHasEmail(u, ['maurizio.muffi@nuova4m.it']) || userDocHasRole(u, ['resp_usato_nuova4m'])))
+          || (side == 'nuova4m_parenti' && (userDocHasEmail(u, ['massimiliano.parenti@palmucci.it', 'massimiliano.parenti@nuova4m.it']) || userDocHasRole(u, ['resp_nuovo_nuova4m'])))
+        ));
+    }
+
     match /whatsapp_confermatori/{side} {
       allow get: if isNonBdcActiveSuiteUser()
         && side in ['nuovo', 'usato', 'palmucci_commerciali', 'nuova4m_muffi', 'nuova4m_parenti'];
       allow list: if false;
 
-      allow create, update: if isActiveSuiteUser()
-        && side in ['nuovo', 'usato', 'palmucci_commerciali', 'nuova4m_muffi', 'nuova4m_parenti']
+      allow create, update: if side in ['nuovo', 'usato', 'palmucci_commerciali', 'nuova4m_muffi', 'nuova4m_parenti']
         && isValidApproverWhatsAppContact(incoming(), side)
         && incoming().updatedByUid == request.auth.uid
         && incoming().updatedAt == request.time
-        && (
-          isAdmin()
-          || (side == 'nuovo' && isRespNuovo() && !isNuova4mOnlyUser())
-          || (side == 'usato' && ((isRespUsato() && !isNuova4mOnlyUser()) || isPalmucciTradeInPrimaryCertifier()))
-          || (side == 'palmucci_commerciali' && hasUserDoc() && userIsPalmucciCommercialCertifier(getUserDoc()) && !isNuova4mOnlyUser())
-          || (side == 'nuova4m_muffi' && (isNuova4mPrimaryCertifier() || isRespUsatoNuova4m()))
-          || (side == 'nuova4m_parenti' && (isNuova4mBackupCertifier() || isRespNuovoNuova4m()))
-        );
+        && canWriteWhatsAppConfermatore(side);
 
       allow delete: if isSignedIn() && isAdmin() && side in ['nuovo', 'usato', 'palmucci_commerciali', 'nuova4m_muffi', 'nuova4m_parenti'];
     }
@@ -1497,11 +1503,6 @@ service cloud.firestore {
       return company in ['PALMUCCI SPA', 'NUOVA 4M SRL', 'PALMUCCI SRL'];
     }
 
-    function isPalmucciTradeInPrimaryCertifier() {
-      return isSignedIn()
-        && hasUserDoc()
-        && userDocHasEmail(getUserDoc(), ['stefano.palmucci@palmucci.it']);
-    }
 
     // STRICT BUSINESS RULE:
     // - NUOVA 4M SRL: Maurizio Muffi, Massimiliano Parenti, Resp. Usato Nuova 4M, Resp. Nuovo Nuova 4M.
@@ -3957,48 +3958,47 @@ service cloud.firestore {
 
       allow list: if false;
 
-      allow create: if isSignedIn()
+      allow create, update: if isSignedIn()
         && isValidBackOfficeCatalogId(catalogId)
         && isValidBackOfficeCatalogPayload(incoming(), catalogId)
         && (
-          (
-            canWriteBackOfficeCatalogId(catalogId)
-            && !('fiFinanziarie' in incoming())
-            && !('fiAssicurazioni' in incoming())
-            && !('fiTariffe' in incoming())
-            && !('fiStellantisMultipliers' in incoming())
-          )
-          || (
-            (isAdmin() || isTitolare())
-            && incoming().venditori.size() == 0
-            && incoming().salonisti.size() == 0
-            && incoming().modelli.size() == 0
-          )
-        );
-
-      allow update: if isSignedIn()
-        && isValidBackOfficeCatalogId(catalogId)
-        && isValidBackOfficeCatalogPayload(incoming(), catalogId)
-        && (
-          (
-            canWriteBackOfficeCatalogId(catalogId)
-            && !incoming().diff(existing()).affectedKeys().hasAny(['fiFinanziarie', 'fiAssicurazioni', 'fiTariffe', 'fiStellantisMultipliers'])
-          )
-          || (
-            isAdmin()
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'fiFinanziarie', 'fiAssicurazioni', 'fiTariffe', 'fiStellantisMultipliers',
-              'dailyReportConfigs',
-              'updatedByUid', 'updatedByName', 'updatedAt'
-            ])
-          )
-          || (
-            isTitolare()
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'dailyReportConfigs',
-              'updatedByUid', 'updatedByName', 'updatedAt'
-            ])
-          )
+          resource == null
+            ? (
+                (
+                  canWriteBackOfficeCatalogId(catalogId)
+                  && !('fiFinanziarie' in incoming())
+                  && !('fiAssicurazioni' in incoming())
+                  && !('fiTariffe' in incoming())
+                  && !('fiStellantisMultipliers' in incoming())
+                )
+                || (
+                  (isAdmin() || isTitolare())
+                  && incoming().venditori.size() == 0
+                  && incoming().salonisti.size() == 0
+                  && incoming().modelli.size() == 0
+                )
+              )
+            : (
+                (
+                  canWriteBackOfficeCatalogId(catalogId)
+                  && !incoming().diff(existing()).affectedKeys().hasAny(['fiFinanziarie', 'fiAssicurazioni', 'fiTariffe', 'fiStellantisMultipliers'])
+                )
+                || (
+                  isAdmin()
+                  && incoming().diff(existing()).affectedKeys().hasOnly([
+                    'fiFinanziarie', 'fiAssicurazioni', 'fiTariffe', 'fiStellantisMultipliers',
+                    'dailyReportConfigs',
+                    'updatedByUid', 'updatedByName', 'updatedAt'
+                  ])
+                )
+                || (
+                  isTitolare()
+                  && incoming().diff(existing()).affectedKeys().hasOnly([
+                    'dailyReportConfigs',
+                    'updatedByUid', 'updatedByName', 'updatedAt'
+                  ])
+                )
+              )
         );
 
       allow delete: if false;

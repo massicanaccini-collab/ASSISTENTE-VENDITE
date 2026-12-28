@@ -1,18 +1,23 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Archive,
   ArrowRight,
+  Calendar,
   CheckCircle2,
   ClipboardPaste,
   Download,
+  Eye,
   FileSpreadsheet,
   Link2,
+  Play,
   Plus,
   RefreshCw,
   ShieldCheck,
   Trash2,
   Upload,
   Users,
+  X,
 } from 'lucide-react';
 import {
   BRAND_PRESETS,
@@ -25,16 +30,21 @@ import {
   isUsedBrandId,
 } from '../constants/packages';
 import {
+  activateBrandPeriod,
   deleteBrandAndTables,
+  deleteBrandPeriod,
+  fetchBrandPeriodTables,
   saveDealershipSettings,
   saveFormulaTables,
   seedFiatNovember2026,
   seedUsedNovember2026,
   slugifyBrandId,
+  slugifyPeriodId,
   upsertBrand,
 } from '../services/firestoreService';
 import type {
   BrandDoc,
+  BrandPeriodSummary,
   DealershipCompanyId,
   DealershipSettingsDoc,
   FinancingTableDoc,
@@ -80,7 +90,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   // Import state
   const [targetBrandId, setTargetBrandId] = useState<string>(initialBrandId || brands[0]?.id || '');
-  const [periodLabel, setPeriodLabel] = useState<string>('Dicembre 2026');
+  const [periodLabel, setPeriodLabel] = useState<string>('');
   const [uploadedFileName, setUploadedFileName] = useState<string>('');
   const [parsedSheets, setParsedSheets] = useState<ParsedSheetData[]>([]);
   const [sheetMappings, setSheetMappings] = useState<Record<number, FormulaCode | ''>>({});
@@ -108,6 +118,74 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     null
   );
 
+  // Saved periods management state
+  const [confirmActivatePeriodId, setConfirmActivatePeriodId] = useState<string | null>(null);
+  const [confirmDeletePeriodId, setConfirmDeletePeriodId] = useState<string | null>(null);
+  const [previewPeriodId, setPreviewPeriodId] = useState<string | null>(null);
+  const [previewPeriodLabel, setPreviewPeriodLabel] = useState<string>('');
+  const [previewTables, setPreviewTables] = useState<
+    Partial<Record<FormulaCode, FinancingTableDoc>>
+  >({});
+  const [previewFormula, setPreviewFormula] = useState<FormulaCode>('L');
+  const [previewLoading, setPreviewLoading] = useState(false);
+
+  const lastSyncedBrandIdRef = useRef<string>('');
+
+  const selectedBrand = useMemo(
+    () => brands.find((b) => b.id === targetBrandId) ?? null,
+    [brands, targetBrandId]
+  );
+
+  const selectedActivePeriodId = useMemo(() => {
+    if (!selectedBrand) return '';
+    return selectedBrand.activePeriodId?.trim() || slugifyPeriodId(selectedBrand.periodLabel || '');
+  }, [selectedBrand]);
+
+  const brandPeriods = useMemo(() => {
+    if (!selectedBrand) return [];
+    const saved = Array.isArray(selectedBrand.savedPeriods) ? [...selectedBrand.savedPeriods] : [];
+    const hasActiveInSaved = saved.some((p) => p.id === selectedActivePeriodId);
+    const liveTotal =
+      (selectedBrand.rowCounts?.L ?? 0) +
+      (selectedBrand.rowCounts?.V ?? 0) +
+      (selectedBrand.rowCounts?.D ?? 0) +
+      (selectedBrand.rowCounts?.E ?? 0);
+
+    const list: Array<BrandPeriodSummary & { isActive: boolean; isVirtualLive?: boolean }> =
+      saved.map((p) => ({
+        ...p,
+        isActive: p.id === selectedActivePeriodId,
+      }));
+
+    if (!hasActiveInSaved && liveTotal > 0 && selectedBrand.periodLabel) {
+      list.unshift({
+        id: selectedActivePeriodId,
+        periodLabel: selectedBrand.periodLabel,
+        rowCounts: {
+          L: selectedBrand.rowCounts?.L ?? 0,
+          V: selectedBrand.rowCounts?.V ?? 0,
+          D: selectedBrand.rowCounts?.D ?? 0,
+          E: selectedBrand.rowCounts?.E ?? 0,
+        },
+        sourceFileName: 'Listino operativo corrente',
+        updatedAtIso: '',
+        isActive: true,
+        isVirtualLive: true,
+      });
+    }
+
+    return list.sort((a, b) => {
+      if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
+      return (b.updatedAtIso || '').localeCompare(a.updatedAtIso || '');
+    });
+  }, [selectedBrand, selectedActivePeriodId]);
+
+  const typedPeriodId = useMemo(() => slugifyPeriodId(periodLabel || ''), [periodLabel]);
+  const typedMatchesExistingPeriod = useMemo(() => {
+    if (!periodLabel.trim()) return null;
+    return brandPeriods.find((p) => p.id === typedPeriodId) ?? null;
+  }, [brandPeriods, periodLabel, typedPeriodId]);
+
   useEffect(() => {
     if (initialBrandId && brands.some((b) => b.id === initialBrandId)) {
       setTargetBrandId(initialBrandId);
@@ -117,9 +195,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   }, [initialBrandId, brands, targetBrandId]);
 
   useEffect(() => {
+    if (!targetBrandId || lastSyncedBrandIdRef.current === targetBrandId) return;
     const selected = brands.find((b) => b.id === targetBrandId);
     if (selected?.periodLabel) {
-      setPeriodLabel(selected.periodLabel);
+      lastSyncedBrandIdRef.current = targetBrandId;
+      setPreviewPeriodId(null);
+      setPreviewTables({});
+      setConfirmActivatePeriodId(null);
+      setConfirmDeletePeriodId(null);
     }
   }, [targetBrandId, brands]);
 
@@ -154,9 +237,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
-  const handlePublishExcel = async () => {
+  const handlePublishExcel = async (activateImmediately: boolean) => {
     if (!targetBrandId) {
       setFeedback({ type: 'error', text: 'Seleziona o crea prima un brand.' });
+      return;
+    }
+
+    const cleanPeriod = periodLabel.trim();
+    if (!cleanPeriod) {
+      setFeedback({
+        type: 'error',
+        text: 'Inserisci il nome del listino da caricare (es. Gennaio 2027 oppure Update Gennaio 2027).',
+      });
       return;
     }
 
@@ -183,14 +275,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     try {
       const nextCounts = await saveFormulaTables({
         brandId: targetBrandId,
-        periodLabel,
+        periodLabel: cleanPeriod,
         sourceFileName: uploadedFileName || 'Importazione Excel',
         tables: tablesToSave,
+        activateImmediately,
       });
       const brandName = brands.find((b) => b.id === targetBrandId)?.name || targetBrandId;
       setFeedback({
         type: 'success',
-        text: `Listino ${brandName} (${periodLabel}) pubblicato per tutti i venditori (${mappedCount} formule aggiornate · Lineare ${nextCounts.L}, VGF ${nextCounts.V}, Flex ${nextCounts.D}, Leasing ${nextCounts.E}).`,
+        text: activateImmediately
+          ? `Listino ${brandName} (${cleanPeriod}) attivato e pubblicato per tutti i venditori (${mappedCount} formule · Lineare ${nextCounts.L}, VGF ${nextCounts.V}, Flex ${nextCounts.D}, Leasing ${nextCounts.E}). Il mese precedente è stato salvato in archivio.`
+          : `Listino ${brandName} (${cleanPeriod}) pre-caricato in archivio senza modificare il listino attivo (${mappedCount} formule · Lineare ${nextCounts.L}, VGF ${nextCounts.V}, Flex ${nextCounts.D}, Leasing ${nextCounts.E}). Potrai attivarlo con un clic quando vuoi.`,
       });
       setParsedSheets([]);
       setUploadedFileName('');
@@ -198,7 +293,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Impossibile pubblicare il listino.',
+        text: err instanceof Error ? err.message : 'Impossibile salvare il listino.',
       });
     } finally {
       setBusy(false);
@@ -219,23 +314,34 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setPastePreview(parsed);
   };
 
-  const handlePublishPaste = async () => {
+  const handlePublishPaste = async (activateImmediately: boolean) => {
     if (!targetBrandId || !pastePreview) return;
+    const cleanPeriod = periodLabel.trim();
+    if (!cleanPeriod) {
+      setFeedback({
+        type: 'error',
+        text: 'Inserisci il nome del listino da caricare (es. Gennaio 2027 oppure Update Gennaio 2027).',
+      });
+      return;
+    }
     setBusy(true);
     setFeedback(null);
     try {
       await saveFormulaTables({
         brandId: targetBrandId,
-        periodLabel,
+        periodLabel: cleanPeriod,
         sourceFileName: `Incolla Excel (${FORMULA_META[pasteFormula].shortLabel})`,
         tables: {
           [pasteFormula]: pastePreview,
         },
+        activateImmediately,
       });
       const brandName = brands.find((b) => b.id === targetBrandId)?.name || targetBrandId;
       setFeedback({
         type: 'success',
-        text: `Formula ${FORMULA_META[pasteFormula].label} aggiornata per ${brandName} (${pastePreview.rows.length} righe) e pubblicata per tutti i venditori.`,
+        text: activateImmediately
+          ? `Formula ${FORMULA_META[pasteFormula].label} aggiornata per ${brandName} (${cleanPeriod}, ${pastePreview.rows.length} righe) e pubblicata per tutti i venditori.`
+          : `Formula ${FORMULA_META[pasteFormula].label} salvata in archivio per ${brandName} (${cleanPeriod}, ${pastePreview.rows.length} righe) senza modificare il listino operativo.`,
       });
       setPasteRawText('');
       setPastePreview(null);
@@ -247,6 +353,109 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       });
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleActivateSavedPeriod = async (period: BrandPeriodSummary) => {
+    if (!targetBrandId) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await activateBrandPeriod(targetBrandId, period.id);
+      const brandName = brands.find((b) => b.id === targetBrandId)?.name || targetBrandId;
+      setConfirmActivatePeriodId(null);
+      setFeedback({
+        type: 'success',
+        text: `Listino ${brandName} — "${res.periodLabel}" ora è ATTIVO per tutti i venditori (Lineare ${res.rowCounts.L}, VGF ${res.rowCounts.V}, Flex ${res.rowCounts.D}, Leasing ${res.rowCounts.E}). I listini precedenti restano salvati in archivio e ai venditori è stata inviata la notifica di ricarica pagina.`,
+      });
+      onSelectBrand(targetBrandId);
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Errore durante l’attivazione del listino.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteSavedPeriod = async (period: BrandPeriodSummary) => {
+    if (!targetBrandId) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await deleteBrandPeriod(targetBrandId, period.id);
+      setConfirmDeletePeriodId(null);
+      if (previewPeriodId === period.id) {
+        setPreviewPeriodId(null);
+        setPreviewTables({});
+      }
+      setFeedback({
+        type: 'success',
+        text: `Listino archiviato "${period.periodLabel}" eliminato definitivamente.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Errore durante l’eliminazione del periodo.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTogglePreviewPeriod = async (
+    period: BrandPeriodSummary & { isActive: boolean; isVirtualLive?: boolean }
+  ) => {
+    if (!targetBrandId) return;
+    if (previewPeriodId === period.id) {
+      setPreviewPeriodId(null);
+      setPreviewTables({});
+      return;
+    }
+    setPreviewLoading(true);
+    setPreviewPeriodId(period.id);
+    setPreviewPeriodLabel(period.periodLabel);
+    setFeedback(null);
+    try {
+      let loaded: Partial<Record<FormulaCode, FinancingTableDoc>> = {};
+      if (period.isActive && targetBrandId === initialBrandId && Object.keys(currentBrandTables).length > 0) {
+        loaded = currentBrandTables;
+      } else {
+        loaded = await fetchBrandPeriodTables(targetBrandId, period.id);
+      }
+      setPreviewTables(loaded);
+      const firstFormula = FORMULA_ORDER.find((code) => (loaded[code]?.rows?.length ?? 0) > 0) || 'L';
+      setPreviewFormula(firstFormula);
+    } catch (err) {
+      setPreviewPeriodId(null);
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Impossibile caricare l’anteprima del periodo.',
+      });
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const handleExportSavedPeriod = async (
+    period: BrandPeriodSummary & { isActive: boolean; isVirtualLive?: boolean }
+  ) => {
+    if (!targetBrandId) return;
+    const brandName = selectedBrand?.name || targetBrandId;
+    try {
+      let tables: Partial<Record<FormulaCode, FinancingTableDoc>> = {};
+      if (period.isActive && targetBrandId === initialBrandId && Object.keys(currentBrandTables).length > 0) {
+        tables = currentBrandTables;
+      } else {
+        tables = await fetchBrandPeriodTables(targetBrandId, period.id);
+      }
+      exportBrandToExcel(brandName, period.periodLabel, tables);
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Impossibile esportare il file Excel del periodo.',
+      });
     }
   };
 
@@ -386,14 +595,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <div>
             <div className="flex items-center gap-2 text-xs font-bold text-emerald-700 mb-1">
               <ShieldCheck className="w-4 h-4" />
-              <span>Area Gestione Listini Excel · {currentUserEmail}</span>
+              <span>Assistente Vendite · {currentUserEmail}</span>
             </div>
             <h1 className="font-display text-2xl font-extrabold text-[#0B1F42] tracking-tight">
-              Aggiornamento Excel e Gestione Brand
+              Caricamento Listini
             </h1>
             <p className="text-xs text-slate-500 mt-1">
-              Carica i file Excel mensili e gestisci i marchi della concessionaria. Ogni
-              pubblicazione aggiorna in tempo reale i listini per tutti i venditori abilitati.
+              Seleziona un brand per caricare un nuovo listino mensile o un aggiornamento
+              inframensile (es. Gennaio 2027, Update Gennaio 2027) e cambiarlo anche per un singolo
+              brand senza sostituire i listini precedenti.
             </p>
           </div>
 
@@ -466,7 +676,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             }`}
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
-            Importa Excel Mensile
+            Caricamento Listini
           </button>
           <button
             type="button"
@@ -548,293 +758,710 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
             ) : (
               <>
-                {/* Brand & Period Selector */}
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end p-4 rounded-xl border border-slate-200 bg-[#F8FAFC]">
-                  <div className="md:col-span-4">
-                    <label className="block text-xs font-semibold text-[#0B1F42] mb-1.5">
-                      Brand da aggiornare
-                    </label>
-                    <select
-                      value={targetBrandId}
-                      onChange={(e) => {
-                        setTargetBrandId(e.target.value);
-                        onSelectBrand(e.target.value);
-                      }}
-                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#0B1F42]"
-                    >
-                      {brands.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.name} ({b.periodLabel})
-                        </option>
-                      ))}
-                    </select>
+                {/* 1. SELEZIONE BRAND (singolo brand per caricamento mensile o inframensile) */}
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="font-display text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                      1. Scegli il Brand
+                    </h2>
+                    <span className="text-[11px] text-slate-500">
+                      Clicca un brand per caricare un nuovo listino o cambiare quello attivo solo per quel marchio
+                    </span>
                   </div>
 
-                  <div className="md:col-span-4">
-                    <label className="block text-xs font-semibold text-[#0B1F42] mb-1.5">
-                      Mese / Periodo di validità
-                    </label>
-                    <input
-                      type="text"
-                      value={periodLabel}
-                      onChange={(e) => setPeriodLabel(e.target.value)}
-                      maxLength={60}
-                      placeholder="Es. Dicembre 2026"
-                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#0B1F42]"
-                    />
-                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
+                    {brands.map((b) => {
+                      const isSelected = b.id === targetBrandId;
+                      const savedCount = Array.isArray(b.savedPeriods) ? b.savedPeriods.length : 0;
+                      const liveRows =
+                        (b.rowCounts?.L ?? 0) +
+                        (b.rowCounts?.V ?? 0) +
+                        (b.rowCounts?.D ?? 0) +
+                        (b.rowCounts?.E ?? 0);
+                      const countBadge = Math.max(savedCount, liveRows > 0 ? 1 : 0);
 
-                  <div className="md:col-span-4 flex justify-start md:justify-end">
-                    <button
-                      type="button"
-                      onClick={handleExportTemplate}
-                      className="inline-flex items-center gap-2 px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      Scarica Excel Template (.xlsx)
-                    </button>
-                  </div>
-                </div>
-
-                {/* Mode Switch */}
-                <div className="flex items-center gap-5 border-b border-slate-200">
-                  <button
-                    type="button"
-                    onClick={() => setImportMode('excel')}
-                    className={`pb-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
-                      importMode === 'excel'
-                        ? 'border-[#B00014] text-[#B00014]'
-                        : 'border-transparent text-slate-500 hover:text-slate-900'
-                    }`}
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    Carica File Excel (.xlsx / .xls / .csv)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setImportMode('paste')}
-                    className={`pb-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
-                      importMode === 'paste'
-                        ? 'border-[#B00014] text-[#B00014]'
-                        : 'border-transparent text-slate-500 hover:text-slate-900'
-                    }`}
-                  >
-                    <ClipboardPaste className="w-3.5 h-3.5" />
-                    Incolla direttamente da Excel (singola formula)
-                  </button>
-                </div>
-
-                {importMode === 'excel' ? (
-                  <div className="space-y-5">
-                    <label
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        const file = e.dataTransfer.files?.[0] ?? null;
-                        void handleFileChange(file);
-                      }}
-                      className="block border-2 border-dashed border-slate-300 hover:border-[#0B1F42] rounded-xl p-8 text-center bg-[#F8FAFC] cursor-pointer transition-colors"
-                    >
-                      <input
-                        type="file"
-                        accept=".xlsx,.xls,.csv"
-                        className="sr-only"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0] ?? null;
-                          void handleFileChange(file);
-                          e.target.value = '';
-                        }}
-                      />
-                      <FileSpreadsheet className="w-9 h-9 text-[#0B1F42]/70 mx-auto mb-3" />
-                      <p className="font-display font-bold text-sm text-[#0B1F42]">
-                        Trascina qui il file Excel mensile oppure clicca per selezionarlo
-                      </p>
-                      <p className="text-xs text-slate-500 mt-1 max-w-lg mx-auto">
-                        Supporta <span className="font-mono">.xlsx</span>,{' '}
-                        <span className="font-mono">.xls</span> e{' '}
-                        <span className="font-mono">.csv</span>. I fogli chiamati{' '}
-                        <strong>LINEARE</strong>, <strong>VGF / VALORE</strong>,{' '}
-                        <strong>FLEX / STEPS</strong> e <strong>LEASING</strong> vengono associati
-                        automaticamente.
-                      </p>
-                    </label>
-
-                    {parsedSheets.length > 0 && (
-                      <div className="space-y-4">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                          <div>
-                            <h3 className="font-display font-bold text-sm text-[#0B1F42]">
-                              Anteprima fogli rilevati · {uploadedFileName}
-                            </h3>
-                            <p className="text-xs text-slate-500">
-                              Verifica l’associazione tra ciascun foglio e la formula sul portale.
-                            </p>
+                      return (
+                        <button
+                          key={b.id}
+                          type="button"
+                          onClick={() => {
+                            setTargetBrandId(b.id);
+                            onSelectBrand(b.id);
+                            setParsedSheets([]);
+                            setUploadedFileName('');
+                            setFeedback(null);
+                          }}
+                          className={`text-left p-3 rounded-xl border transition-all cursor-pointer flex flex-col justify-between gap-2 ${
+                            isSelected
+                              ? 'bg-[#0B1F42]/[0.04] border-[#0B1F42] ring-2 ring-[#0B1F42]/20 shadow-xs'
+                              : 'bg-white border-slate-200 hover:border-slate-400 hover:bg-slate-50/70'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <BrandLogo
+                              brandId={b.id}
+                              brandName={b.name}
+                              accentColor={b.accentColor}
+                              size="sm"
+                            />
+                            {countBadge > 0 && (
+                              <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-600 shrink-0">
+                                {countBadge} {countBadge === 1 ? 'listino' : 'listini'}
+                              </span>
+                            )}
                           </div>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={handlePublishExcel}
-                            className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#B00014] hover:bg-[#930011] disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-                          >
-                            <Upload className="w-3.5 h-3.5" />
-                            {busy ? 'Pubblicazione in corso...' : 'Pubblica Listino sul Portale'}
-                          </button>
+                          <div className="min-w-0">
+                            <div className="font-display font-extrabold text-xs text-[#0B1F42] truncate">
+                              {b.name}
+                            </div>
+                            <div className="text-[11px] font-semibold text-emerald-800 truncate mt-0.5">
+                              Attivo: {b.periodLabel}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 2. UNICO CAMPO CARICAMENTO LISTINI PER IL BRAND SELEZIONATO */}
+                {selectedBrand && (
+                  <div className="border border-slate-200 rounded-xl bg-white overflow-hidden shadow-xs">
+                    <div className="px-4 py-3.5 bg-[#0B1F42] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="bg-white rounded-lg p-1 shrink-0">
+                          <BrandLogo
+                            brandId={selectedBrand.id}
+                            brandName={selectedBrand.name}
+                            accentColor={selectedBrand.accentColor}
+                            size="sm"
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="font-display font-extrabold text-sm sm:text-base tracking-tight truncate">
+                            Caricamento Listini · {selectedBrand.name}
+                          </h3>
+                          <div className="text-[11px] text-emerald-300 font-semibold mt-0.5">
+                            Listino attivo ora ai venditori: {selectedBrand.periodLabel}
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleExportTemplate}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap self-start sm:self-auto"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Template (.xlsx)
+                      </button>
+                    </div>
+
+                    <div className="p-4 sm:p-5 space-y-4 bg-[#F8FAFC] border-b border-slate-200">
+                      <div>
+                        <label className="block text-xs font-extrabold uppercase tracking-wider text-[#0B1F42] mb-1.5">
+                          Caricamento Listini — Nome del nuovo listino per {selectedBrand.name}
+                        </label>
+                        <div className="relative max-w-xl">
+                          <input
+                            type="text"
+                            value={periodLabel}
+                            onChange={(e) => setPeriodLabel(e.target.value)}
+                            maxLength={60}
+                            placeholder="Es. Gennaio 2027 oppure Update Gennaio 2027"
+                            className="w-full px-3.5 py-2.5 pr-9 text-sm font-semibold bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0B1F42] focus:ring-2 focus:ring-[#0B1F42]/15"
+                          />
+                          {periodLabel && (
+                            <button
+                              type="button"
+                              onClick={() => setPeriodLabel('')}
+                              title="Pulisci nome"
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
 
-                        <div className="space-y-3">
-                          {parsedSheets.map((sheet, idx) => (
-                            <div
-                              key={`${sheet.sheetName}-${idx}`}
-                              className="border border-slate-200 rounded-xl p-4 bg-white"
-                            >
-                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-                                <div>
-                                  <span className="font-display font-bold text-sm text-[#0B1F42]">
-                                    Foglio: {sheet.sheetName}
-                                  </span>
-                                  <span className="text-xs text-slate-500 ml-3 tabular-nums">
-                                    {sheet.rows.length} righe · {sheet.headers.length} colonne
-                                  </span>
-                                </div>
+                        <div className="mt-2 text-[11px]">
+                          {!periodLabel.trim() ? (
+                            <span className="text-slate-600">
+                              Puoi caricare un nuovo mese oppure un aggiornamento a metà mese (es.{' '}
+                              <strong>Gennaio 2027</strong>, <strong>Update Gennaio 2027</strong>,{' '}
+                              <strong>Update 15 Gennaio 2027</strong>). I listini precedenti di{' '}
+                              <strong>{selectedBrand.name}</strong> non vengono mai cancellati.
+                            </span>
+                          ) : typedMatchesExistingPeriod ? (
+                            <span className="text-amber-900 font-semibold flex items-center gap-1.5">
+                              <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                              Esiste già &ldquo;{typedMatchesExistingPeriod.periodLabel}&rdquo; per{' '}
+                              {selectedBrand.name}: se vuoi tenere il vecchio listino intatto e
+                              aggiungere un aggiornamento, usa un nome nuovo (es. Update{' '}
+                              {typedMatchesExistingPeriod.periodLabel}).
+                            </span>
+                          ) : (
+                            <span className="text-emerald-800 font-semibold flex items-center gap-1.5">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                              Nuovo listino &ldquo;{periodLabel.trim()}&rdquo; per{' '}
+                              {selectedBrand.name}: verrà salvato senza sostituire &ldquo;
+                              {selectedBrand.periodLabel}&rdquo; né gli altri listini in archivio.
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
 
-                                <div className="flex items-center gap-2">
-                                  <label className="text-xs font-medium text-slate-600 whitespace-nowrap">
-                                    Destinazione:
-                                  </label>
-                                  <select
-                                    value={sheetMappings[idx] ?? ''}
-                                    onChange={(e) =>
-                                      setSheetMappings((prev) => ({
-                                        ...prev,
-                                        [idx]: e.target.value as FormulaCode | '',
-                                      }))
-                                    }
-                                    className="px-2.5 py-1.5 text-xs font-semibold bg-[#F8FAFC] border border-slate-300 rounded-md text-slate-900"
+                    {/* Caricamento File Excel o Incolla da Excel direttamente dentro il riquadro Caricamento Listini */}
+                    <div className="p-4 sm:p-5 space-y-5 bg-white">
+                      <div className="flex items-center gap-5 border-b border-slate-200">
+                        <button
+                          type="button"
+                          onClick={() => setImportMode('excel')}
+                          className={`pb-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                            importMode === 'excel'
+                              ? 'border-[#B00014] text-[#B00014]'
+                              : 'border-transparent text-slate-500 hover:text-slate-900'
+                          }`}
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                          Carica File Excel (.xlsx / .xls / .csv)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setImportMode('paste')}
+                          className={`pb-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                            importMode === 'paste'
+                              ? 'border-[#B00014] text-[#B00014]'
+                              : 'border-transparent text-slate-500 hover:text-slate-900'
+                          }`}
+                        >
+                          <ClipboardPaste className="w-3.5 h-3.5" />
+                          Incolla direttamente da Excel (singola formula)
+                        </button>
+                      </div>
+
+                      {importMode === 'excel' ? (
+                        <div className="space-y-5">
+                          <label
+                            onDragOver={(e) => e.preventDefault()}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              const file = e.dataTransfer.files?.[0] ?? null;
+                              void handleFileChange(file);
+                            }}
+                            className="block border-2 border-dashed border-slate-300 hover:border-[#0B1F42] rounded-xl p-7 text-center bg-[#F8FAFC] cursor-pointer transition-colors"
+                          >
+                            <input
+                              type="file"
+                              accept=".xlsx,.xls,.csv"
+                              className="sr-only"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0] ?? null;
+                                void handleFileChange(file);
+                                e.target.value = '';
+                              }}
+                            />
+                            <FileSpreadsheet className="w-9 h-9 text-[#0B1F42]/70 mx-auto mb-2.5" />
+                            <p className="font-display font-bold text-sm text-[#0B1F42]">
+                              Trascina qui il file Excel di {selectedBrand.name} oppure clicca per selezionarlo
+                            </p>
+                            <p className="text-xs text-slate-500 mt-1 max-w-lg mx-auto">
+                              Supporta <span className="font-mono">.xlsx</span>,{' '}
+                              <span className="font-mono">.xls</span> e{' '}
+                              <span className="font-mono">.csv</span>. I fogli chiamati{' '}
+                              <strong>LINEARE</strong>, <strong>VGF / VALORE</strong>,{' '}
+                              <strong>FLEX / STEPS</strong> e <strong>LEASING</strong> vengono
+                              associati automaticamente.
+                            </p>
+                          </label>
+
+                          {parsedSheets.length > 0 && (
+                            <div className="space-y-4">
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div>
+                                  <h4 className="font-display font-bold text-sm text-[#0B1F42]">
+                                    Anteprima fogli rilevati · {uploadedFileName}
+                                  </h4>
+                                  <p className="text-xs text-slate-500">
+                                    Verifica l’associazione tra ciascun foglio e la formula sul portale.
+                                  </p>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handlePublishExcel(false)}
+                                    className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0B1F42] hover:bg-[#132E5E] disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
                                   >
-                                    <option value="">-- Ignora questo foglio --</option>
-                                    {FORMULA_ORDER.map((code) => (
-                                      <option key={code} value={code}>
-                                        {FORMULA_META[code].label}
-                                      </option>
-                                    ))}
-                                  </select>
+                                    <Archive className="w-3.5 h-3.5" />
+                                    {busy ? 'Salvataggio...' : 'Salva in Archivio (Non ancora attivo)'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handlePublishExcel(true)}
+                                    className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#B00014] hover:bg-[#930011] disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                                  >
+                                    <Upload className="w-3.5 h-3.5" />
+                                    {busy
+                                      ? 'Pubblicazione...'
+                                      : `Pubblica e Attiva Subito per ${selectedBrand.name}`}
+                                  </button>
                                 </div>
                               </div>
 
-                              {sheet.rows.length > 0 && (
-                                <div className="mt-3 overflow-x-auto">
-                                  <table className="w-full text-[11px] border-collapse">
-                                    <thead>
-                                      <tr className="bg-slate-100 text-slate-700">
-                                        {sheet.headers.slice(0, 8).map((h, i) => (
-                                          <th
-                                            key={i}
-                                            className="py-1.5 px-2 text-left font-semibold whitespace-nowrap border-b border-slate-200"
-                                          >
-                                            {h}
-                                          </th>
-                                        ))}
-                                        {sheet.headers.length > 8 && (
-                                          <th className="py-1.5 px-2 text-left text-slate-400 border-b border-slate-200">
-                                            +{sheet.headers.length - 8} colonne
-                                          </th>
-                                        )}
-                                      </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-slate-100">
-                                      {sheet.rows.slice(0, 3).map((r, rIdx) => (
-                                        <tr key={rIdx}>
-                                          {sheet.headers.slice(0, 8).map((_, cIdx) => (
-                                            <td
-                                              key={cIdx}
-                                              className="py-1.5 px-2 text-slate-700 whitespace-nowrap"
-                                            >
-                                              {r[String(cIdx)] || '-'}
-                                            </td>
+                              <div className="space-y-3">
+                                {parsedSheets.map((sheet, idx) => (
+                                  <div
+                                    key={`${sheet.sheetName}-${idx}`}
+                                    className="border border-slate-200 rounded-xl p-4 bg-white"
+                                  >
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                                      <div>
+                                        <span className="font-display font-bold text-sm text-[#0B1F42]">
+                                          Foglio: {sheet.sheetName}
+                                        </span>
+                                        <span className="text-xs text-slate-500 ml-3 tabular-nums">
+                                          {sheet.rows.length} righe · {sheet.headers.length} colonne
+                                        </span>
+                                      </div>
+
+                                      <div className="flex items-center gap-2">
+                                        <label className="text-xs font-medium text-slate-600 whitespace-nowrap">
+                                          Destinazione:
+                                        </label>
+                                        <select
+                                          value={sheetMappings[idx] ?? ''}
+                                          onChange={(e) =>
+                                            setSheetMappings((prev) => ({
+                                              ...prev,
+                                              [idx]: e.target.value as FormulaCode | '',
+                                            }))
+                                          }
+                                          className="px-2.5 py-1.5 text-xs font-semibold bg-[#F8FAFC] border border-slate-300 rounded-md text-slate-900"
+                                        >
+                                          <option value="">-- Ignora questo foglio --</option>
+                                          {FORMULA_ORDER.map((code) => (
+                                            <option key={code} value={code}>
+                                              {FORMULA_META[code].label}
+                                            </option>
                                           ))}
-                                          {sheet.headers.length > 8 && (
-                                            <td className="py-1.5 px-2 text-slate-400">…</td>
-                                          )}
-                                        </tr>
-                                      ))}
-                                    </tbody>
-                                  </table>
-                                </div>
-                              )}
+                                        </select>
+                                      </div>
+                                    </div>
+
+                                    {sheet.rows.length > 0 && (
+                                      <div className="mt-3 overflow-x-auto">
+                                        <table className="w-full text-[11px] border-collapse">
+                                          <thead>
+                                            <tr className="bg-slate-100 text-slate-700">
+                                              {sheet.headers.slice(0, 8).map((h, i) => (
+                                                <th
+                                                  key={i}
+                                                  className="py-1.5 px-2 text-left font-semibold whitespace-nowrap border-b border-slate-200"
+                                                >
+                                                  {h}
+                                                </th>
+                                              ))}
+                                              {sheet.headers.length > 8 && (
+                                                <th className="py-1.5 px-2 text-left text-slate-400 border-b border-slate-200">
+                                                  +{sheet.headers.length - 8} colonne
+                                                </th>
+                                              )}
+                                            </tr>
+                                          </thead>
+                                          <tbody className="divide-y divide-slate-100">
+                                            {sheet.rows.slice(0, 3).map((r, rIdx) => (
+                                              <tr key={rIdx}>
+                                                {sheet.headers.slice(0, 8).map((_, cIdx) => (
+                                                  <td
+                                                    key={cIdx}
+                                                    className="py-1.5 px-2 text-slate-700 whitespace-nowrap"
+                                                  >
+                                                    {r[String(cIdx)] || '-'}
+                                                  </td>
+                                                ))}
+                                                {sheet.headers.length > 8 && (
+                                                  <td className="py-1.5 px-2 text-slate-400">…</td>
+                                                )}
+                                              </tr>
+                                            ))}
+                                          </tbody>
+                                        </table>
+                                      </div>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
                             </div>
-                          ))}
+                          )}
                         </div>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-xs font-semibold text-[#0B1F42] mb-1.5">
-                          Formula di destinazione
-                        </label>
-                        <select
-                          value={pasteFormula}
-                          onChange={(e) => setPasteFormula(e.target.value as FormulaCode)}
-                          className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900"
-                        >
-                          {FORMULA_ORDER.map((code) => (
-                            <option key={code} value={code}>
-                              {FORMULA_META[code].label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
+                      ) : (
+                        <div className="space-y-4">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                              <label className="block text-xs font-semibold text-[#0B1F42] mb-1.5">
+                                Formula di destinazione
+                              </label>
+                              <select
+                                value={pasteFormula}
+                                onChange={(e) => setPasteFormula(e.target.value as FormulaCode)}
+                                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900"
+                              >
+                                {FORMULA_ORDER.map((code) => (
+                                  <option key={code} value={code}>
+                                    {FORMULA_META[code].label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
 
-                    <div>
-                      <label className="block text-xs font-semibold text-[#0B1F42] mb-1.5">
-                        Copia le celle da Excel (inclusa riga intestazione) e incollale qui
-                      </label>
-                      <textarea
-                        rows={7}
-                        value={pasteRawText}
-                        onChange={(e) => {
-                          setPasteRawText(e.target.value);
-                          setPastePreview(null);
-                        }}
-                        placeholder="MODELLO	RANGE	TIPO	DURATA	FINANZIARIA	..."
-                        className="w-full p-3 font-mono text-xs bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-[#0B1F42]"
-                      />
-                    </div>
+                          <div>
+                            <label className="block text-xs font-semibold text-[#0B1F42] mb-1.5">
+                              Copia le celle da Excel (inclusa riga intestazione) e incollale qui
+                            </label>
+                            <textarea
+                              rows={7}
+                              value={pasteRawText}
+                              onChange={(e) => {
+                                setPasteRawText(e.target.value);
+                                setPastePreview(null);
+                              }}
+                              placeholder="MODELLO	RANGE	TIPO	DURATA	FINANZIARIA	..."
+                              className="w-full p-3 font-mono text-xs bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-[#0B1F42]"
+                            />
+                          </div>
 
-                    <div className="flex flex-wrap items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={handleAnalyzePaste}
-                        className="px-4 py-2 bg-[#0B1F42] hover:bg-[#132E5E] text-white text-xs font-semibold rounded-lg cursor-pointer"
-                      >
-                        Verifica dati incollati
-                      </button>
+                          <div className="flex flex-wrap items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={handleAnalyzePaste}
+                              className="px-4 py-2 bg-[#0B1F42] hover:bg-[#132E5E] text-white text-xs font-semibold rounded-lg cursor-pointer"
+                            >
+                              Verifica dati incollati
+                            </button>
 
-                      {pastePreview && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={handlePublishPaste}
-                          className="px-4 py-2 bg-[#B00014] hover:bg-[#930011] disabled:opacity-60 text-white text-xs font-semibold rounded-lg cursor-pointer"
-                        >
-                          {busy
-                            ? 'Salvataggio...'
-                            : `Pubblica ${pastePreview.rows.length} righe su ${FORMULA_META[pasteFormula].shortLabel}`}
-                        </button>
+                            {pastePreview && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handlePublishPaste(false)}
+                                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0B1F42] hover:bg-[#132E5E] disabled:opacity-60 text-white text-xs font-semibold rounded-lg cursor-pointer"
+                                >
+                                  <Archive className="w-3.5 h-3.5" />
+                                  {busy
+                                    ? 'Salvataggio...'
+                                    : `Salva in Archivio (${pastePreview.rows.length} righe)`}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handlePublishPaste(true)}
+                                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#B00014] hover:bg-[#930011] disabled:opacity-60 text-white text-xs font-semibold rounded-lg cursor-pointer"
+                                >
+                                  <Upload className="w-3.5 h-3.5" />
+                                  {busy
+                                    ? 'Salvataggio...'
+                                    : `Pubblica e Attiva Subito (${FORMULA_META[pasteFormula].shortLabel})`}
+                                </button>
+                              </>
+                            )}
+                          </div>
+
+                          {pastePreview && (
+                            <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
+                              Rilevate <strong>{pastePreview.rows.length}</strong> righe valide e{' '}
+                              <strong>{pastePreview.headers.length}</strong> colonne (
+                              {pastePreview.headers.slice(0, 5).join(', ')}
+                              {pastePreview.headers.length > 5 ? '…' : ''}).
+                            </div>
+                          )}
+                        </div>
                       )}
                     </div>
+                  </div>
+                )}
 
-                    {pastePreview && (
-                      <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
-                        Rilevate <strong>{pastePreview.rows.length}</strong> righe valide e{' '}
-                        <strong>{pastePreview.headers.length}</strong> colonne (
-                        {pastePreview.headers.slice(0, 5).join(', ')}
-                        {pastePreview.headers.length > 5 ? '…' : ''}).
+                {/* 3. STORICO LISTINI SALVATI DEL SINGOLO BRAND (cambio rapido senza perdere i vecchi) */}
+                {selectedBrand && brandPeriods.length > 0 && (
+                  <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
+                    <div className="px-4 py-3 bg-[#F8FAFC] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Calendar className="w-4 h-4 text-[#0B1F42]" />
+                        <h3 className="font-display font-bold text-xs uppercase tracking-wider text-[#0B1F42]">
+                          Listini Salvati · {selectedBrand.name}
+                        </h3>
+                        <span className="font-mono text-[11px] font-bold text-slate-500">
+                          ({brandPeriods.length} {brandPeriods.length === 1 ? 'listino' : 'listini'})
+                        </span>
                       </div>
-                    )}
+                      <span className="text-[11px] text-slate-500">
+                        Puoi attivare qualsiasi listino per <strong>{selectedBrand.name}</strong> in qualsiasi momento
+                      </span>
+                    </div>
+
+                    <div className="divide-y divide-slate-200">
+                      {brandPeriods.map((period) => {
+                        const isConfirmingActivate = confirmActivatePeriodId === period.id;
+                        const isConfirmingDelete = confirmDeletePeriodId === period.id;
+                        const isPreviewing = previewPeriodId === period.id;
+                        const totalRows =
+                          (period.rowCounts?.L ?? 0) +
+                          (period.rowCounts?.V ?? 0) +
+                          (period.rowCounts?.D ?? 0) +
+                          (period.rowCounts?.E ?? 0);
+                        const updatedLabel = period.updatedAtIso
+                          ? new Date(period.updatedAtIso).toLocaleDateString('it-IT', {
+                              day: '2-digit',
+                              month: '2-digit',
+                              year: 'numeric',
+                            })
+                          : '';
+
+                        return (
+                          <div key={period.id} className="p-3.5 sm:px-4 space-y-3">
+                            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-display font-extrabold text-sm text-[#0B1F42]">
+                                    {period.periodLabel}
+                                  </span>
+                                  {period.isActive ? (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">
+                                      <CheckCircle2 className="w-3 h-3" />
+                                      Attivo ai venditori
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-extrabold uppercase tracking-wider text-amber-900">
+                                      <Archive className="w-3 h-3" />
+                                      In archivio · Pronto
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 font-mono tabular-nums">
+                                  <span>
+                                    Tot. <strong className="text-slate-900">{totalRows}</strong> righe
+                                  </span>
+                                  <span>L: {period.rowCounts?.L ?? 0}</span>
+                                  <span>VGF: {period.rowCounts?.V ?? 0}</span>
+                                  <span>Flex: {period.rowCounts?.D ?? 0}</span>
+                                  <span>Leasing: {period.rowCounts?.E ?? 0}</span>
+                                  {period.sourceFileName && (
+                                    <span className="font-sans text-slate-400 truncate max-w-[240px]">
+                                      · {period.sourceFileName}
+                                    </span>
+                                  )}
+                                  {updatedLabel && (
+                                    <span className="font-sans text-slate-400">
+                                      · Agg. {updatedLabel}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleTogglePreviewPeriod(period)}
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+                                    isPreviewing
+                                      ? 'bg-[#0B1F42] text-white border-[#0B1F42]'
+                                      : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
+                                  }`}
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                  {isPreviewing ? 'Chiudi Anteprima' : 'Anteprima'}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleExportSavedPeriod(period)}
+                                  title="Scarica Excel di questo listino"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold transition-colors cursor-pointer"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                  Excel
+                                </button>
+
+                                {!period.isActive && (
+                                  <>
+                                    {isConfirmingActivate ? (
+                                      <div className="inline-flex items-center gap-1.5 bg-emerald-50 border border-emerald-300 rounded-lg px-2 py-1">
+                                        <span className="text-[11px] font-bold text-emerald-900">
+                                          Attivare?
+                                        </span>
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() => void handleActivateSavedPeriod(period)}
+                                          className="px-2 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold cursor-pointer"
+                                        >
+                                          Sì, Attiva
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() => setConfirmActivatePeriodId(null)}
+                                          className="px-2 py-1 rounded bg-white border border-slate-300 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                                        >
+                                          Annulla
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => {
+                                          setConfirmDeletePeriodId(null);
+                                          setConfirmActivatePeriodId(period.id);
+                                        }}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                                      >
+                                        <Play className="w-3 h-3" />
+                                        Attiva per {selectedBrand.name}
+                                      </button>
+                                    )}
+
+                                    {isConfirmingDelete ? (
+                                      <div className="inline-flex items-center gap-1.5 bg-red-50 border border-red-200 rounded-lg px-2 py-1">
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() => void handleDeleteSavedPeriod(period)}
+                                          className="px-2 py-1 rounded bg-[#B00014] hover:bg-[#930011] text-white text-[11px] font-bold cursor-pointer"
+                                        >
+                                          Conferma Elimina
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() => setConfirmDeletePeriodId(null)}
+                                          className="p-1 text-slate-500 hover:text-slate-800 cursor-pointer"
+                                          title="Annulla"
+                                        >
+                                          <X className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => {
+                                          setConfirmActivatePeriodId(null);
+                                          setConfirmDeletePeriodId(period.id);
+                                        }}
+                                        title={`Elimina ${period.periodLabel}`}
+                                        className="p-1.5 text-slate-400 hover:text-[#B00014] rounded-lg border border-transparent hover:border-red-200 hover:bg-red-50 transition-colors cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            </div>
+
+                            {isPreviewing && (
+                              <div className="rounded-lg border border-slate-200 bg-[#F8FAFC] p-3 space-y-2.5">
+                                {previewLoading ? (
+                                  <div className="text-xs text-slate-500 py-3 text-center">
+                                    Caricamento anteprima {previewPeriodLabel}...
+                                  </div>
+                                ) : (
+                                  <>
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        {FORMULA_ORDER.map((code) => {
+                                          const tbl = previewTables[code];
+                                          const count = tbl?.rows?.length ?? 0;
+                                          return (
+                                            <button
+                                              key={code}
+                                              type="button"
+                                              onClick={() => setPreviewFormula(code)}
+                                              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer border transition-colors ${
+                                                previewFormula === code
+                                                  ? 'bg-[#0B1F42] text-white border-[#0B1F42]'
+                                                  : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
+                                              }`}
+                                            >
+                                              {FORMULA_META[code].shortLabel} ({count})
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                      <span className="text-[11px] text-slate-500">
+                                        Prime 6 righe di anteprima
+                                      </span>
+                                    </div>
+
+                                    {previewTables[previewFormula] &&
+                                    previewTables[previewFormula]!.rows.length > 0 ? (
+                                      <div className="overflow-x-auto bg-white border border-slate-200 rounded-lg">
+                                        <table className="w-full text-[11px] border-collapse">
+                                          <thead>
+                                            <tr className="bg-slate-100 text-slate-700">
+                                              {previewTables[previewFormula]!.headers
+                                                .slice(0, 8)
+                                                .map((h, i) => (
+                                                  <th
+                                                    key={i}
+                                                    className="py-1.5 px-2 text-left font-semibold whitespace-nowrap border-b border-slate-200"
+                                                  >
+                                                    {h}
+                                                  </th>
+                                                ))}
+                                              {previewTables[previewFormula]!.headers.length > 8 && (
+                                                <th className="py-1.5 px-2 text-left text-slate-400 border-b border-slate-200">
+                                                  +{previewTables[previewFormula]!.headers.length - 8}
+                                                </th>
+                                              )}
+                                            </tr>
+                                          </thead>
+                                          <tbody className="divide-y divide-slate-100">
+                                            {previewTables[previewFormula]!.rows
+                                              .slice(0, 6)
+                                              .map((r, rIdx) => (
+                                                <tr key={rIdx}>
+                                                  {previewTables[previewFormula]!.headers
+                                                    .slice(0, 8)
+                                                    .map((_, cIdx) => (
+                                                      <td
+                                                        key={cIdx}
+                                                        className="py-1.5 px-2 text-slate-700 whitespace-nowrap"
+                                                      >
+                                                        {r[String(cIdx)] || '-'}
+                                                      </td>
+                                                    ))}
+                                                  {previewTables[previewFormula]!.headers.length >
+                                                    8 && (
+                                                    <td className="py-1.5 px-2 text-slate-400">
+                                                      …
+                                                    </td>
+                                                  )}
+                                                </tr>
+                                              ))}
+                                          </tbody>
+                                        </table>
+                                      </div>
+                                    ) : (
+                                      <div className="text-xs text-slate-500 py-2">
+                                        Nessuna riga presente per {FORMULA_META[previewFormula].label} in questo listino.
+                                      </div>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </>
@@ -988,7 +1615,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           size="sm"
                         />
                       </td>
-                      <td className="py-2.5 px-3 text-slate-700 font-medium">{b.periodLabel}</td>
+                      <td className="py-2.5 px-3 text-slate-700 font-medium">
+                        <div>{b.periodLabel}</div>
+                        {Array.isArray(b.savedPeriods) && b.savedPeriods.length > 1 && (
+                          <div className="text-[10px] font-semibold text-amber-800 mt-0.5">
+                            +{b.savedPeriods.length - 1}{' '}
+                            {b.savedPeriods.length - 1 === 1 ? 'mese' : 'mesi'} in archivio
+                          </div>
+                        )}
+                      </td>
                       <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700">
                         {b.rowCounts?.L ?? 0}
                       </td>
@@ -1012,7 +1647,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             }}
                             className="px-2.5 py-1.5 bg-[#0B1F42] text-white rounded-md text-[11px] font-semibold hover:bg-[#132E5E] cursor-pointer"
                           >
-                            Carica Excel
+                            Caricamento Listini
                           </button>
                           {!isUsedBrandId(b.id) && (
                             <button
