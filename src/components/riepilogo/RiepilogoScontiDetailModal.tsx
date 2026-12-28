@@ -1460,7 +1460,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 <div className="bg-white border border-slate-200 rounded-xl p-4">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     {totals.costoMediazione > 0 || totals.costoPresentazione > 0
-                      ? 'DELTA (Netto Med./Pres.)'
+                      ? 'DELTA (+ Med./Pres.)'
                       : 'DELTA (Effettivo − Teorico)'}
                   </div>
                   <div className={`font-mono tabular-nums text-2xl font-extrabold mt-1 ${deltaColor}`}>
@@ -1478,7 +1478,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                         : totals.deltaBase < -0.005
                           ? `-${formatEuro(Math.abs(totals.deltaBase))}`
                           : formatEuro(0)}{' '}
-                      − Med./Pres. {formatEuro(totals.costoMediazione + totals.costoPresentazione)}
+                      + Med./Pres. {formatEuro(totals.costoMediazione + totals.costoPresentazione)}
                     </div>
                   )}
                   <div className={`text-[11px] font-bold mt-0.5 ${deltaColor}`}>
@@ -1730,10 +1730,10 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 <div className="bg-amber-50/75 border border-amber-200 rounded-xl p-4 space-y-2">
                   <div className="flex items-center justify-between border-b border-amber-200/80 pb-2 text-xs">
                     <span className="font-extrabold uppercase tracking-wider text-amber-950">
-                      Mediazione &amp; Presentazione (sottratti dal DELTA)
+                      Mediazione &amp; Presentazione (sommati al DELTA)
                     </span>
                     <span className="font-mono font-extrabold text-amber-900">
-                      − {formatEuro(totals.costoMediazione + totals.costoPresentazione)}
+                      + {formatEuro(totals.costoMediazione + totals.costoPresentazione)}
                     </span>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">

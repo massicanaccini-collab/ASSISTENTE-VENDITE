@@ -273,7 +273,7 @@ export function computeRiepilogoScontiTotals(data: RiepilogoScontiData): Riepilo
     totaleIncentivi;
   const totaleEffettivo = Number.isFinite(data.totaleEffettivo) ? data.totaleEffettivo : 0;
   const deltaBase = totaleEffettivo - totaleTeorico;
-  const delta = deltaBase - costoMediazione - costoPresentazione;
+  const delta = deltaBase + costoMediazione + costoPresentazione;
 
   const populatedStrisciata =
     data.tipoVettura === 'KMZERO' ? getPopulatedKmZeroStrisciataRows(data.kmZeroStrisciata) : [];
@@ -1745,20 +1745,20 @@ export function downloadRiepilogoScontiPdf(
   }
 
   // =========================================================================
-  // MEDIAZIONE & PRESENTAZIONE (se presenti, sottratti direttamente dal DELTA)
+  // MEDIAZIONE & PRESENTAZIONE (se presenti, sommati direttamente al DELTA)
   // =========================================================================
   if (data.hasMediazione || data.hasPresentazione) {
     const mpParts: string[] = [];
     if (data.hasMediazione) {
       const salonista = (data.mediazioneNomeSalonista || '').trim() || 'Non indicato';
       mpParts.push(
-        `MEDIAZIONE — Salonista: ${salonista} (-${formatEuroSafe(totals.costoMediazione)})`
+        `MEDIAZIONE — Salonista: ${salonista} (+${formatEuroSafe(totals.costoMediazione)})`
       );
     }
     if (data.hasPresentazione) {
       const presentatore = (data.presentazioneNome || '').trim() || 'Non indicato';
       mpParts.push(
-        `PRESENTAZIONE — Presentatore: ${presentatore} (-${formatEuroSafe(totals.costoPresentazione)} auto)`
+        `PRESENTAZIONE — Presentatore: ${presentatore} (+${formatEuroSafe(totals.costoPresentazione)} auto)`
       );
     }
 
@@ -1780,7 +1780,7 @@ export function downloadRiepilogoScontiPdf(
     doc.setFontSize(hasLeftStrisciata ? 6.2 : 6.7);
     doc.setTextColor(...AMBER_TEXT);
     doc.text(
-      'MEDIAZIONE / PRESENTAZIONE (SOTTRATTI DAL DELTA)',
+      'MEDIAZIONE / PRESENTAZIONE (SOMMATI AL DELTA)',
       MAIN_X + 2.8,
       y + 4.1
     );
@@ -1893,8 +1893,8 @@ export function downloadRiepilogoScontiPdf(
   doc.text(
     hasExtraMp
       ? hasLeftStrisciata
-        ? 'DELTA (NETTO MED./PRES.)'
-        : 'DELTA (EFF. - TEOR. - MED./PRES.)'
+        ? 'DELTA (+ MED./PRES.)'
+        : 'DELTA (EFF. - TEOR. + MED./PRES.)'
       : hasLeftStrisciata
         ? 'DELTA (EFF. - TEOR.)'
         : 'DELTA (EFFETTIVO - TEORICO)',
@@ -1915,7 +1915,7 @@ export function downloadRiepilogoScontiPdf(
     doc.text(
       clampText(
         doc,
-        `Base ${deltaBaseFormatted} - Med./Pres. ${formatEuroSafe(totals.costoMediazione + totals.costoPresentazione)}`,
+        `Base ${deltaBaseFormatted} + Med./Pres. ${formatEuroSafe(totals.costoMediazione + totals.costoPresentazione)}`,
         colW3 - 3
       ),
       MAIN_X + colW3 * 2 + colW3 / 2,

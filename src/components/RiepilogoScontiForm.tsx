@@ -2489,7 +2489,7 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                 <div className="pt-4 border-t border-slate-200 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
-                      Mediazione &amp; Presentazione (sottratti dal DELTA)
+                      Mediazione &amp; Presentazione (sommati al DELTA)
                     </span>
                     <span className="font-mono tabular-nums text-xs font-bold text-amber-800">
                       {formatEuro(totals.costoMediazione + totals.costoPresentazione)}
@@ -3254,7 +3254,7 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                               : ''}
                           </span>
                           <span className="font-mono tabular-nums font-bold shrink-0">
-                            − {formatEuro(totals.costoMediazione)}
+                            + {formatEuro(totals.costoMediazione)}
                           </span>
                         </div>
                       )}
@@ -3267,7 +3267,7 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                               : ''}
                           </span>
                           <span className="font-mono tabular-nums font-bold shrink-0">
-                            − {formatEuro(totals.costoPresentazione)}
+                            + {formatEuro(totals.costoPresentazione)}
                           </span>
                         </div>
                       )}
@@ -3275,7 +3275,7 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                   )}
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     {data.hasMediazione || data.hasPresentazione
-                      ? 'DELTA (Netto Med./Pres.)'
+                      ? 'DELTA (+ Med./Pres.)'
                       : 'DELTA (Effettivo − Teorico)'}
                   </div>
                   <div

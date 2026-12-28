@@ -2321,7 +2321,7 @@ export function buildRiepilogoWhatsAppUrl(
               ? Math.max(0, Number(summary.payload.mediazioneCosto) || 0)
               : 0) +
             (summary.payload?.hasPresentazione ? RIEPILOGO_PRESENTAZIONE_FIXED_COST : 0);
-          return mp > 0 ? [`Mediazione / Presentazione (dal Delta): -${formatEuro(mp)}`] : [];
+          return mp > 0 ? [`Mediazione / Presentazione (su Delta): +${formatEuro(mp)}`] : [];
         })()),
         `Delta: ${deltaStr}`,
         ...(doesSummaryRequireUsedCert(summary) ? [dualCertLine] : []),
