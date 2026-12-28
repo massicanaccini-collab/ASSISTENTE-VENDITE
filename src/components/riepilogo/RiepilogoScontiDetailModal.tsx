@@ -1450,20 +1450,18 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 </div>
                 <div className="bg-white border border-slate-200 rounded-xl p-4">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Totale Effettivo
+                    Totale Effettivo Contratto
                   </div>
                   <div className="font-mono tabular-nums text-2xl font-extrabold text-slate-900 mt-1">
-                    {formatEuro(totals.totaleEffettivo)}
+                    {formatEuro(data.totaleEffettivo)}
                   </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    {totals.costoMediazione > 0 || totals.costoPresentazione > 0
-                      ? `Contratto ${formatEuro(totals.totaleEffettivoBase)} + Med./Pres. ${formatEuro(totals.costoMediazione + totals.costoPresentazione)}`
-                      : 'Importo applicato su contratto'}
-                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Importo applicato su contratto</div>
                 </div>
                 <div className="bg-white border border-slate-200 rounded-xl p-4">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    DELTA (Effettivo − Teorico)
+                    {totals.costoMediazione > 0 || totals.costoPresentazione > 0
+                      ? 'DELTA (Netto Med./Pres.)'
+                      : 'DELTA (Effettivo − Teorico)'}
                   </div>
                   <div className={`font-mono tabular-nums text-2xl font-extrabold mt-1 ${deltaColor}`}>
                     {totals.delta > 0.005
@@ -1472,6 +1470,17 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                         ? `-${formatEuro(Math.abs(totals.delta))}`
                         : formatEuro(0)}
                   </div>
+                  {(totals.costoMediazione > 0 || totals.costoPresentazione > 0) && (
+                    <div className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5">
+                      Base{' '}
+                      {totals.deltaBase > 0.005
+                        ? `+${formatEuro(totals.deltaBase)}`
+                        : totals.deltaBase < -0.005
+                          ? `-${formatEuro(Math.abs(totals.deltaBase))}`
+                          : formatEuro(0)}{' '}
+                      − Med./Pres. {formatEuro(totals.costoMediazione + totals.costoPresentazione)}
+                    </div>
+                  )}
                   <div className={`text-[11px] font-bold mt-0.5 ${deltaColor}`}>
                     {totals.delta > 0.005
                       ? 'Sforamento / Extra Sconto'
@@ -1721,10 +1730,10 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 <div className="bg-amber-50/75 border border-amber-200 rounded-xl p-4 space-y-2">
                   <div className="flex items-center justify-between border-b border-amber-200/80 pb-2 text-xs">
                     <span className="font-extrabold uppercase tracking-wider text-amber-950">
-                      Mediazione &amp; Presentazione (sommati al Totale Effettivo)
+                      Mediazione &amp; Presentazione (sottratti dal DELTA)
                     </span>
                     <span className="font-mono font-extrabold text-amber-900">
-                      + {formatEuro(totals.costoMediazione + totals.costoPresentazione)}
+                      − {formatEuro(totals.costoMediazione + totals.costoPresentazione)}
                     </span>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">

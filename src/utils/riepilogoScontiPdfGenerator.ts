@@ -190,8 +190,7 @@ export interface RiepilogoScontiTotals {
   costoMediazione: number;
   costoPresentazione: number;
   totaleTeorico: number;
-  totaleEffettivoBase: number;
-  totaleEffettivo: number;
+  deltaBase: number;
   delta: number;
   hasKmZeroStrisciata: boolean;
   totaleStrisciataPositivi: number;
@@ -272,9 +271,9 @@ export function computeRiepilogoScontiTotals(data: RiepilogoScontiData): Riepilo
     scontoKm +
     totaleScontiConcessionaria +
     totaleIncentivi;
-  const totaleEffettivoBase = Number.isFinite(data.totaleEffettivo) ? data.totaleEffettivo : 0;
-  const totaleEffettivo = totaleEffettivoBase + costoMediazione + costoPresentazione;
-  const delta = totaleEffettivo - totaleTeorico;
+  const totaleEffettivo = Number.isFinite(data.totaleEffettivo) ? data.totaleEffettivo : 0;
+  const deltaBase = totaleEffettivo - totaleTeorico;
+  const delta = deltaBase - costoMediazione - costoPresentazione;
 
   const populatedStrisciata =
     data.tipoVettura === 'KMZERO' ? getPopulatedKmZeroStrisciataRows(data.kmZeroStrisciata) : [];
@@ -321,8 +320,7 @@ export function computeRiepilogoScontiTotals(data: RiepilogoScontiData): Riepilo
     costoMediazione,
     costoPresentazione,
     totaleTeorico,
-    totaleEffettivoBase,
-    totaleEffettivo,
+    deltaBase,
     delta,
     hasKmZeroStrisciata,
     totaleStrisciataPositivi,
@@ -1747,20 +1745,20 @@ export function downloadRiepilogoScontiPdf(
   }
 
   // =========================================================================
-  // MEDIAZIONE & PRESENTAZIONE (se presenti, sommati al Totale Effettivo)
+  // MEDIAZIONE & PRESENTAZIONE (se presenti, sottratti direttamente dal DELTA)
   // =========================================================================
   if (data.hasMediazione || data.hasPresentazione) {
     const mpParts: string[] = [];
     if (data.hasMediazione) {
       const salonista = (data.mediazioneNomeSalonista || '').trim() || 'Non indicato';
       mpParts.push(
-        `MEDIAZIONE — Salonista: ${salonista} (${formatEuroSafe(totals.costoMediazione)})`
+        `MEDIAZIONE — Salonista: ${salonista} (-${formatEuroSafe(totals.costoMediazione)})`
       );
     }
     if (data.hasPresentazione) {
       const presentatore = (data.presentazioneNome || '').trim() || 'Non indicato';
       mpParts.push(
-        `PRESENTAZIONE — Presentatore: ${presentatore} (${formatEuroSafe(totals.costoPresentazione)} auto)`
+        `PRESENTAZIONE — Presentatore: ${presentatore} (-${formatEuroSafe(totals.costoPresentazione)} auto)`
       );
     }
 
@@ -1782,7 +1780,7 @@ export function downloadRiepilogoScontiPdf(
     doc.setFontSize(hasLeftStrisciata ? 6.2 : 6.7);
     doc.setTextColor(...AMBER_TEXT);
     doc.text(
-      'MEDIAZIONE / PRESENTAZIONE (SOMMATI AL TOTALE EFFETTIVO)',
+      'MEDIAZIONE / PRESENTAZIONE (SOTTRATTI DAL DELTA)',
       MAIN_X + 2.8,
       y + 4.1
     );
@@ -1858,23 +1856,15 @@ export function downloadRiepilogoScontiPdf(
   doc.setFont('courier', 'bold');
   doc.setFontSize(hasLeftStrisciata ? 12.0 : 14.2);
   doc.setTextColor(...INK);
-  doc.text(formatEuroSafe(totals.totaleEffettivo), MAIN_X + colW3 + colW3 / 2, y + 14.5, {
+  doc.text(formatEuroSafe(data.totaleEffettivo), MAIN_X + colW3 + colW3 / 2, y + 14.5, {
     align: 'center',
   });
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(hasLeftStrisciata ? 5.5 : 6.0);
+  doc.setFontSize(hasLeftStrisciata ? 5.6 : 6.1);
   doc.setTextColor(...SLATE_500);
-  const effettivoSub = hasExtraMp
-    ? `Contratto ${formatEuroSafe(totals.totaleEffettivoBase)} + Med./Pres. ${formatEuroSafe(totals.costoMediazione + totals.costoPresentazione)}`
-    : 'Importo su contratto';
-  doc.text(
-    clampText(doc, effettivoSub, colW3 - 3),
-    MAIN_X + colW3 + colW3 / 2,
-    y + 19.0,
-    {
-      align: 'center',
-    }
-  );
+  doc.text('Importo su contratto', MAIN_X + colW3 + colW3 / 2, y + 19.0, {
+    align: 'center',
+  });
 
   // Col 3: DELTA
   const deltaColor = totals.delta > 0.005 ? CRIMSON : totals.delta < -0.005 ? EMERALD : NAVY;
@@ -1884,6 +1874,12 @@ export function downloadRiepilogoScontiPdf(
       : totals.delta < -0.005
         ? `-${formatEuroSafe(Math.abs(totals.delta))}`
         : formatEuroSafe(0);
+  const deltaBaseFormatted =
+    totals.deltaBase > 0.005
+      ? `+${formatEuroSafe(totals.deltaBase)}`
+      : totals.deltaBase < -0.005
+        ? `-${formatEuroSafe(Math.abs(totals.deltaBase))}`
+        : formatEuroSafe(0);
   const deltaSub =
     totals.delta > 0.005
       ? 'Sforamento / Extra Sconto'
@@ -1892,24 +1888,52 @@ export function downloadRiepilogoScontiPdf(
         : 'Quadratura Esatta';
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(hasLeftStrisciata ? 6.2 : 7.0);
+  doc.setFontSize(hasLeftStrisciata ? 6.0 : 6.8);
   doc.setTextColor(...SLATE_500);
   doc.text(
-    hasLeftStrisciata ? 'DELTA (EFF. - TEOR.)' : 'DELTA (EFFETTIVO - TEORICO)',
+    hasExtraMp
+      ? hasLeftStrisciata
+        ? 'DELTA (NETTO MED./PRES.)'
+        : 'DELTA (EFF. - TEOR. - MED./PRES.)'
+      : hasLeftStrisciata
+        ? 'DELTA (EFF. - TEOR.)'
+        : 'DELTA (EFFETTIVO - TEORICO)',
     MAIN_X + colW3 * 2 + colW3 / 2,
-    y + 6.0,
+    y + (hasExtraMp ? 5.2 : 6.0),
     { align: 'center' }
   );
   doc.setFont('courier', 'bold');
-  doc.setFontSize(hasLeftStrisciata ? 12.0 : 14.2);
+  doc.setFontSize(hasLeftStrisciata ? 11.8 : 13.8);
   doc.setTextColor(...deltaColor);
-  doc.text(deltaFormatted, MAIN_X + colW3 * 2 + colW3 / 2, y + 14.5, { align: 'center' });
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(hasLeftStrisciata ? 5.8 : 6.4);
-  doc.setTextColor(...deltaColor);
-  doc.text(clampText(doc, deltaSub.toUpperCase(), colW3 - 3), MAIN_X + colW3 * 2 + colW3 / 2, y + 19.0, {
+  doc.text(deltaFormatted, MAIN_X + colW3 * 2 + colW3 / 2, y + (hasExtraMp ? 12.6 : 14.5), {
     align: 'center',
   });
+  if (hasExtraMp) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(hasLeftStrisciata ? 5.2 : 5.6);
+    doc.setTextColor(...SLATE_500);
+    doc.text(
+      clampText(
+        doc,
+        `Base ${deltaBaseFormatted} - Med./Pres. ${formatEuroSafe(totals.costoMediazione + totals.costoPresentazione)}`,
+        colW3 - 3
+      ),
+      MAIN_X + colW3 * 2 + colW3 / 2,
+      y + 16.4,
+      { align: 'center' }
+    );
+  }
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(hasLeftStrisciata ? 5.5 : 6.1);
+  doc.setTextColor(...deltaColor);
+  doc.text(
+    clampText(doc, deltaSub.toUpperCase(), colW3 - 3),
+    MAIN_X + colW3 * 2 + colW3 / 2,
+    y + (hasExtraMp ? 19.7 : 19.0),
+    {
+      align: 'center',
+    }
+  );
 
   // Bottom Navy Ribbon
   doc.setFillColor(...(certification ? EMERALD : NAVY));

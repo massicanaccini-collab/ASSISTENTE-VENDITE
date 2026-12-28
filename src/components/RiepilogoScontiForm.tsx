@@ -2489,7 +2489,7 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                 <div className="pt-4 border-t border-slate-200 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
-                      Mediazione &amp; Presentazione (sommati al Totale Effettivo)
+                      Mediazione &amp; Presentazione (sottratti dal DELTA)
                     </span>
                     <span className="font-mono tabular-nums text-xs font-bold text-amber-800">
                       {formatEuro(totals.costoMediazione + totals.costoPresentazione)}
@@ -3218,64 +3218,65 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                   </div>
                 </div>
 
-                {/* Totale Effettivo Input + Mediazione / Presentazione */}
-                <div className="pt-3 border-t border-slate-200 space-y-2">
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
-                      Totale Effettivo Contratto
-                    </label>
-                    <CurrencyInput
-                      ariaLabel="Totale Effettivo Contratto"
-                      value={data.totaleEffettivo}
-                      onChange={(val) => updateField('totaleEffettivo', val)}
-                      className="text-base py-2.5 border-slate-300 font-extrabold text-slate-950"
-                    />
-                  </div>
+                {/* Totale Effettivo Input */}
+                <div className="pt-3 border-t border-slate-200 space-y-1.5">
+                  <label className="block text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
+                    Totale Effettivo Contratto
+                  </label>
+                  <CurrencyInput
+                    ariaLabel="Totale Effettivo Contratto"
+                    value={data.totaleEffettivo}
+                    onChange={(val) => updateField('totaleEffettivo', val)}
+                    className="text-base py-2.5 border-slate-300 font-extrabold text-slate-950"
+                  />
+                </div>
 
+                {/* DELTA Box */}
+                <div className={`rounded-xl border p-4 text-center space-y-1.5 ${deltaMeta.boxCls}`}>
                   {(data.hasMediazione || data.hasPresentazione) && (
-                    <div className="rounded-xl bg-amber-50/80 border border-amber-200 p-2.5 space-y-1.5 text-xs">
+                    <div className="rounded-lg bg-white/80 border border-amber-200/90 px-2.5 py-2 space-y-1 text-[11px] text-left mb-1">
+                      <div className="flex items-center justify-between text-slate-600">
+                        <span className="font-semibold">Delta base (Eff. − Teor.)</span>
+                        <span className="font-mono tabular-nums font-bold text-slate-900">
+                          {totals.deltaBase > 0.005
+                            ? `+${formatEuro(totals.deltaBase)}`
+                            : totals.deltaBase < -0.005
+                              ? `-${formatEuro(Math.abs(totals.deltaBase))}`
+                              : formatEuro(0)}
+                        </span>
+                      </div>
                       {data.hasMediazione && (
                         <div className="flex items-center justify-between text-amber-900">
                           <span className="truncate pr-2">
-                            + Mediazione
+                            Mediazione
                             {data.mediazioneNomeSalonista?.trim()
                               ? ` (${data.mediazioneNomeSalonista.trim()})`
                               : ''}
                           </span>
                           <span className="font-mono tabular-nums font-bold shrink-0">
-                            + {formatEuro(totals.costoMediazione)}
+                            − {formatEuro(totals.costoMediazione)}
                           </span>
                         </div>
                       )}
                       {data.hasPresentazione && (
                         <div className="flex items-center justify-between text-amber-900">
                           <span className="truncate pr-2">
-                            + Presentazione
+                            Presentazione
                             {data.presentazioneNome?.trim()
                               ? ` (${data.presentazioneNome.trim()})`
                               : ''}
                           </span>
                           <span className="font-mono tabular-nums font-bold shrink-0">
-                            + {formatEuro(totals.costoPresentazione)}
+                            − {formatEuro(totals.costoPresentazione)}
                           </span>
                         </div>
                       )}
-                      <div className="flex items-center justify-between pt-1.5 border-t border-amber-200/90">
-                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#0B1F42]">
-                          Totale Effettivo
-                        </span>
-                        <span className="font-mono tabular-nums text-sm font-extrabold text-[#0B1F42]">
-                          {formatEuro(totals.totaleEffettivo)}
-                        </span>
-                      </div>
                     </div>
                   )}
-                </div>
-
-                {/* DELTA Box */}
-                <div className={`rounded-xl border p-4 text-center space-y-1 ${deltaMeta.boxCls}`}>
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    DELTA (Effettivo − Teorico)
+                    {data.hasMediazione || data.hasPresentazione
+                      ? 'DELTA (Netto Med./Pres.)'
+                      : 'DELTA (Effettivo − Teorico)'}
                   </div>
                   <div
                     className={`font-mono tabular-nums text-2xl font-extrabold ${deltaMeta.textCls}`}

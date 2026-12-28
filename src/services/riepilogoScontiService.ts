@@ -1233,7 +1233,7 @@ export async function createDiscountSummary(
       10000000
     ),
     totaleEffettivo: clampMoney(
-      isUsato ? usatoTotals!.totalePrezzoVendita : nuovoTotals!.totaleEffettivo,
+      isUsato ? usatoTotals!.totalePrezzoVendita : payload.totaleEffettivo,
       0,
       10000000
     ),
@@ -1719,7 +1719,7 @@ export async function modifyDiscountSummaryAsBackOffice(
       10000000
     ),
     totaleEffettivo: clampMoney(
-      isUsato ? usatoTotals!.totalePrezzoVendita : nuovoTotals!.totaleEffettivo,
+      isUsato ? usatoTotals!.totalePrezzoVendita : payload.totaleEffettivo,
       0,
       10000000
     ),
@@ -1957,7 +1957,7 @@ export async function saveSellerCorrectedDiscountSummary(
         10000000
       ),
       totaleEffettivo: clampMoney(
-        isUsato ? usatoTotals!.totalePrezzoVendita : nuovoTotals!.totaleEffettivo,
+        isUsato ? usatoTotals!.totalePrezzoVendita : payload.totaleEffettivo,
         0,
         10000000
       ),
@@ -2315,6 +2315,14 @@ export function buildRiepilogoWhatsAppUrl(
         `Veicolo: ${vehicle} (${summary.tipoVettura === 'KMZERO' ? 'Km Zero' : 'Nuovo'} · ${summary.tipoPagamento === 'FINANZIATO' ? 'Finanziato' : 'Contanti'})`,
         `Totale Teorico: ${formatEuro(summary.totaleTeorico)}`,
         `Totale Effettivo: ${formatEuro(summary.totaleEffettivo)}`,
+        ...((() => {
+          const mp =
+            (summary.payload?.hasMediazione
+              ? Math.max(0, Number(summary.payload.mediazioneCosto) || 0)
+              : 0) +
+            (summary.payload?.hasPresentazione ? RIEPILOGO_PRESENTAZIONE_FIXED_COST : 0);
+          return mp > 0 ? [`Mediazione / Presentazione (dal Delta): -${formatEuro(mp)}`] : [];
+        })()),
         `Delta: ${deltaStr}`,
         ...(doesSummaryRequireUsedCert(summary) ? [dualCertLine] : []),
         ...(kind === 'REINVIO_BO' && summary.backOfficeEditNotes
