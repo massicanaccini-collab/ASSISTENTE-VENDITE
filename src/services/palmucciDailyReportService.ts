@@ -573,7 +573,11 @@ export function computePalmucciDailyReport(
     return acc;
   };
 
-  const dailySaleDetailsRaw: PalmucciDailySaleDetailRow[] = [];
+  const dailySaleDetailsRaw: Array<{
+    detail: PalmucciDailySaleDetailRow;
+    usedCategory: PalmucciDailyUsedCategory | null;
+    channelRank: number;
+  }> = [];
   let dailyDetailNetCount = 0;
   let dailyDetailTotalDelta = 0;
 
@@ -597,9 +601,8 @@ export function computePalmucciDailyReport(
     if (isLegacyCancelledWithoutStorno) continue;
 
     const sign = storno ? -1 : 1;
-    const rowKey = isUsato
-      ? resolvePalmucciUsedCategory(s)
-      : normalizePalmucciBrand(s.marca);
+    const usedCategory = isUsato ? resolvePalmucciUsedCategory(s) : null;
+    const rowKey = usedCategory ?? normalizePalmucciBrand(s.marca);
 
     if (isVnVd && !baseVnBrands.includes(rowKey) && !isUsedCategoryKey(rowKey)) {
       extraVnBrands.add(rowKey);
@@ -621,21 +624,25 @@ export function computePalmucciDailyReport(
       dailyDetailNetCount += sign;
       dailyDetailTotalDelta = roundCurrency(dailyDetailTotalDelta + deltaVal);
       dailySaleDetailsRaw.push({
-        id: s.id,
-        numeroContratto: s.numeroContratto || '',
-        department: isUsato ? 'USATO' : 'VN_VD',
-        brand: normalizePalmucciBrand(s.marca),
-        modello: (s.modello || '').trim() || '—',
-        allestimento: (s.allestimento || '').trim() || '—',
-        tipoLabel: formatDailySaleTypeLabel(s, storno),
-        isStorno: storno,
-        hasMediazione: isMed,
-        statoDisponibilita: formatDailySaleAvailabilityLabel(s),
-        comuneResidenza: formatComuneResidenza(s),
-        delta: roundCurrency(deltaVal),
-        tipoPagamento: formatPaymentMethodDailyLabel(s.modalitaPagamento),
-        venditoreNome: (s.venditoreNome || '').trim() || '—',
-        permutaBrandModello: formatTradeInBrandModelOnly(s),
+        usedCategory,
+        channelRank: s.canaleVendita === 'NUOVO' ? 0 : s.canaleVendita === 'KM0' ? 1 : 2,
+        detail: {
+          id: s.id,
+          numeroContratto: s.numeroContratto || '',
+          department: isUsato ? 'USATO' : 'VN_VD',
+          brand: normalizePalmucciBrand(s.marca),
+          modello: (s.modello || '').trim() || '—',
+          allestimento: (s.allestimento || '').trim() || '—',
+          tipoLabel: formatDailySaleTypeLabel(s, storno),
+          isStorno: storno,
+          hasMediazione: isMed,
+          statoDisponibilita: formatDailySaleAvailabilityLabel(s),
+          comuneResidenza: formatComuneResidenza(s),
+          delta: roundCurrency(deltaVal),
+          tipoPagamento: formatPaymentMethodDailyLabel(s.modalitaPagamento),
+          venditoreNome: (s.venditoreNome || '').trim() || '—',
+          permutaBrandModello: formatTradeInBrandModelOnly(s),
+        },
       });
     }
 
@@ -660,23 +667,55 @@ export function computePalmucciDailyReport(
     }
   }
 
-  // Sort Daily Detail by Brand -> Modello -> Allestimento -> Numero Contratto
-  const dailySaleDetails = [...dailySaleDetailsRaw].sort((a, b) => {
-    const byBrand = a.brand.localeCompare(b.brand, 'it', { sensitivity: 'base' });
-    if (byBrand !== 0) return byBrand;
-    const byModel = a.modello.localeCompare(b.modello, 'it', { sensitivity: 'base' });
-    if (byModel !== 0) return byModel;
-    const byTrim = a.allestimento.localeCompare(b.allestimento, 'it', { sensitivity: 'base' });
-    if (byTrim !== 0) return byTrim;
-    return a.numeroContratto.localeCompare(b.numeroContratto, 'it');
-  });
-
   const vnBrandsOrdered = [
     ...baseVnBrands,
     ...Array.from(extraVnBrands).sort((a, b) => a.localeCompare(b, 'it')),
   ];
   const usedKeysOrdered = [...PALMUCCI_DAILY_USED_CATEGORIES];
   const allBrandsOrdered = [...vnBrandsOrdered, ...usedKeysOrdered];
+
+  const vnBrandOrderMap = new Map<string, number>(vnBrandsOrdered.map((b, idx) => [b, idx]));
+  const usedCategoryOrderMap = new Map<PalmucciDailyUsedCategory, number>(
+    usedKeysOrdered.map((cat, idx) => [cat, idx])
+  );
+
+  // Sort Daily Detail matching Section 2 order:
+  // 1) VN/VD (Nuovo & Km Zero) first, in exact Section 2 brand order (Nuovo before Km Zero within brand)
+  // 2) USATO last, in exact order: Imperdibili -> Stock Locator -> Usato
+  const dailySaleDetails: PalmucciDailySaleDetailRow[] = [...dailySaleDetailsRaw]
+    .sort((a, b) => {
+      const deptA = a.detail.department === 'VN_VD' ? 0 : 1;
+      const deptB = b.detail.department === 'VN_VD' ? 0 : 1;
+      if (deptA !== deptB) return deptA - deptB;
+
+      if (deptA === 0) {
+        const brandIdxA = vnBrandOrderMap.get(a.detail.brand) ?? Number.MAX_SAFE_INTEGER;
+        const brandIdxB = vnBrandOrderMap.get(b.detail.brand) ?? Number.MAX_SAFE_INTEGER;
+        if (brandIdxA !== brandIdxB) return brandIdxA - brandIdxB;
+        const byBrand = a.detail.brand.localeCompare(b.detail.brand, 'it', { sensitivity: 'base' });
+        if (byBrand !== 0) return byBrand;
+        if (a.channelRank !== b.channelRank) return a.channelRank - b.channelRank;
+      } else {
+        const usedIdxA = a.usedCategory
+          ? (usedCategoryOrderMap.get(a.usedCategory) ?? Number.MAX_SAFE_INTEGER)
+          : Number.MAX_SAFE_INTEGER;
+        const usedIdxB = b.usedCategory
+          ? (usedCategoryOrderMap.get(b.usedCategory) ?? Number.MAX_SAFE_INTEGER)
+          : Number.MAX_SAFE_INTEGER;
+        if (usedIdxA !== usedIdxB) return usedIdxA - usedIdxB;
+        const byBrand = a.detail.brand.localeCompare(b.detail.brand, 'it', { sensitivity: 'base' });
+        if (byBrand !== 0) return byBrand;
+      }
+
+      const byModel = a.detail.modello.localeCompare(b.detail.modello, 'it', { sensitivity: 'base' });
+      if (byModel !== 0) return byModel;
+      const byTrim = a.detail.allestimento.localeCompare(b.detail.allestimento, 'it', {
+        sensitivity: 'base',
+      });
+      if (byTrim !== 0) return byTrim;
+      return a.detail.numeroContratto.localeCompare(b.detail.numeroContratto, 'it');
+    })
+    .map((entry) => entry.detail);
 
   const buildDeltaRow = (
     key: string,

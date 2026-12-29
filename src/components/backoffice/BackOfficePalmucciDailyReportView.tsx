@@ -1133,9 +1133,9 @@ export const BackOfficePalmucciDailyReportView: React.FC<BackOfficePalmucciDaily
               03. Dettaglio Vendite Giornaliero — {report.refDateIT}
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Elenco analitico ordinato per <strong>Brand</strong>, <strong>Modello</strong> e{' '}
-              <strong>Allestimento</strong> con Tipo, Stato disponibilità vettura, Comune di
-              residenza, Delta, Pagamento, Venditore e Permuta (solo Brand e Modello).
+              Elenco analitico ordinato come la Sezione 2: prima <strong>Nuovo e Km Zero</strong>{' '}
+              per ordine Brand, poi in chiusura <strong>Imperdibili</strong>,{' '}
+              <strong>Stock Locator</strong> e <strong>Usato</strong>.
             </p>
           </div>
           <div className="text-xs font-mono tabular-nums text-slate-600">
