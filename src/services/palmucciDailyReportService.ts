@@ -680,8 +680,8 @@ export function computePalmucciDailyReport(
   );
 
   // Sort Daily Detail matching Section 2 order:
-  // 1) VN/VD (Nuovo & Km Zero) first, in exact Section 2 brand order (Nuovo before Km Zero within brand)
-  // 2) USATO last, in exact order: Imperdibili -> Stock Locator -> Usato
+  // 1) VN/VD (Nuovo & Km Zero) first, in exact Section 2 brand order, then by Modello -> Allestimento
+  // 2) USATO last, in exact order: Imperdibili -> Stock Locator -> Usato (then Brand -> Modello -> Allestimento)
   const dailySaleDetails: PalmucciDailySaleDetailRow[] = [...dailySaleDetailsRaw]
     .sort((a, b) => {
       const deptA = a.detail.department === 'VN_VD' ? 0 : 1;
@@ -694,7 +694,6 @@ export function computePalmucciDailyReport(
         if (brandIdxA !== brandIdxB) return brandIdxA - brandIdxB;
         const byBrand = a.detail.brand.localeCompare(b.detail.brand, 'it', { sensitivity: 'base' });
         if (byBrand !== 0) return byBrand;
-        if (a.channelRank !== b.channelRank) return a.channelRank - b.channelRank;
       } else {
         const usedIdxA = a.usedCategory
           ? (usedCategoryOrderMap.get(a.usedCategory) ?? Number.MAX_SAFE_INTEGER)
@@ -713,6 +712,7 @@ export function computePalmucciDailyReport(
         sensitivity: 'base',
       });
       if (byTrim !== 0) return byTrim;
+      if (a.channelRank !== b.channelRank) return a.channelRank - b.channelRank;
       return a.detail.numeroContratto.localeCompare(b.detail.numeroContratto, 'it');
     })
     .map((entry) => entry.detail);
