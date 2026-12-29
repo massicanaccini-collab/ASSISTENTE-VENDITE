@@ -35,6 +35,8 @@ import {
   isRespUsatoNuova4mRole,
   isRespUsatoPalmucciRole,
   isRespVeicoliCommercialiPalmucciRole,
+  isRespVenditeNuova4mRole,
+  isRespVenditePalmucciRole,
   isRiepilogoNuova4mCertifierEmail,
   isRiepilogoPalmucciCertifierEmail,
   isRiepilogoPalmucciPrimaryCertifierEmail,
@@ -607,6 +609,39 @@ export function canUserManagePalmucciSpaModels(
   );
 }
 
+export function isPalmucciSalesManagerProfile(
+  userProfile: Pick<UserProfileDoc, 'role' | 'email'>
+): boolean {
+  if (isGlobalCrossCompanyProfile(userProfile) || isNuova4mOnlyProfile(userProfile)) {
+    return false;
+  }
+  return (
+    isRespVenditePalmucciRole(userProfile.role) ||
+    isRespVeicoliCommercialiPalmucciRole(userProfile.role) ||
+    isRespNuovoPalmucciRole(userProfile.role) ||
+    isRespUsatoPalmucciRole(userProfile.role) ||
+    isRiepilogoPalmucciCertifierEmail(userProfile.email) ||
+    isRiepilogoUsatoPalmucciCertifierEmail(userProfile.email) ||
+    isRiepilogoUsedCertifierEmail(userProfile.email) ||
+    isPalmucciCommercialCertifierProfile(userProfile)
+  );
+}
+
+export function isNuova4mSalesManagerProfile(
+  userProfile: Pick<UserProfileDoc, 'role' | 'email'>
+): boolean {
+  if (isGlobalCrossCompanyProfile(userProfile)) {
+    return false;
+  }
+  return (
+    isRespVenditeNuova4mRole(userProfile.role) ||
+    isRespNuovoNuova4mRole(userProfile.role) ||
+    isRespUsatoNuova4mRole(userProfile.role) ||
+    isNuova4mValidatorProfile(userProfile) ||
+    isRiepilogoUsatoNuova4mCertifierEmail(userProfile.email)
+  );
+}
+
 /**
  * STRICT BUSINESS RULE:
  * - After saving, a seller CANNOT reopen/edit their Riepilogo Sconti document UNLESS Back Office
@@ -615,7 +650,8 @@ export function canUserManagePalmucciSpaModels(
  *   and is NEVER modifiable or reopenable except by Back Office.
  * - Detail view is accessible to Back Office (scoped to Palmucci or Nuova 4M), Titolari, Admin,
  *   Direttore Amministrativo Palmucci (all companies), Direttore Amministrativo Nuova 4M (Nuova 4M only),
- *   designated Certifiers, Referente Usato (for valued trade-in), and the original seller when CERTIFICATO.
+ *   all Sales Managers (Nuovo, Usato, Veicoli Commerciali, Vendite) for their own company
+ *   (both Nuovo/Km0 and Usato, even without digital certification), and the original seller when CERTIFICATO.
  */
 export function canUserViewDiscountSummaryDetail(
   userProfile: Pick<UserProfileDoc, 'uid' | 'role' | 'email'>,
@@ -643,40 +679,14 @@ export function canUserViewDiscountSummaryDetail(
   if (userProfile.role === 'back_office_palmucci') {
     return isPalmucciDoc;
   }
+  if (isNuova4mDoc && isNuova4mSalesManagerProfile(userProfile)) {
+    return true;
+  }
+  if (isPalmucciDoc && isPalmucciSalesManagerProfile(userProfile)) {
+    return true;
+  }
   if (summary.status === 'CERTIFICATO' && summary.sellerUid === userProfile.uid) {
     return true;
-  }
-  const effectiveTipo = summary.tipoVettura ?? summary.payload?.tipoVettura;
-  const effectiveMarca = summary.marca ?? summary.payload?.marca;
-  if (isNuova4mDoc && isNuova4mValidatorProfile(userProfile)) {
-    return true;
-  }
-  if (
-    canUserCertifyDiscountSummary(userProfile, summary.company, effectiveTipo, effectiveMarca) ||
-    canUserCertifyUsedDiscountSummary(userProfile, summary)
-  ) {
-    return true;
-  }
-  if (isNuova4mOnlyProfile(userProfile)) {
-    if (!isNuova4mDoc) return false;
-    if (isRespNuovoNuova4mRole(userProfile.role)) return true;
-    if (isRespUsatoNuova4mRole(userProfile.role)) {
-      return effectiveTipo === 'USATO' || doesSummaryRequireUsedCert(summary);
-    }
-    return false;
-  }
-  if (isPalmucciOnlyProfile(userProfile)) {
-    if (!isPalmucciDoc) return false;
-    if (isRespVeicoliCommercialiPalmucciRole(userProfile.role)) {
-      return isPalmucciCommercialBrand(effectiveMarca);
-    }
-    if (isRespNuovoPalmucciRole(userProfile.role)) {
-      return effectiveTipo !== 'USATO' || isPalmucciCommercialBrand(effectiveMarca);
-    }
-    if (isRespUsatoPalmucciRole(userProfile.role)) {
-      return effectiveTipo === 'USATO' || doesSummaryRequireUsedCert(summary);
-    }
-    return false;
   }
   return false;
 }
@@ -1366,47 +1376,19 @@ export function subscribeDiscountSummaries(
   const isBoNuova4m = !isGlobalReader && userProfile.role === 'back_office_nuova4m';
   const isBoPalmucci = !isGlobalReader && userProfile.role === 'back_office_palmucci';
 
-  const isNuova4mManagerAll =
+  const isNuova4mManager =
     !isGlobalReader &&
     !isDirAmmNuova4m &&
     !isBoNuova4m &&
-    (isRespNuovoNuova4mRole(userProfile.role) ||
-      isRiepilogoNuova4mCertifierEmail(userProfile.email));
-  const isNuova4mUsatoOnly =
-    !isGlobalReader &&
-    !isDirAmmNuova4m &&
-    !isBoNuova4m &&
-    !isNuova4mManagerAll &&
-    (isRespUsatoNuova4mRole(userProfile.role) ||
-      isRiepilogoUsatoNuova4mCertifierEmail(userProfile.email));
+    isNuova4mSalesManagerProfile(userProfile);
 
-  const isPalmucciCommercialManager =
+  const isPalmucciManager =
     !isGlobalReader &&
-    !isNuova4mOnlyProfile(userProfile) &&
     !isBoPalmucci &&
-    isPalmucciCommercialCertifierProfile(userProfile);
+    isPalmucciSalesManagerProfile(userProfile);
 
-  const isPalmucciNuovoOnly =
-    !isGlobalReader &&
-    !isNuova4mOnlyProfile(userProfile) &&
-    !isBoPalmucci &&
-    !isPalmucciCommercialManager &&
-    (isRespNuovoPalmucciRole(userProfile.role) ||
-      isRiepilogoPalmucciCertifierEmail(userProfile.email));
-  const isPalmucciUsatoOnly =
-    !isGlobalReader &&
-    !isNuova4mOnlyProfile(userProfile) &&
-    !isBoPalmucci &&
-    !isPalmucciCommercialManager &&
-    !isPalmucciNuovoOnly &&
-    (isRespUsatoPalmucciRole(userProfile.role) ||
-      isRiepilogoUsatoPalmucciCertifierEmail(userProfile.email) ||
-      isRiepilogoUsedCertifierEmail(userProfile.email));
-
-  const watchNuova4m =
-    isDirAmmNuova4m || isBoNuova4m || isNuova4mManagerAll || isNuova4mUsatoOnly;
-  const watchPalmucci =
-    isBoPalmucci || isPalmucciCommercialManager || isPalmucciNuovoOnly || isPalmucciUsatoOnly;
+  const watchNuova4m = isDirAmmNuova4m || isBoNuova4m || isNuova4mManager;
+  const watchPalmucci = isBoPalmucci || isPalmucciManager;
   const includeOwn = !isDirAmmNuova4m && !isBoNuova4m && !isBoPalmucci;
 
   const queriesToWatch = isGlobalReader
@@ -1427,42 +1409,14 @@ export function subscribeDiscountSummaries(
       bucket.forEach((item, id) => {
         if (!isGlobalReader) {
           const isOwn = item.sellerUid === currentUid;
-          const isCommItem = isPalmucciCommercialBrand(item.marca || item.payload?.marca);
           if (isDirAmmNuova4m || isBoNuova4m) {
             if (item.company !== 'NUOVA 4M SRL') return;
           } else if (isBoPalmucci) {
             if (item.company !== 'PALMUCCI SPA' && item.company !== 'PALMUCCI SRL') return;
-          } else if (isNuova4mManagerAll) {
+          } else if (isNuova4mManager) {
             if (!isOwn && item.company !== 'NUOVA 4M SRL') return;
-          } else if (isNuova4mUsatoOnly) {
-            if (
-              !isOwn &&
-              (item.company !== 'NUOVA 4M SRL' ||
-                (item.tipoVettura !== 'USATO' && !doesSummaryRequireUsedCert(item)))
-            ) {
-              return;
-            }
-          } else if (isPalmucciCommercialManager) {
-            if (
-              !isOwn &&
-              ((item.company !== 'PALMUCCI SPA' && item.company !== 'PALMUCCI SRL') || !isCommItem)
-            ) {
-              return;
-            }
-          } else if (isPalmucciNuovoOnly) {
-            if (
-              !isOwn &&
-              ((item.company !== 'PALMUCCI SPA' && item.company !== 'PALMUCCI SRL') ||
-                (item.tipoVettura === 'USATO' && !isCommItem))
-            ) {
-              return;
-            }
-          } else if (isPalmucciUsatoOnly) {
-            if (
-              !isOwn &&
-              ((item.company !== 'PALMUCCI SPA' && item.company !== 'PALMUCCI SRL') ||
-                (item.tipoVettura !== 'USATO' && !doesSummaryRequireUsedCert(item)))
-            ) {
+          } else if (isPalmucciManager) {
+            if (!isOwn && item.company !== 'PALMUCCI SPA' && item.company !== 'PALMUCCI SRL') {
               return;
             }
           } else if (!isOwn) {

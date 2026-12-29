@@ -78,6 +78,9 @@ import {
   hasNuovoSignature,
   hasUsedSignature,
   isDigitalCertificationEnabledForCompany,
+  isNuova4mSalesManagerProfile,
+  isNuova4mValidatorProfile,
+  isPalmucciSalesManagerProfile,
   isSummaryValidatedWithoutDigitalCert,
   modifyDiscountSummaryAsBackOffice,
   saveRiepilogoWhatsAppConfig,
@@ -142,7 +145,11 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
 
   // 2 Sections: Nuovo / Km Zero vs Usato
   const [activeSection, setActiveSection] = useState<RiepilogoSection>(() =>
-    isStrictlyUsatoCertifierEmail(userProfile.email) ? 'usato' : 'nuovo_km0'
+    isStrictlyUsatoCertifierEmail(userProfile.email) ||
+    userProfile.role === 'resp_usato' ||
+    userProfile.role === 'resp_usato_nuova4m'
+      ? 'usato'
+      : 'nuovo_km0'
   );
 
   // Sub-views
@@ -205,6 +212,9 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
   const isUsedCert = isRiepilogoUsedCertifierEmail(userProfile.email);
   const isUsatoPalmucciCert = isRiepilogoUsatoPalmucciCertifierEmail(userProfile.email);
   const isUsatoNuova4mCert = isRiepilogoUsatoNuova4mCertifierEmail(userProfile.email);
+  const isPalmucciSalesMgr = isPalmucciSalesManagerProfile(userProfile);
+  const isNuova4mSalesMgr = isNuova4mSalesManagerProfile(userProfile);
+  const isNuova4mValidator = isNuova4mValidatorProfile(userProfile);
 
   useEffect(() => {
     const unsubCatalog = subscribeRiepilogoScontiCatalog((next) => setCatalog(next));
@@ -365,20 +375,14 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
     if (isTitolare) {
       return 'Profilo Titolare / Direzione: puoi consultare tutti i Riepiloghi Sconti (Nuovo / Km Zero e Usato) e bloccare/congelare le pratiche tramite il pulsante rosso dedicato.';
     }
-    if (isUsatoPalmucciCert) {
-      return 'Responsabile Usato Palmucci S.p.A./S.r.l. (Stefano Palmucci): consultazione pratiche Usato Palmucci (validazione e congelamento gestiti da Back Office Palmucci).';
+    if (isNuova4mValidator) {
+      return 'Responsabile Vendite Nuova 4M S.r.l. (Massimiliano Parenti): consulti tutti i Riepiloghi Sconti Nuovo/Km0 e Usato di Nuova 4M S.r.l. e li validi (senza firma digitale); dopo la validazione il Back Office Nuova 4M può stampare il PDF.';
     }
-    if (isUsatoNuova4mCert && !isNuova4mCert) {
-      return 'Responsabile Usato Nuova 4M S.r.l. (Maurizio Muffi): consultazione pratiche Usato Nuova 4M (validazione gestita da Massimiliano Parenti e Back Office Nuova 4M).';
+    if (isNuova4mSalesMgr) {
+      return 'Responsabile Vendite Nuova 4M S.r.l.: consultazione completa dei Riepiloghi Sconti Nuovo/Km0 e Usato di Nuova 4M S.r.l. (validazione gestita da Massimiliano Parenti e Back Office Nuova 4M).';
     }
-    if (isUsedCert) {
-      return 'Referente Usato Palmucci (Christian Mendola): consultazione pratiche Palmucci (validazione e congelamento gestiti da Back Office Palmucci).';
-    }
-    if (isPalmucciCert) {
-      return 'Responsabile Nuovo/Km0 Palmucci S.p.A. / S.r.l.: consultazione pratiche Palmucci (validazione e congelamento gestiti da Back Office Palmucci).';
-    }
-    if (isNuova4mCert) {
-      return 'Responsabile Nuova 4M S.r.l. (Massimiliano Parenti): ricevi i Riepiloghi Sconti Nuovo/Km0 e Usato di Nuova 4M S.r.l. per validazione (senza firma digitale); dopo la validazione il Back Office Nuova 4M può stampare il PDF.';
+    if (isPalmucciSalesMgr) {
+      return 'Responsabile Vendite Palmucci S.p.A. / S.r.l.: consultazione completa dei Riepiloghi Sconti Nuovo/Km0 e Usato di Palmucci S.p.A. e Palmucci S.r.l. (validazione e congelamento gestiti da Back Office Palmucci).';
     }
     if (userProfile.role === 'admin') {
       return 'Profilo Amministratore: visione completa pratiche Nuovo/Km0 e Usato, invio messaggi ai venditori, configurazione catalogo finanziarie/servizi e numeri WhatsApp.';
@@ -389,11 +393,9 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
     isDirAmmPalmucci,
     isBackOffice,
     isTitolare,
-    isUsatoPalmucciCert,
-    isUsatoNuova4mCert,
-    isUsedCert,
-    isPalmucciCert,
-    isNuova4mCert,
+    isNuova4mValidator,
+    isNuova4mSalesMgr,
+    isPalmucciSalesMgr,
     userProfile.role,
   ]);
 
