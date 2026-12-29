@@ -323,13 +323,54 @@ export function computeRiepilogoUsatoTotals(data: RiepilogoScontiData): Riepilog
 // ============================================================================
 
 /**
- * Digital certification for Riepilogo Sconti (Nuovo/Km0 & Usato) is currently active
- * ONLY for Nuova 4M S.r.l. (disabled for Dott. M. Palmucci S.p.A. & Palmucci S.r.l.).
+ * Digital certification for Riepilogo Sconti (Nuovo/Km0 & Usato) is disabled across
+ * Palmucci S.p.A., Palmucci S.r.l., and Nuova 4M S.r.l. — replaced by operational Validation.
  */
 export function isDigitalCertificationEnabledForCompany(
-  company?: TradeInCompany | null
+  _company?: TradeInCompany | null
 ): boolean {
-  return company === 'NUOVA 4M SRL';
+  return false;
+}
+
+export function isSummaryValidatedWithoutDigitalCert(
+  summary: Pick<DiscountSummaryDoc, 'status' | 'digitalSignatureCode'>
+): boolean {
+  return summary.status === 'CERTIFICATO' && summary.digitalSignatureCode === 'VALIDATO';
+}
+
+export function isNuova4mValidatorProfile(
+  userProfile: Pick<UserProfileDoc, 'email'> & { role?: UserProfileDoc['role'] }
+): boolean {
+  const email = (userProfile.email || '').trim().toLowerCase();
+  return (
+    isRespNuovoNuova4mRole(userProfile.role) ||
+    isRiepilogoNuova4mCertifierEmail(email) ||
+    email === 'massimiliano.parenti@nuova4m.it'
+  );
+}
+
+export function canUserValidateDiscountSummary(
+  userProfile: Pick<UserProfileDoc, 'role' | 'email'>,
+  summary: Pick<DiscountSummaryDoc, 'company' | 'status' | 'isFrozen'>
+): boolean {
+  if (summary.isFrozen) return false;
+  if (
+    summary.status !== 'IN_VERIFICA_BO' &&
+    summary.status !== 'MODIFICATO_BO' &&
+    summary.status !== 'IN_ATTESA'
+  ) {
+    return false;
+  }
+  if (
+    canBackOfficeRoleHandleCompany(userProfile.role, summary.company) ||
+    isBootstrappedAdminEmail(userProfile.email)
+  ) {
+    return true;
+  }
+  if (summary.company === 'NUOVA 4M SRL' && isNuova4mValidatorProfile(userProfile)) {
+    return true;
+  }
+  return false;
 }
 
 export function doesSummaryRequireUsedCert(
@@ -455,14 +496,7 @@ export function canUserReopenDiscountSummaryForSeller(
   if (
     summary.company === 'NUOVA 4M SRL' &&
     summary.status === 'IN_ATTESA' &&
-    (canUserCertifyDiscountSummary(userProfile, 'NUOVA 4M SRL', summary.tipoVettura) ||
-      (summary.payload &&
-        canUserCertifyUsedDiscountSummary(userProfile, {
-          company: summary.company,
-          tipoVettura: summary.tipoVettura,
-          requiresUsedCertification: summary.requiresUsedCertification,
-          payload: summary.payload,
-        })))
+    isNuova4mValidatorProfile(userProfile)
   ) {
     return true;
   }
@@ -513,15 +547,17 @@ export function canUserPrintCertifiedDiscountSummary(
   > & { tipoVettura?: RiepilogoVetturaType }
 ): boolean {
   if (summary.isFrozen) return false;
-  if (isDigitalCertificationEnabledForCompany(summary.company)) {
+  if (summary.company === 'NUOVA 4M SRL') {
+    // Per Nuova 4M S.r.l. la stampa PDF è abilitata SOLO dopo la validazione (Massimiliano Parenti o Back Office Nuova 4M).
     if (summary.status !== 'CERTIFICATO') return false;
+    if (summary.printableApprovedByBackOffice !== true) return false;
     return (
-      summary.printableApprovedByBackOffice === true &&
-      canUserViewDiscountSummaryDetail(userProfile, summary)
+      canBackOfficeRoleHandleCompany(userProfile.role, 'NUOVA 4M SRL') ||
+      isBootstrappedAdminEmail(userProfile.email)
     );
   }
-  // Per Palmucci S.p.A. / Palmucci S.r.l. la certificazione digitale è disattivata:
-  // il Back Office Palmucci può stampare il PDF direttamente senza firma digitale.
+  // Per Palmucci S.p.A. / Palmucci S.r.l. il Back Office Palmucci può stampare il PDF
+  // (sia in fase di verifica che dopo validazione e congelamento).
   if (summary.status === 'RIAPERTO_VENDITORE' || summary.status === 'RESPINTO') {
     return false;
   }
@@ -612,6 +648,9 @@ export function canUserViewDiscountSummaryDetail(
   }
   const effectiveTipo = summary.tipoVettura ?? summary.payload?.tipoVettura;
   const effectiveMarca = summary.marca ?? summary.payload?.marca;
+  if (isNuova4mDoc && isNuova4mValidatorProfile(userProfile)) {
+    return true;
+  }
   if (
     canUserCertifyDiscountSummary(userProfile, summary.company, effectiveTipo, effectiveMarca) ||
     canUserCertifyUsedDiscountSummary(userProfile, summary)
@@ -645,7 +684,12 @@ export function canUserViewDiscountSummaryDetail(
 export function buildRiepilogoCertificationPdfMeta(
   summary: DiscountSummaryDoc
 ): RiepilogoScontiCertificationMeta | undefined {
-  if (summary.status !== 'CERTIFICATO' || !summary.certificateCode || !summary.certifiedByName) {
+  if (
+    summary.status !== 'CERTIFICATO' ||
+    !summary.certificateCode ||
+    !summary.certifiedByName ||
+    summary.digitalSignatureCode === 'VALIDATO'
+  ) {
     return undefined;
   }
   const used = summary.usedCertification;
@@ -1626,12 +1670,72 @@ export async function certifyDiscountSummaryUsed(
   }
 }
 
+export async function validateDiscountSummary(
+  summary: DiscountSummaryDoc,
+  userProfile: UserProfileDoc,
+  validationNotes = ''
+): Promise<{ validationCode: string }> {
+  if (!canUserValidateDiscountSummary(userProfile, summary)) {
+    throw new Error(
+      summary.company === 'NUOVA 4M SRL'
+        ? 'Solo Massimiliano Parenti o il Back Office Nuova 4M possono validare questo Riepilogo Sconti.'
+        : `Solo il personale di ${getBackOfficeTeamLabel(summary.company)} può validare e congelare questo Riepilogo Sconti.`
+    );
+  }
+  if (summary.isFrozen) {
+    throw new Error('Pratica bloccata dalla Direzione: impossibile validare.');
+  }
+
+  const validationCode = generateProtocolCode();
+  const validatorUid = auth.currentUser?.uid || userProfile.uid;
+  const validatorName = (
+    userProfile.displayName?.trim() ||
+    userProfile.email?.trim() ||
+    auth.currentUser?.email?.trim() ||
+    getBackOfficeTeamLabel(summary.company)
+  ).slice(0, 120);
+  const validatorEmail = (
+    userProfile.email ||
+    auth.currentUser?.email ||
+    'validazione@palmucci.it'
+  )
+    .trim()
+    .toLowerCase()
+    .slice(0, 254);
+  const path = `${SUMMARIES_COLLECTION}/${summary.id}`;
+
+  try {
+    await updateDoc(doc(db, SUMMARIES_COLLECTION, summary.id), {
+      status: 'CERTIFICATO',
+      requiresUsedCertification: false,
+      certificateCode: validationCode,
+      digitalSignatureCode: 'VALIDATO',
+      certifiedAt: serverTimestamp(),
+      certifiedByUid: validatorUid,
+      certifiedByName: validatorName,
+      certifiedByEmail: validatorEmail,
+      certifierNotes: validationNotes.trim().slice(0, 1000),
+      rejectionReason: '',
+      reopenRequest: null,
+      printableApprovedByBackOffice: true,
+      printableApprovedAt: serverTimestamp(),
+      printableApprovedByUid: validatorUid,
+      printableApprovedByName: validatorName,
+      updatedAt: serverTimestamp(),
+    });
+    return { validationCode };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function rejectDiscountSummary(
   summary: DiscountSummaryDoc,
   userProfile: UserProfileDoc,
   rejectionReason: string
 ): Promise<void> {
   const allowed =
+    (summary.company === 'NUOVA 4M SRL' && isNuova4mValidatorProfile(userProfile)) ||
     canUserCertifyDiscountSummary(
       userProfile,
       summary.company,
@@ -1646,7 +1750,7 @@ export async function rejectDiscountSummary(
     throw new Error('Pratica congelata dalla Direzione: impossibile rifiutare.');
   }
   if (summary.status !== 'IN_ATTESA') {
-    throw new Error('La pratica non è in stato IN ATTESA di certificazione.');
+    throw new Error('La pratica non è in stato IN ATTESA di validazione.');
   }
   const cleanReason = rejectionReason.trim().slice(0, 1000);
   if (cleanReason.length < 3) {
@@ -2277,25 +2381,34 @@ export function buildRiepilogoWhatsAppUrl(
   if (!digits) return null;
 
   const isUsato = summary.tipoVettura === 'USATO';
+  const isNuova4m = summary.company === 'NUOVA 4M SRL';
   const isCommercial =
-    summary.company !== 'NUOVA 4M SRL' && isPalmucciCommercialBrand(effectiveMarca);
-  const heading = isCommercial
-    ? kind === 'SOLLECITO'
-      ? '*SOLLECITO CERTIFICAZIONE VEICOLI COMMERCIALI - RIEPILOGO SCONTI*'
-      : kind === 'REINVIO_BO'
-        ? '*REINVIO BACK OFFICE - VEICOLI COMMERCIALI RIEPILOGO SCONTI*'
-        : '*NUOVO RIEPILOGO SCONTI VEICOLI COMMERCIALI DA CERTIFICARE*'
-    : isUsato
+    !isNuova4m && isPalmucciCommercialBrand(effectiveMarca);
+  const heading = isNuova4m
+    ? isUsato
       ? kind === 'SOLLECITO'
-        ? '*SOLLECITO CERTIFICAZIONE RIEPILOGO USATO*'
-        : kind === 'REINVIO_BO'
-          ? '*REINVIO BACK OFFICE - NUOVA CERTIFICAZIONE RIEPILOGO USATO*'
-          : '*NUOVO RIEPILOGO SCONTI USATO DA CERTIFICARE*'
+        ? '*SOLLECITO VALIDAZIONE RIEPILOGO USATO (NUOVA 4M)*'
+        : '*RIEPILOGO SCONTI USATO DA VALIDARE (NUOVA 4M)*'
       : kind === 'SOLLECITO'
-        ? '*SOLLECITO CERTIFICAZIONE RIEPILOGO SCONTI*'
+        ? '*SOLLECITO VALIDAZIONE RIEPILOGO SCONTI (NUOVA 4M)*'
+        : '*RIEPILOGO SCONTI DA VALIDARE (NUOVA 4M)*'
+    : isCommercial
+      ? kind === 'SOLLECITO'
+        ? '*SOLLECITO CERTIFICAZIONE VEICOLI COMMERCIALI - RIEPILOGO SCONTI*'
         : kind === 'REINVIO_BO'
-          ? '*REINVIO BACK OFFICE - NUOVA CERTIFICAZIONE RIEPILOGO SCONTI*'
-          : '*NUOVO RIEPILOGO SCONTI DA CERTIFICARE*';
+          ? '*REINVIO BACK OFFICE - VEICOLI COMMERCIALI RIEPILOGO SCONTI*'
+          : '*NUOVO RIEPILOGO SCONTI VEICOLI COMMERCIALI DA CERTIFICARE*'
+      : isUsato
+        ? kind === 'SOLLECITO'
+          ? '*SOLLECITO CERTIFICAZIONE RIEPILOGO USATO*'
+          : kind === 'REINVIO_BO'
+            ? '*REINVIO BACK OFFICE - NUOVA CERTIFICAZIONE RIEPILOGO USATO*'
+            : '*NUOVO RIEPILOGO SCONTI USATO DA CERTIFICARE*'
+        : kind === 'SOLLECITO'
+          ? '*SOLLECITO CERTIFICAZIONE RIEPILOGO SCONTI*'
+          : kind === 'REINVIO_BO'
+            ? '*REINVIO BACK OFFICE - NUOVA CERTIFICAZIONE RIEPILOGO SCONTI*'
+            : '*NUOVO RIEPILOGO SCONTI DA CERTIFICARE*';
 
   const vehicle = `${summary.marca || '-'} ${summary.modello || ''}`.trim();
   const targa = summary.payload?.usatoDetails?.targa?.trim();
@@ -2306,13 +2419,6 @@ export function buildRiepilogoWhatsAppUrl(
   const deltaStr = `${deltaSign}${formatEuro(Math.abs(summary.delta))}`;
 
   const deepLink = buildCertificationDeepLink('riepilogo_sconti', summary.id);
-
-  const dualCertLine =
-    summary.company === 'NUOVA 4M SRL'
-      ? 'Doppia certificazione richiesta Nuova 4M: Massimiliano Parenti + Maurizio Muffi'
-      : isCommercial
-        ? 'Doppia certificazione Veicoli Commerciali: Andrea Alongi (alt. Simone Petroni) + Resp. Usato Palmucci (Stefano Palmucci / alt. Christian Mendola)'
-        : 'Doppia certificazione richiesta: Resp. Vendite Nuovo + Referente Usato (Stefano Palmucci / alt. Christian Mendola)';
 
   const lines = isUsato
     ? [
@@ -2325,12 +2431,11 @@ export function buildRiepilogoWhatsAppUrl(
         `Totale Prezzo di Vendita: ${formatEuro(summary.totaleEffettivo)}`,
         `Margine Lordo Vettura: ${formatEuro(summary.totaleTeorico)}`,
         `Margine Totale Netto: ${deltaStr}`,
-        ...(doesSummaryRequireUsedCert(summary) ? [dualCertLine] : []),
         ...(kind === 'REINVIO_BO' && summary.backOfficeEditNotes
           ? [`Nota modifica Back Office: ${summary.backOfficeEditNotes}`]
           : []),
         '',
-        'Apri e certifica direttamente da telefono:',
+        isNuova4m ? 'Apri e valida direttamente da telefono:' : 'Apri direttamente da telefono:',
         deepLink,
       ]
     : [
@@ -2351,12 +2456,11 @@ export function buildRiepilogoWhatsAppUrl(
           return mp > 0 ? [`Mediazione / Presentazione (su Delta): +${formatEuro(mp)}`] : [];
         })()),
         `Delta: ${deltaStr}`,
-        ...(doesSummaryRequireUsedCert(summary) ? [dualCertLine] : []),
         ...(kind === 'REINVIO_BO' && summary.backOfficeEditNotes
           ? [`Nota modifica Back Office: ${summary.backOfficeEditNotes}`]
           : []),
         '',
-        'Apri e certifica direttamente da telefono:',
+        isNuova4m ? 'Apri e valida direttamente da telefono:' : 'Apri direttamente da telefono:',
         deepLink,
       ];
 

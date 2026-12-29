@@ -48,6 +48,7 @@ import {
   canUserFreezeDiscountSummary,
   canUserPrintCertifiedDiscountSummary,
   canUserReopenDiscountSummaryForSeller,
+  canUserValidateDiscountSummary,
   certifyDiscountSummary,
   certifyDiscountSummaryUsed,
   computeRiepilogoUsatoTotals,
@@ -62,10 +63,13 @@ import {
   hasNuovoSignature,
   hasUsedSignature,
   isDigitalCertificationEnabledForCompany,
+  isNuova4mValidatorProfile,
+  isSummaryValidatedWithoutDigitalCert,
   rejectDiscountSummary,
   reopenDiscountSummaryForSeller,
   resubmitDiscountSummaryForCertification,
   setDiscountSummaryFrozenState,
+  validateDiscountSummary,
 } from '../../services/riepilogoScontiService';
 import type {
   DiscountSummaryDoc,
@@ -165,6 +169,14 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
   );
   const canCertifyUsed = canUserCertifyUsedDiscountSummary(userProfile, summary);
   const canEditBO = canUserEditDiscountSummary(userProfile, summary.company);
+  const canValidate = canUserValidateDiscountSummary(userProfile, summary);
+  const isNuova4mValidator = isNuova4mValidatorProfile(userProfile);
+  const isValidatedDoc = isSummaryValidatedWithoutDigitalCert(summary);
+  const canRejectNuova4m =
+    summary.company === 'NUOVA 4M SRL' &&
+    summary.status === 'IN_ATTESA' &&
+    !summary.isFrozen &&
+    isNuova4mValidator;
   const canReopenForSeller = canUserReopenDiscountSummaryForSeller(userProfile, summary);
   const canSendBoMessage = canUserManageBackOfficeMessages(userProfile);
   const canApprovePrintable = canUserApprovePrintableDiscountSummary(userProfile, summary);
@@ -205,13 +217,14 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
     summary.tipoVettura,
     effectiveMarca
   );
-  const waSollecitoUrl = digitalCertEnabled
-    ? buildRiepilogoWhatsAppUrl(
-        summary,
-        whatsAppConfig,
-        justResubmitted ? 'REINVIO_BO' : 'SOLLECITO'
-      )
-    : null;
+  const waSollecitoUrl =
+    digitalCertEnabled || (isNuova4mCompany && summary.status === 'IN_ATTESA')
+      ? buildRiepilogoWhatsAppUrl(
+          summary,
+          whatsAppConfig,
+          justResubmitted ? 'REINVIO_BO' : 'SOLLECITO'
+        )
+      : null;
   const waCommercialBackupPetroniUrl =
     digitalCertEnabled &&
     isPalmucciCommercialSummary &&
@@ -248,6 +261,25 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
     !summary.isFrozen &&
     requiresUsedCert &&
     !usedSigned;
+
+  const handleValidate = async () => {
+    setActionError(null);
+    setActionSuccess(null);
+    setBusyAction('validate');
+    try {
+      const res = await validateDiscountSummary(summary, userProfile, certifierNotes);
+      setActionSuccess(
+        isNuova4mCompany
+          ? `Riepilogo Sconti validato e congelato (${res.validationCode}) in Certificate / Validate. Il Back Office Nuova 4M può ora stampare il PDF.`
+          : `Riepilogo Sconti validato e congelato (${res.validationCode}) in Certificate / Validate. Documento bloccato in sola lettura e pronto per la stampa PDF.`
+      );
+      setCertifierNotes('');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Errore durante la validazione.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
 
   const handleCertify = async () => {
     setActionError(null);
@@ -421,28 +453,20 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
 
   const statusLabel =
     summary.status === 'CERTIFICATO'
-      ? 'Certificato Ufficiale'
+      ? isValidatedDoc
+        ? 'Validato e Congelato'
+        : 'Certificato Ufficiale'
       : summary.status === 'IN_VERIFICA_BO'
         ? `In Verifica ${boTeamLabel}`
         : summary.status === 'RIAPERTO_VENDITORE'
           ? 'Riaperto per Correzione Venditore'
           : summary.status === 'MODIFICATO_BO'
-            ? digitalCertEnabled
-              ? 'Modificato Back Office · Da Inviare'
-              : `Modificato ${boTeamLabel}`
+            ? `Modificato ${boTeamLabel} · Da Validare`
             : summary.status === 'RESPINTO'
               ? 'Respinto dal Responsabile'
-              : !digitalCertEnabled
-                ? `In Gestione ${boTeamLabel}`
-                : isUsatoSummary
-                  ? `In Attesa Firma ${certifierRoleLabel}`
-                  : requiresUsedCert
-                    ? nuovoSigned && !usedSigned
-                      ? 'Firma Nuovo OK · Attesa Ref. Usato'
-                      : usedSigned && !nuovoSigned
-                        ? 'Firma Usato OK · Attesa Resp. Nuovo'
-                        : 'In Attesa Doppia Firma (Nuovo + Usato)'
-                    : 'In Attesa Firma Resp. Vendite Nuovo';
+              : isNuova4mCompany
+                ? 'In Attesa Validazione (M. Parenti / BO Nuova 4M)'
+                : `In Gestione ${boTeamLabel}`;
 
   const statusTone =
     summary.status === 'CERTIFICATO'
@@ -572,59 +596,88 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
             </div>
           )}
 
-          {/* Certified Digital Signature Plate */}
+          {/* Certified / Validated Plate */}
           {summary.status === 'CERTIFICATO' && summary.certificateCode && (
             <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-start gap-3">
                 <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                  <Award className="w-5 h-5" />
+                  {isValidatedDoc ? (
+                    <CheckCircle2 className="w-5 h-5" />
+                  ) : (
+                    <Award className="w-5 h-5" />
+                  )}
                 </div>
                 <div className="text-xs text-emerald-950 space-y-1">
                   <div className="font-display font-extrabold text-sm text-emerald-900 uppercase tracking-tight">
-                    {summary.usedCertification
-                      ? 'Documento Certificato con Doppia Firma Digitale (Nuovo + Usato)'
-                      : 'Documento Certificato con Firma Digitale'}
+                    {isValidatedDoc
+                      ? 'Documento Validato e Congelato'
+                      : summary.usedCertification
+                        ? 'Documento Certificato con Doppia Firma Digitale (Nuovo + Usato)'
+                        : 'Documento Certificato con Firma Digitale'}
                   </div>
-                  <p>
-                    <strong>{certifierRoleLabel}:</strong>{' '}
-                    <strong className="text-[#0B1F42]">{summary.certifiedByName}</strong> (
-                    {summary.certifiedByEmail}) il{' '}
-                    <strong>{formatRiepilogoTimestamp(summary.certifiedAt)}</strong>
-                  </p>
-                  {summary.usedCertification && (
-                    <p>
-                      <strong>Referente Usato:</strong>{' '}
-                      <strong className="text-[#0B1F42]">
-                        {summary.usedCertification.certifiedByName}
-                      </strong>{' '}
-                      ({summary.usedCertification.certifiedByEmail}) il{' '}
-                      <strong>{formatRiepilogoTimestamp(summary.usedCertification.certifiedAt)}</strong>
-                    </p>
-                  )}
-                  <p className="font-mono text-[11px] font-bold text-emerald-800">
-                    CERTIFICATO: {summary.certificateCode} ·{' '}
-                    {isUsatoSummary ? 'FIRMA USATO' : 'FIRMA NUOVO'}:{' '}
-                    {summary.digitalSignatureCode}
-                    {summary.usedCertification
-                      ? ` · FIRMA USATO: ${summary.usedCertification.digitalSignatureCode}`
-                      : ''}
-                  </p>
-                  {summary.certifierNotes && (
-                    <p className="text-emerald-900 pt-0.5">
-                      <strong>Note {certifierRoleLabel}:</strong> {summary.certifierNotes}
-                    </p>
-                  )}
-                  {summary.usedCertification?.notes && (
-                    <p className="text-emerald-900">
-                      <strong>Note Ref. Usato:</strong> {summary.usedCertification.notes}
-                    </p>
+                  {isValidatedDoc ? (
+                    <>
+                      <p>
+                        <strong>Validato da:</strong>{' '}
+                        <strong className="text-[#0B1F42]">{summary.certifiedByName}</strong> (
+                        {summary.certifiedByEmail}) il{' '}
+                        <strong>{formatRiepilogoTimestamp(summary.certifiedAt)}</strong>
+                      </p>
+                      <p className="font-mono text-[11px] font-bold text-emerald-800">
+                        CODICE VALIDAZIONE: {summary.certificateCode} · STATO: VALIDATO / CONGELATO
+                      </p>
+                      {summary.certifierNotes && (
+                        <p className="text-emerald-900 pt-0.5">
+                          <strong>Note Validazione:</strong> {summary.certifierNotes}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <p>
+                        <strong>{certifierRoleLabel}:</strong>{' '}
+                        <strong className="text-[#0B1F42]">{summary.certifiedByName}</strong> (
+                        {summary.certifiedByEmail}) il{' '}
+                        <strong>{formatRiepilogoTimestamp(summary.certifiedAt)}</strong>
+                      </p>
+                      {summary.usedCertification && (
+                        <p>
+                          <strong>Referente Usato:</strong>{' '}
+                          <strong className="text-[#0B1F42]">
+                            {summary.usedCertification.certifiedByName}
+                          </strong>{' '}
+                          ({summary.usedCertification.certifiedByEmail}) il{' '}
+                          <strong>
+                            {formatRiepilogoTimestamp(summary.usedCertification.certifiedAt)}
+                          </strong>
+                        </p>
+                      )}
+                      <p className="font-mono text-[11px] font-bold text-emerald-800">
+                        CERTIFICATO: {summary.certificateCode} ·{' '}
+                        {isUsatoSummary ? 'FIRMA USATO' : 'FIRMA NUOVO'}:{' '}
+                        {summary.digitalSignatureCode}
+                        {summary.usedCertification
+                          ? ` · FIRMA USATO: ${summary.usedCertification.digitalSignatureCode}`
+                          : ''}
+                      </p>
+                      {summary.certifierNotes && (
+                        <p className="text-emerald-900 pt-0.5">
+                          <strong>Note {certifierRoleLabel}:</strong> {summary.certifierNotes}
+                        </p>
+                      )}
+                      {summary.usedCertification?.notes && (
+                        <p className="text-emerald-900">
+                          <strong>Note Ref. Usato:</strong> {summary.usedCertification.notes}
+                        </p>
+                      )}
+                    </>
                   )}
                   <p className="text-emerald-900 pt-0.5 flex items-center gap-1.5 font-semibold">
                     <Lock className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                     <span>
                       {canEditBO
-                        ? 'Documento certificato: bloccato in sola lettura per tutti gli altri ruoli (modificabile solo dal Back Office).'
-                        : 'Documento certificato in sola lettura: non è più modificabile salvo intervento del Back Office.'}
+                        ? 'Documento archiviato in Certificate / Validate: congelato in sola lettura per i venditori (modificabile o riapribile solo dal Back Office).'
+                        : 'Documento validato e congelato in sola lettura (archiviato in Certificate / Validate).'}
                     </span>
                   </p>
                 </div>
@@ -654,7 +707,9 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors cursor-pointer shadow-sm"
                   >
                     <Download className="w-4 h-4" />
-                    <span>Stampa / Scarica PDF Certificato</span>
+                    <span>
+                      {isValidatedDoc ? 'Stampa / Scarica PDF' : 'Stampa / Scarica PDF Certificato'}
+                    </span>
                   </button>
                 ) : !canApprovePrintable ? (
                   <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-emerald-200 text-[11px] font-semibold text-slate-600">
@@ -778,6 +833,44 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
             </div>
           )}
 
+          {/* Nuova 4M Waiting Validation Banner (Seller -> Massimiliano Parenti / Back Office Nuova 4M) */}
+          {isNuova4mCompany && summary.status === 'IN_ATTESA' && !summary.isFrozen && (
+            <div className="bg-sky-50 border-2 border-sky-300 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <ShieldCheck className="w-5 h-5 text-sky-700 shrink-0 mt-0.5" />
+                <div className="text-xs text-sky-950 space-y-1">
+                  <div className="font-display font-extrabold text-sm text-sky-900">
+                    In Attesa di Validazione · Nuova 4M S.r.l.
+                  </div>
+                  <p>
+                    Inviata dal venditore <strong>{summary.sellerName}</strong> al responsabile{' '}
+                    <strong>Massimiliano Parenti</strong> per controllo e validazione (validabile
+                    anche dal <strong>Back Office Nuova 4M</strong>). Dopo la validazione il
+                    documento passerà in <strong>Certificate / Validate</strong> e il Back Office
+                    Nuova 4M potrà stampare il PDF.
+                  </p>
+                </div>
+              </div>
+              {canValidate && (
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={handleValidate}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors cursor-pointer shrink-0 shadow-sm disabled:opacity-50"
+                >
+                  {busyAction === 'validate' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4" />
+                  )}
+                  <span>
+                    {canEditBO ? 'Valida e Congela Riepilogo Sconti' : 'Valida Riepilogo Sconti'}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Back Office Initial Verification Banner (Seller -> Back Office Palmucci / Nuova 4M) */}
           {summary.status === 'IN_VERIFICA_BO' && (
             <div className="bg-indigo-50 border-2 border-indigo-300 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -788,26 +881,10 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     Pratica in Verifica presso {boTeamLabel}
                   </div>
                   <p>
-                    {digitalCertEnabled ? (
-                      <>
-                        Compilata e salvata dal venditore <strong>{summary.sellerName}</strong>.{' '}
-                        <strong>{boTeamLabel}</strong> può verificarla, modificarla, riaprirla per il
-                        venditore oppure inviarla a{' '}
-                        <strong>
-                          {requiresUsedCert
-                            ? `Resp. Vendite Nuovo (${waRecipient.name}) + Referente Usato (${usedCertifierFullLabel})`
-                            : `${certifierRoleLabel} (${waRecipient.name})`}
-                        </strong>{' '}
-                        per la certificazione con firma digitale.
-                      </>
-                    ) : (
-                      <>
-                        Compilata e salvata dal venditore <strong>{summary.sellerName}</strong>.{' '}
-                        <strong>{boTeamLabel}</strong> può verificarla, modificarla, riaprirla per il
-                        venditore e stampare direttamente il PDF (certificazione digitale non attiva
-                        per {summary.societa}).
-                      </>
-                    )}
+                    Compilata e salvata dal venditore <strong>{summary.sellerName}</strong>.{' '}
+                    <strong>{boTeamLabel}</strong> può controllarla, modificarla, riaprirla per il
+                    venditore e, una volta verificata, <strong>validarla e congelarla</strong> per
+                    archiviarla in <strong>Certificate / Validate</strong>.
                   </p>
                   {summary.reopenRequest?.note && (
                     <p className="text-[11px] text-indigo-900 bg-white/80 border border-indigo-200 rounded-lg px-2.5 py-1.5 mt-1">
@@ -818,7 +895,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 </div>
               </div>
 
-              {(canEditBO || canPrintPdf) && !summary.isFrozen && (
+              {(canEditBO || canValidate || canPrintPdf) && !summary.isFrozen && (
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   {canEditBO && (
                     <button
@@ -831,33 +908,30 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                       <span>Modifica</span>
                     </button>
                   )}
-                  {digitalCertEnabled ? (
-                    canEditBO && (
-                      <button
-                        type="button"
-                        disabled={busyAction !== null}
-                        onClick={handleResubmitBO}
-                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#B00014] hover:bg-[#8E0010] text-white text-xs font-bold transition-colors cursor-pointer shadow-sm disabled:opacity-50"
-                      >
-                        {busyAction === 'resubmit' ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Send className="w-4 h-4" />
-                        )}
-                        <span>Invia a {certifierRoleLabel}</span>
-                      </button>
-                    )
-                  ) : (
-                    canPrintPdf && (
-                      <button
-                        type="button"
-                        onClick={handleDownloadCertifiedPdf}
-                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors cursor-pointer shadow-sm"
-                      >
-                        <Download className="w-4 h-4" />
-                        <span>Stampa / Scarica PDF</span>
-                      </button>
-                    )
+                  {canValidate && (
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={handleValidate}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors cursor-pointer shadow-sm disabled:opacity-50"
+                    >
+                      {busyAction === 'validate' ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="w-4 h-4" />
+                      )}
+                      <span>Valida e Congela</span>
+                    </button>
+                  )}
+                  {canPrintPdf && (
+                    <button
+                      type="button"
+                      onClick={handleDownloadCertifiedPdf}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-800 text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>PDF</span>
+                    </button>
                   )}
                 </div>
               )}
@@ -871,17 +945,15 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
                 <div className="text-xs text-amber-950 space-y-1">
                   <div className="font-display font-extrabold text-sm text-amber-900">
-                    {digitalCertEnabled
-                      ? `Documento modificato da ${boTeamLabel} — Invio a Certificazione Richiesto`
-                      : `Documento modificato da ${boTeamLabel}`}
+                    Documento modificato da {boTeamLabel} — In Attesa di Validazione
                   </div>
                   <p>
                     Modificato da{' '}
                     <strong>{summary.lastModifiedByBackOfficeName || boTeamLabel}</strong> il{' '}
                     <strong>{formatRiepilogoTimestamp(summary.lastModifiedByBackOfficeAt)}</strong>.{' '}
-                    {digitalCertEnabled
-                      ? `La stampa PDF è disabilitata finché il ${certifierRoleLabel} non certifica la versione aggiornata.`
-                      : 'La versione aggiornata è subito disponibile per la stampa PDF dal Back Office.'}
+                    {isNuova4mCompany
+                      ? 'Valida e congela la versione aggiornata per abilitare la stampa PDF al Back Office Nuova 4M.'
+                      : 'Dopo il controllo finale, premi “Valida e Congela” per spostarlo in Certificate / Validate.'}
                   </p>
                   {summary.backOfficeEditNotes && (
                     <p className="font-semibold">Nota modifica: {summary.backOfficeEditNotes}</p>
@@ -891,26 +963,26 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
 
               {!summary.isFrozen && (
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {digitalCertEnabled && canEditBO && (
+                  {canValidate && (
                     <button
                       type="button"
                       disabled={busyAction !== null}
-                      onClick={handleResubmitBO}
-                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#B00014] hover:bg-[#8E0010] text-white text-xs font-bold transition-colors cursor-pointer shrink-0 shadow-sm disabled:opacity-50"
+                      onClick={handleValidate}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors cursor-pointer shrink-0 shadow-sm disabled:opacity-50"
                     >
-                      {busyAction === 'resubmit' ? (
+                      {busyAction === 'validate' ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
                       ) : (
-                        <Send className="w-4 h-4" />
+                        <CheckCircle2 className="w-4 h-4" />
                       )}
-                      <span>Reinvia a responsabile per nuova certificazione</span>
+                      <span>Valida e Congela</span>
                     </button>
                   )}
-                  {!digitalCertEnabled && canPrintPdf && (
+                  {canPrintPdf && (
                     <button
                       type="button"
                       onClick={handleDownloadCertifiedPdf}
-                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors cursor-pointer shrink-0 shadow-sm"
+                      className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-800 text-xs font-bold transition-colors cursor-pointer shrink-0"
                     >
                       <Download className="w-4 h-4" />
                       <span>Stampa / Scarica PDF</span>
@@ -1977,7 +2049,136 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
           {/* ROLE ACTION PANELS */}
           {/* ================================================================= */}
 
-          {/* 1a. Nuovo Certifier Decision Panel (Simone Petroni / Maurizio Meoni for Palmucci; Massimiliano Parenti for Nuova 4M) */}
+          {/* 0. Unified Validation & Freeze Panel (Back Office Palmucci, Back Office Nuova 4M, Massimiliano Parenti) */}
+          {canValidate && !summary.isFrozen && (
+            <div className="bg-white border-2 border-emerald-700 rounded-2xl p-5 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-700">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>
+                      {isNuova4mCompany && !canEditBO
+                        ? 'Area Validazione Nuova 4M · Massimiliano Parenti'
+                        : `Validazione e Congelamento · ${boTeamLabel}`}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 mt-1">
+                    {isNuova4mCompany && !canEditBO ? (
+                      <>
+                        Verifica i dati {isUsatoSummary ? 'della marginalità Usato' : 'della quadratura'}{' '}
+                        e premi <strong>Valida Riepilogo Sconti</strong> (senza firma digitale): la
+                        pratica passerà in <strong>Certificate / Validate</strong> e il{' '}
+                        <strong>Back Office Nuova 4M</strong> potrà stampare il PDF.
+                      </>
+                    ) : isNuova4mCompany ? (
+                      <>
+                        Dopo il controllo, puoi <strong>validare e congelare</strong> direttamente
+                        questo Riepilogo Sconti Nuova 4M: la pratica passerà in{' '}
+                        <strong>Certificate / Validate</strong> e il PDF sarà subito stampabile.
+                      </>
+                    ) : (
+                      <>
+                        Dopo il controllo dei dati, premi{' '}
+                        <strong>Valida e Congela Riepilogo Sconti</strong> per bloccare il documento
+                        in sola lettura e spostarlo definitivamente in{' '}
+                        <strong>Certificate / Validate</strong>.
+                      </>
+                    )}
+                  </p>
+                </div>
+              </div>
+
+              {!rejectMode ? (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                      Note di Validazione (opzionali)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={1000}
+                      value={certifierNotes}
+                      onChange={(e) => setCertifierNotes(e.target.value)}
+                      placeholder="Eventuale nota di controllo / validazione..."
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-emerald-700"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={handleValidate}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors cursor-pointer shadow-sm disabled:opacity-50"
+                    >
+                      {busyAction === 'validate' ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="w-4 h-4" />
+                      )}
+                      <span>
+                        {isNuova4mCompany && !canEditBO
+                          ? 'Valida Riepilogo Sconti'
+                          : 'Valida e Congela Riepilogo Sconti'}
+                      </span>
+                    </button>
+                    {canRejectNuova4m && (
+                      <button
+                        type="button"
+                        disabled={busyAction !== null}
+                        onClick={() => {
+                          setRejectMode(true);
+                          setActionError(null);
+                        }}
+                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-red-300 bg-red-50 hover:bg-red-100 text-[#B00014] text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <XCircle className="w-4 h-4" />
+                        <span>Rifiuta Riepilogo Sconti</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3 bg-red-50 border border-red-200 rounded-xl p-4">
+                  <label className="block text-xs font-bold text-[#B00014]">
+                    Motivazione del Rifiuto (obbligatoria)
+                  </label>
+                  <textarea
+                    rows={2}
+                    maxLength={1000}
+                    value={rejectionReason}
+                    onChange={(e) => setRejectionReason(e.target.value)}
+                    placeholder="Indica il motivo del rifiuto (es. extra sconto non autorizzato, incentivo errato)..."
+                    className="w-full rounded-lg border border-red-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#B00014]"
+                  />
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={handleReject}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#B00014] hover:bg-[#8E0010] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      {busyAction === 'reject' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <XCircle className="w-3.5 h-3.5" />
+                      )}
+                      <span>Conferma Rifiuto</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => setRejectMode(false)}
+                      className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Annulla
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 1a. Nuovo Certifier Decision Panel (Legacy digital cert — hidden while disabled) */}
           {canCertify && summary.status === 'IN_ATTESA' && !summary.isFrozen && !nuovoSigned && (
             <div className="bg-white border-2 border-[#0B1F42] rounded-2xl p-5 space-y-4">
               <div className="flex items-start justify-between gap-3">
@@ -2289,27 +2490,23 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                   </div>
                   <p className="text-xs text-slate-600 mt-0.5">
                     {canEditBO ? (
-                      digitalCertEnabled ? (
+                      isNuova4mCompany ? (
                         <>
-                          Puoi modificare i dati e inviare la pratica alla certificazione (
-                          {requiresUsedCert
-                            ? isNuova4mCompany
-                              ? `${waRecipient.name} + Maurizio Muffi`
-                              : `${waRecipient.name} + Stefano Palmucci / alt. Christian Mendola`
-                            : waRecipient.name}
-                          ), riaprire il Riepilogo Sconti al venditore oppure inviare un messaggio
-                          separato al venditore.
+                          Puoi verificare, modificare, <strong>validare e congelare</strong> il
+                          Riepilogo Sconti Nuova 4M, riaprirlo al venditore oppure inviare un
+                          messaggio separato al venditore. La stampa PDF si abilita dopo la
+                          validazione (Massimiliano Parenti o Back Office Nuova 4M).
                         </>
                       ) : (
                         <>
-                          Puoi verificare e modificare i dati, stampare direttamente il PDF, riaprire
-                          il Riepilogo Sconti al venditore oppure inviare un messaggio separato al
-                          venditore (certificazione digitale non attiva per {summary.societa}).
+                          Puoi verificare e modificare i dati, <strong>validare e congelare</strong>{' '}
+                          il Riepilogo Sconti in Certificate / Validate, stampare il PDF, riaprirlo
+                          al venditore oppure inviare un messaggio separato al venditore.
                         </>
                       )
                     ) : summary.status === 'CERTIFICATO' ? (
                       <>
-                        Documento certificato in sola lettura (modificabile o riapribile
+                        Documento validato/certificato in sola lettura (modificabile o riapribile
                         esclusivamente dal Back Office). Puoi comunque inviare un messaggio
                         operativo separato al venditore.
                       </>
@@ -2421,7 +2618,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                   </button>
                 )}
 
-                {(canEditBO || (!digitalCertEnabled && canPrintPdf)) &&
+                {(canEditBO || canPrintPdf) &&
                   (canPrintPdf ? (
                     <button
                       type="button"
@@ -2430,7 +2627,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     >
                       <Download className="w-4 h-4" />
                       <span>
-                        {digitalCertEnabled || summary.status === 'CERTIFICATO'
+                        {summary.status === 'CERTIFICATO' && !isValidatedDoc
                           ? 'Stampa PDF Certificato'
                           : 'Stampa / Scarica PDF'}
                       </span>
@@ -2443,8 +2640,8 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                           ? 'Stampa disabilitata: pratica congelata'
                           : awaitingNuova4mBoPrintUnlock
                             ? 'In attesa abilitazione stampa BO Nuova 4M'
-                            : digitalCertEnabled
-                              ? 'Stampa PDF abilitata solo dopo certificazione'
+                            : isNuova4mCompany
+                              ? 'Stampa PDF abilitata dopo validazione (M. Parenti o BO Nuova 4M)'
                               : 'Stampa PDF non disponibile in questo stato'}
                       </span>
                     </span>
@@ -2672,28 +2869,20 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
           <div className="bg-slate-100/80 border border-slate-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-600">
             <div>
               {isNuova4mCompany ? (
-                requiresUsedCert ? (
-                  <span>
-                    Doppia certificazione Nuova 4M S.r.l. (con usato):{' '}
-                    <strong className="text-[#0B1F42]">{RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL}</strong>{' '}
-                    (Massimiliano Parenti) +{' '}
-                    <strong className="text-indigo-800">
-                      {RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}
-                    </strong>{' '}
-                    (Maurizio Muffi · in assenza: Massimiliano Parenti)
-                  </span>
-                ) : (
-                  <span>
-                    Certificatore autorizzato Nuova 4M S.r.l. (senza usato):{' '}
-                    <strong className="text-[#0B1F42]">{RIEPILOGO_NUOVA_4M_CERTIFIER_EMAIL}</strong>{' '}
-                    (Massimiliano Parenti)
-                  </span>
-                )
+                <span>
+                  <strong className="text-[#0B1F42]">Nuova 4M S.r.l.</strong>: il venditore invia a{' '}
+                  <strong className="text-[#0B1F42]">Massimiliano Parenti</strong> per validazione
+                  (validabile anche dal <strong className="text-[#0B1F42]">Back Office Nuova 4M</strong>
+                  ); dopo la validazione il documento passa in{' '}
+                  <strong className="text-emerald-800">Certificate / Validate</strong> e il Back
+                  Office Nuova 4M può stampare il PDF.
+                </span>
               ) : (
                 <span>
-                  <strong className="text-[#0B1F42]">{summary.societa}</strong>: certificazione
-                  digitale disattivata · verifica, modifica e stampa PDF gestite direttamente da{' '}
-                  <strong className="text-[#0B1F42]">{boTeamLabel}</strong>.
+                  <strong className="text-[#0B1F42]">{summary.societa}</strong>: controllo,
+                  modifica, <strong>validazione / congelamento</strong> (in{' '}
+                  <strong className="text-emerald-800">Certificate / Validate</strong>) e stampa PDF
+                  gestite direttamente da <strong className="text-[#0B1F42]">{boTeamLabel}</strong>.
                 </span>
               )}
             </div>

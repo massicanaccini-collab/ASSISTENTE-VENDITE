@@ -30,8 +30,10 @@ import {
   canUserCertifyDiscountSummary,
   canUserCertifyUsedDiscountSummary,
   canUserEditDiscountSummary,
+  canUserValidateDiscountSummary,
   hasNuovoSignature,
   hasUsedSignature,
+  isSummaryValidatedWithoutDigitalCert,
   subscribeDiscountSummaries,
 } from '../services/riepilogoScontiService';
 import { canUserCertifyTradeIn, subscribeTradeIns } from '../services/tradeInService';
@@ -585,13 +587,13 @@ export function useSuiteNotifications({
             priority: 'urgent',
             module: 'riepilogo_sconti',
             moduleLabel: 'Riepiloghi Sconti',
-            title: `Verifica Back Office (${sectionTag}): ${s.protocollo}`,
+            title: `Verifica e Validazione Back Office (${sectionTag}): ${s.protocollo}`,
             subtitle: `${labelLine} · Venditore: ${s.sellerName}`,
             timestampMs: ts,
             read: false,
           });
           emittedAction = true;
-        } else if (s.status === 'MODIFICATO_BO' && s.company === 'NUOVA 4M SRL') {
+        } else if (s.status === 'MODIFICATO_BO') {
           items.push({
             id: `rs-bo-mod-${s.id}`,
             signature: `rs:bo_mod:${s.id}:${s.revisionCount}:${ts}`,
@@ -599,8 +601,8 @@ export function useSuiteNotifications({
             priority: 'normal',
             module: 'riepilogo_sconti',
             moduleLabel: 'Riepiloghi Sconti',
-            title: `Pratica modificata (${sectionTag}): ${s.protocollo}`,
-            subtitle: `${labelLine} · Invia a certificazione`,
+            title: `Pratica modificata da validare (${sectionTag}): ${s.protocollo}`,
+            subtitle: `${labelLine} · Valida e congela in Certificate / Validate`,
             timestampMs: ts,
             read: false,
           });
@@ -608,7 +610,30 @@ export function useSuiteNotifications({
         }
       }
 
-      // Primary certification action (Resp. Veicoli Commerciali / Resp. Nuovo / Resp. Usato)
+      // Nuova 4M validation action (Massimiliano Parenti OR Back Office Nuova 4M)
+      if (
+        !emittedAction &&
+        s.company === 'NUOVA 4M SRL' &&
+        s.status === 'IN_ATTESA' &&
+        !s.isFrozen &&
+        canUserValidateDiscountSummary(userProfile, s)
+      ) {
+        items.push({
+          id: `rs-validate-n4m-${s.id}`,
+          signature: `rs:validate_n4m:${s.id}:${s.revisionCount}`,
+          kind: 'action',
+          priority: 'urgent',
+          module: 'riepilogo_sconti',
+          moduleLabel: 'Riepiloghi Sconti',
+          title: `Validazione richiesta (Nuova 4M · ${sectionTag}): ${s.protocollo}`,
+          subtitle: `${labelLine} · Venditore: ${s.sellerName}`,
+          timestampMs: ts,
+          read: false,
+        });
+        emittedAction = true;
+      }
+
+      // Primary certification action (legacy digital cert — disabled across all companies)
       if (
         !emittedAction &&
         s.status === 'IN_ATTESA' &&
@@ -706,6 +731,7 @@ export function useSuiteNotifications({
             read: readSignatures.has(sig),
           });
         } else if (s.status === 'CERTIFICATO' && (isOwn || isRelevantBo || isExecutive)) {
+          const isValidated = isSummaryValidatedWithoutDigitalCert(s);
           const isNuova4mWaitingPrint =
             s.company === 'NUOVA 4M SRL' && !s.printableApprovedByBackOffice;
           const sig = `rs:cert:${s.id}:${s.certificateCode || ts}:${
@@ -722,8 +748,14 @@ export function useSuiteNotifications({
               ? `Riepilogo ${sectionTag} certificato (in attesa stampa BO Nuova 4M): ${s.protocollo}`
               : isRelevantBo
                 ? `Pronto per stampa PDF (${sectionTag}): ${s.protocollo}`
-                : `Riepilogo ${sectionTag} certificato e stampabile: ${s.protocollo}`,
-            subtitle: `${labelLine}${s.certifiedByName ? ` · Firma: ${s.certifiedByName}` : ''}`,
+                : isValidated
+                  ? `Riepilogo ${sectionTag} validato e congelato: ${s.protocollo}`
+                  : `Riepilogo ${sectionTag} certificato e stampabile: ${s.protocollo}`,
+            subtitle: `${labelLine}${
+              s.certifiedByName
+                ? ` · ${isValidated ? 'Validato da' : 'Firma'}: ${s.certifiedByName}`
+                : ''
+            }`,
             timestampMs: ts,
             read: readSignatures.has(sig),
           });

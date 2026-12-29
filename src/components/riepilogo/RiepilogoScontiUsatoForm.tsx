@@ -81,17 +81,17 @@ const COMPANY_OPTIONS: Array<{
   {
     value: 'Dott. M. Palmucci S.p.A.',
     shortLabel: 'Dott. M. Palmucci S.p.A.',
-    subtitle: 'Certificazione Usato: Stefano Palmucci',
+    subtitle: 'Controllo e Validazione: Back Office Palmucci',
   },
   {
     value: 'Nuova 4M S.r.l.',
     shortLabel: 'Nuova 4M S.r.l.',
-    subtitle: 'Maurizio Muffi + Massimiliano Parenti (anche in assenza di M. Muffi)',
+    subtitle: 'Validazione: Massimiliano Parenti / Back Office Nuova 4M',
   },
   {
     value: 'Palmucci S.r.l.',
     shortLabel: 'Palmucci S.r.l.',
-    subtitle: 'Certificazione Usato: Stefano Palmucci',
+    subtitle: 'Controllo e Validazione: Back Office Palmucci',
   },
 ];
 
@@ -784,8 +784,8 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
   const digitalCertEnabled = isDigitalCertificationEnabledForCompany(companyCode);
   const certifierHint =
     companyCode === 'NUOVA 4M SRL'
-      ? `Doppia firma: Maurizio Muffi (${RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}, in assenza M. Parenti) + Massimiliano Parenti (${RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL})`
-      : 'Certificazione digitale non attiva per Palmucci S.p.A. / Palmucci S.r.l. (gestione diretta Back Office Palmucci)';
+      ? 'Validazione Nuova 4M S.r.l.: Massimiliano Parenti (o Back Office Nuova 4M) → stampa PDF Back Office Nuova 4M'
+      : 'Gestione Back Office Palmucci: verifica, validazione/congelamento in Certificate / Validate e stampa PDF';
 
   const labelCls = 'block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5';
   const inputCls =
@@ -883,8 +883,12 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
               {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
               <span>
                 {isSellerFix
-                  ? 'Salva Correzioni e Reinvia a Back Office'
-                  : 'Salva e Invia a Back Office'}
+                  ? companyCode === 'NUOVA 4M SRL'
+                    ? 'Salva Correzioni e Reinvia (Nuova 4M)'
+                    : 'Salva Correzioni e Reinvia a Back Office'
+                  : companyCode === 'NUOVA 4M SRL'
+                    ? 'Salva e Invia a Massimiliano Parenti'
+                    : 'Salva e Invia a Back Office'}
               </span>
             </button>
           )}
@@ -921,9 +925,8 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
       {isBackOfficeEdit && (
         <div className="rounded-xl border border-amber-300 bg-amber-50/90 p-4 space-y-2">
           <div className="text-xs font-bold text-amber-950">
-            {digitalCertEnabled
-              ? 'Area Verifica e Modifica Back Office: puoi correggere il Riepilogo Usato e salvarlo o inviarlo subito alla certificazione Usato. Se era già certificato, la firma precedente verrà annullata fino a nuova certificazione.'
-              : `Area Verifica e Modifica Back Office Palmucci: puoi correggere e salvare direttamente il Riepilogo Usato. La certificazione digitale è disattivata per ${data.societa} e il PDF rimane subito stampabile dal Back Office.`}
+            Area Verifica e Modifica {getBackOfficeTeamLabel(companyCode)}: puoi correggere e
+            salvare il Riepilogo Usato, quindi validarlo e congelarlo in Certificate / Validate.
           </div>
           <div>
             <label className="block text-[10px] font-extrabold uppercase tracking-wider text-amber-900 mb-1">
@@ -946,23 +949,22 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
-              {digitalCertEnabled
-                ? 'Impostazione Pratica Usato & Iter Certificazione'
-                : 'Impostazione Pratica Usato & Iter Operativo'}
+              Impostazione Pratica Usato &amp; Iter Operativo
             </div>
             <p className="text-xs text-slate-300 mt-0.5">
-              {digitalCertEnabled ? (
+              {companyCode === 'NUOVA 4M SRL' ? (
                 <>
-                  Iter: Venditore → Controllo &amp; Verifica{' '}
-                  <strong className="text-white">{certifierHint}</strong> →{' '}
-                  {getBackOfficeTeamLabel(companyCode)} abilita stampa PDF certificato.
+                  Iter Nuova 4M S.r.l.: Venditore →{' '}
+                  <strong className="text-white">Validazione Massimiliano Parenti</strong> (o{' '}
+                  <strong className="text-white">Back Office Nuova 4M</strong>) → archivio
+                  Certificate / Validate e stampa PDF Back Office Nuova 4M.
                 </>
               ) : (
                 <>
                   Iter Palmucci: Venditore →{' '}
                   <strong className="text-white">{getBackOfficeTeamLabel(companyCode)}</strong>{' '}
-                  (verifica, modifica, riapertura e stampa PDF diretta · certificazione digitale non
-                  attiva).
+                  (controllo, modifica, validazione/congelamento in Certificate / Validate e stampa
+                  PDF).
                 </>
               )}
             </p>
@@ -2645,27 +2647,20 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
                       )}
                       <span>
                         {isSellerFix
-                          ? 'Salva Correzioni e Reinvia a Back Office'
-                          : 'Salva e Invia a Back Office'}
+                          ? companyCode === 'NUOVA 4M SRL'
+                            ? 'Salva Correzioni e Reinvia (Nuova 4M)'
+                            : 'Salva Correzioni e Reinvia a Back Office'
+                          : companyCode === 'NUOVA 4M SRL'
+                            ? 'Salva e Invia a Massimiliano Parenti'
+                            : 'Salva e Invia a Back Office'}
                       </span>
                     </button>
                   )}
                 </div>
 
                 <div className="text-[11px] text-slate-300 leading-relaxed pt-1 border-t border-white/10">
-                  {digitalCertEnabled ? (
-                    <>
-                      Certificatore designato:{' '}
-                      <strong className="text-white">{certifierHint}</strong>. Dopo il salvataggio il
-                      documento non è più modificabile dal venditore salvo riapertura Back Office.
-                    </>
-                  ) : (
-                    <>
-                      <strong className="text-white">{certifierHint}</strong>. Dopo il salvataggio il
-                      documento passa al Back Office Palmucci e non è più modificabile dal venditore
-                      salvo riapertura Back Office.
-                    </>
-                  )}
+                  <strong className="text-white">{certifierHint}</strong>. Dopo il salvataggio il
+                  documento non è più modificabile dal venditore salvo riapertura Back Office.
                 </div>
               </div>
             </div>

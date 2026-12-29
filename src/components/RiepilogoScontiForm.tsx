@@ -1144,27 +1144,13 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
           <div className="flex items-start gap-2.5">
             <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
             <div className="text-xs text-amber-950 leading-relaxed">
-              {digitalCertEnabled ? (
-                <>
-                  <strong>Area Verifica e Modifica Back Office:</strong> puoi correggere i dati e
-                  scegliere <strong>“Salva Modifiche”</strong> oppure{' '}
-                  <strong>
-                    {requiresUsedCert
-                      ? '“Salva e Invia a Certificazione (Nuovo + Usato)”'
-                      : '“Salva e Invia a Resp. Vendite Nuovo”'}
-                  </strong>{' '}
-                  per trasmettere subito la pratica alla certificazione. Se il documento era già
-                  certificato, la modifica annulla le firme precedenti e richiede una nuova
-                  certificazione prima della stampa PDF.
-                </>
-              ) : (
-                <>
-                  <strong>Area Verifica e Modifica Back Office Palmucci:</strong> puoi correggere i
-                  dati e salvare direttamente con <strong>“Salva Modifiche”</strong>. La
-                  certificazione digitale è disattivata per {data.societa} e il PDF rimane subito
-                  stampabile dal Back Office.
-                </>
-              )}
+              <strong>Area Verifica e Modifica Back Office:</strong> puoi correggere i dati e
+              salvare con <strong>“Salva Modifiche”</strong>. Dopo il salvataggio, apri la pratica e
+              premi <strong>“Valida e Congela”</strong> per spostarla in{' '}
+              <strong>Certificate / Validate</strong>
+              {data.societa === 'Nuova 4M S.r.l.'
+                ? ' e abilitare la stampa PDF al Back Office Nuova 4M.'
+                : ' e bloccarla in sola lettura.'}
             </div>
           </div>
           <div>
@@ -1191,9 +1177,9 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
               Impostazione Pratica &amp; Iter Operativo
             </div>
             <p className="text-xs text-slate-300 mt-0.5">
-              {digitalCertEnabled
-                ? 'Iter Nuova 4M S.r.l.: Venditore → Controllo & Verifica Massimiliano Parenti (+ Maurizio Muffi se con usato) → Back Office Nuova 4M abilita stampa PDF certificato.'
-                : 'Iter Palmucci: Venditore → Back Office Palmucci (verifica, modifica, riapertura e stampa PDF diretta · certificazione digitale non attiva).'}
+              {data.societa === 'Nuova 4M S.r.l.'
+                ? 'Iter Nuova 4M S.r.l.: Venditore → Validazione Massimiliano Parenti (o Back Office Nuova 4M) → archivio Certificate / Validate e stampa PDF Back Office Nuova 4M.'
+                : 'Iter Palmucci: Venditore → Back Office Palmucci (controllo, eventuale modifica, validazione/congelamento in Certificate / Validate e stampa PDF).'}
             </p>
           </div>
           <div className="text-xs text-slate-300 whitespace-nowrap">
@@ -3438,11 +3424,9 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                     <span>
                       {submitting
                         ? 'Salvataggio in corso...'
-                        : `Salva e Invia a ${
-                            data.societa === 'Nuova 4M S.r.l.'
-                              ? 'Back Office Nuova 4M'
-                              : 'Back Office Palmucci'
-                          }`}
+                        : data.societa === 'Nuova 4M S.r.l.'
+                          ? 'Salva e Invia a Massimiliano Parenti (Nuova 4M)'
+                          : 'Salva e Invia a Back Office Palmucci'}
                     </span>
                   </button>
                 )}
@@ -3450,30 +3434,17 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                 <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-[11px] text-slate-600 leading-relaxed flex items-start gap-2">
                   <Lock className="w-3.5 h-3.5 text-[#0B1F42] shrink-0 mt-0.5" />
                   {isBackOfficeEdit ? (
-                    digitalCertEnabled ? (
-                      <span>
-                        Puoi salvare le modifiche oppure inviare subito la pratica al{' '}
-                        <strong className="text-[#0B1F42]">
-                          {requiresUsedCert
-                            ? 'Resp. Vendite Nuovo e Referente Usato'
-                            : 'Resp. Vendite Nuovo'}
-                        </strong>{' '}
-                        per la certificazione con firma digitale. La stampa PDF si abilita solo dopo
-                        la certificazione.
-                      </span>
-                    ) : (
-                      <span>
-                        Salva le modifiche Back Office. Per{' '}
-                        <strong className="text-[#0B1F42]">{data.societa}</strong> la certificazione
-                        digitale è disattivata e il PDF è subito stampabile dal Back Office.
-                      </span>
-                    )
+                    <span>
+                      Salva le modifiche Back Office. Dopo il controllo, potrai{' '}
+                      <strong className="text-[#0B1F42]">validare e congelare</strong> la pratica in{' '}
+                      <strong className="text-[#0B1F42]">Certificate / Validate</strong>.
+                    </span>
                   ) : isSellerFix ? (
                     <span>
                       Al salvataggio delle correzioni il Riepilogo Sconti tornerà in carico a{' '}
                       <strong className="text-[#0B1F42]">
                         {data.societa === 'Nuova 4M S.r.l.'
-                          ? 'Back Office Nuova 4M'
+                          ? 'Massimiliano Parenti / Back Office Nuova 4M'
                           : 'Back Office Palmucci'}
                       </strong>{' '}
                       e sarà nuovamente bloccato per il venditore.
@@ -3483,21 +3454,15 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
                       Dopo il salvataggio il documento passa direttamente a{' '}
                       <strong className="text-[#0B1F42]">
                         {data.societa === 'Nuova 4M S.r.l.'
-                          ? 'Nuova 4M S.r.l. (controllo e certificazione)'
-                          : 'Back Office Palmucci (verifica e stampa PDF)'}
+                          ? 'Massimiliano Parenti per validazione (o Back Office Nuova 4M)'
+                          : 'Back Office Palmucci (controllo, validazione/congelamento e stampa PDF)'}
                       </strong>{' '}
                       e{' '}
                       <strong className="text-[#0B1F42]">
                         non potrà più essere riaperto dal venditore
                       </strong>{' '}
-                      (salvo eventuale riapertura per correzione richiesta dal Back Office).
-                      {requiresUsedCert ? (
-                        <>
-                          {' '}
-                          Con usato di valore, il documento Nuova 4M richiederà la doppia firma
-                          digitale (Massimiliano Parenti + Maurizio Muffi).
-                        </>
-                      ) : showRespUsatoSignature ? (
+                      (salvo eventuale riapertura per correzione).
+                      {showRespUsatoSignature ? (
                         <> Il PDF includerà anche lo spazio visto Rottamazione/Usato.</>
                       ) : null}
                     </span>
