@@ -76,6 +76,7 @@ import {
   getRiepilogoWhatsAppRecipient,
   hasNuovoSignature,
   hasUsedSignature,
+  isDigitalCertificationEnabledForCompany,
   modifyDiscountSummaryAsBackOffice,
   saveRiepilogoWhatsAppConfig,
   saveSellerCorrectedDiscountSummary,
@@ -351,28 +352,28 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
       return 'Direttore Amministrativo Palmucci S.p.A.: consultazione completa in sola lettura su Palmucci S.p.A., Palmucci S.r.l. e Nuova 4M S.r.l.';
     }
     if (userProfile.role === 'back_office_palmucci') {
-      return 'Profilo Back Office Palmucci: ricevi i Riepiloghi Sconti Nuovo/Km0 e Usato di Palmucci S.p.A. / S.r.l., puoi modificarli, riaprirli al venditore, inviarli alla certificazione e stampare il PDF certificato.';
+      return 'Profilo Back Office Palmucci: ricevi i Riepiloghi Sconti Nuovo/Km0 e Usato di Palmucci S.p.A. / S.r.l., puoi modificarli, riaprirli al venditore e stampare direttamente il PDF (certificazione digitale non attiva per Palmucci).';
     }
     if (userProfile.role === 'back_office_nuova4m') {
       return 'Profilo Back Office Nuova 4M: ricevi esclusivamente le pratiche di Nuova 4M S.r.l.; dopo la certificazione di Massimiliano Parenti (e Maurizio Muffi se usato) rendi il Riepilogo Sconti stampabile in PDF.';
     }
     if (isBackOffice) {
-      return 'Profilo Back Office Generale: ricevi le pratiche Nuovo/Km0 e Usato dai venditori, puoi modificarle, riaprirle al venditore, inviare messaggi operativi ai venditori, trasmetterle alla certificazione e stampare il PDF certificato.';
+      return 'Profilo Back Office Generale: ricevi le pratiche Nuovo/Km0 e Usato dai venditori, puoi modificarle, riaprirle al venditore, inviare messaggi operativi e stampare il PDF (certificazione digitale attiva solo per Nuova 4M S.r.l.).';
     }
     if (isTitolare) {
       return 'Profilo Titolare / Direzione: puoi consultare tutti i Riepiloghi Sconti (Nuovo / Km Zero e Usato) e bloccare/congelare le pratiche tramite il pulsante rosso dedicato.';
     }
     if (isUsatoPalmucciCert) {
-      return 'Certificatore Usato & Permute (Stefano Palmucci): certifichi con firma digitale i Riepiloghi Sconti Usato Palmucci S.p.A./S.r.l. e, come certificatore principale (alternativa Christian Mendola), i Riepiloghi Nuovo/Km0 con usato di valore.';
+      return 'Responsabile Usato Palmucci S.p.A./S.r.l. (Stefano Palmucci): consultazione pratiche Usato Palmucci (certificazione digitale attualmente disattivata per Palmucci S.p.A. / S.r.l.).';
     }
     if (isUsatoNuova4mCert && !isNuova4mCert) {
       return 'Certificatore Usato Nuova 4M S.r.l. (Maurizio Muffi): firmi lato Usato, insieme a Massimiliano Parenti, tutti i Riepiloghi Sconti Nuova 4M con usato (Usato e Nuovo/Km0 con permuta di valore).';
     }
     if (isUsedCert) {
-      return 'Referente Usato Alternativo (Christian Mendola): visualizzi e certifichi con firma digitale lato Usato, in alternativa a Stefano Palmucci, i Riepiloghi Sconti Nuovo/Km0 con usato di valore (non rottamazione).';
+      return 'Referente Usato Palmucci (Christian Mendola): consultazione pratiche Palmucci (certificazione digitale attualmente disattivata per Palmucci S.p.A. / S.r.l.).';
     }
     if (isPalmucciCert) {
-      return 'Certificatore Nuovo/Km0 Palmucci S.p.A. / S.r.l.: controlli le pratiche inviate da Back Office Palmucci in sola lettura per certificarle con firma digitale o rifiutarle.';
+      return 'Responsabile Nuovo/Km0 Palmucci S.p.A. / S.r.l.: consultazione pratiche Palmucci (certificazione digitale attualmente disattivata per Palmucci S.p.A. / S.r.l.).';
     }
     if (isNuova4mCert) {
       return 'Certificatore Nuova 4M S.r.l. (Massimiliano Parenti): certifichi in autonomia le pratiche Nuovo/Km0 senza usato e in doppia firma con Maurizio Muffi tutte le pratiche Nuova 4M con usato.';
@@ -380,7 +381,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
     if (userProfile.role === 'admin') {
       return 'Profilo Amministratore: visione completa pratiche Nuovo/Km0 e Usato, invio messaggi ai venditori, configurazione catalogo finanziarie/servizi e numeri WhatsApp.';
     }
-    return 'Profilo Venditore: compila Riepiloghi Sconti Nuovo/Km0 e Usato. Dopo il salvataggio il documento passa a Back Office; una volta certificato resta consultabile in sola lettura e modificabile esclusivamente dal Back Office.';
+    return 'Profilo Venditore: compila Riepiloghi Sconti Nuovo/Km0 e Usato. Dopo il salvataggio il documento passa a Back Office (per Palmucci senza certificazione digitale; per Nuova 4M con certificazione digitale).';
   }, [
     isDirAmmNuova4m,
     isDirAmmPalmucci,
@@ -716,8 +717,8 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
           </div>
           <div className="text-[11px] text-slate-500 font-semibold">
             {activeSection === 'usato'
-              ? 'Certificazione Usato: Stefano Palmucci (Palmucci S.p.A./S.r.l.) · Doppia firma Maurizio Muffi + Massimiliano Parenti (Nuova 4M)'
-              : 'Certificazione Nuovo/Km0: Simone Petroni / Maurizio Meoni (Palmucci) · Massimiliano Parenti (+ Maurizio Muffi se con usato) per Nuova 4M'}
+              ? 'Palmucci S.p.A./S.r.l.: gestione diretta Back Office (senza certificazione digitale) · Nuova 4M: doppia firma Maurizio Muffi + Massimiliano Parenti'
+              : 'Palmucci S.p.A./S.r.l.: gestione diretta Back Office (senza certificazione digitale) · Nuova 4M: Massimiliano Parenti (+ Maurizio Muffi se con usato)'}
           </div>
         </div>
 
@@ -955,13 +956,8 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                     </strong>{' '}
                     ({justCreatedSummary.societa}) è ora in carico a{' '}
                     <strong>{getBackOfficeTeamLabel(justCreatedSummary.company)}</strong>, che
-                    provvederà al controllo e all’invio alla certificazione
-                    {justCreatedSummary.tipoVettura === 'USATO'
-                      ? ` (Certificatore Usato: ${RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL})`
-                      : doesSummaryRequireUsedCert(justCreatedSummary)
-                        ? ` (doppia firma: Resp. Vendite Nuovo + Referente Usato ${RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL} / alt. ${RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL})`
-                        : ' (Resp. Vendite Nuovo)'}
-                    . Il documento salvato{' '}
+                    provvederà al controllo e alla stampa PDF (certificazione digitale disattivata
+                    per {justCreatedSummary.societa}). Il documento salvato{' '}
                     <strong>non può più essere riaperto dal venditore</strong> (salvo eventuale
                     riapertura per correzione dal Back Office).
                   </>
@@ -1137,25 +1133,30 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                     item.tipoVettura,
                     item.marca
                   );
-                  const waSollecito = buildRiepilogoWhatsAppUrl(item, whatsAppConfig, 'SOLLECITO');
+                  const isNuova4mRow = item.company === 'NUOVA 4M SRL';
+                  const rowCertEnabled = isDigitalCertificationEnabledForCompany(item.company);
+                  const waSollecito = rowCertEnabled
+                    ? buildRiepilogoWhatsAppUrl(item, whatsAppConfig, 'SOLLECITO')
+                    : null;
                   const canEditBoRow = canUserEditDiscountSummary(userProfile, item.company);
                   const isPalmucciRow =
                     item.company === 'PALMUCCI SPA' || item.company === 'PALMUCCI SRL';
                   const isPalmucciCommercialRow =
                     isPalmucciRow && isPalmucciCommercialBrand(item.marca);
-                  const isNuova4mRow = item.company === 'NUOVA 4M SRL';
                   const palmucciUsatoWa = buildRiepilogoPalmucciUsatoSollecitoUrls(
                     item,
                     whatsAppConfig,
                     'SOLLECITO'
                   );
                   const showPalmucciCommercialWaRow =
+                    rowCertEnabled &&
                     isPalmucciCommercialRow &&
                     item.status === 'IN_ATTESA' &&
                     !item.isFrozen &&
                     !nuovoSigned &&
                     Boolean(waSollecito);
                   const showPalmucciUsatoWaRow =
+                    rowCertEnabled &&
                     canEditBoRow &&
                     isPalmucciRow &&
                     item.status === 'IN_ATTESA' &&
@@ -1168,6 +1169,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                     'SOLLECITO'
                   );
                   const showNuova4mUsatoWaRow =
+                    rowCertEnabled &&
                     canEditBoRow &&
                     isNuova4mRow &&
                     item.status === 'IN_ATTESA' &&
@@ -1338,26 +1340,32 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                             <span className="inline-flex items-center gap-1.5 text-sky-700 font-bold">
                               <Clock className="w-3.5 h-3.5 shrink-0" />
                               <span>
-                                {needsUsed
-                                  ? nuovoSigned && !usedSigned
-                                    ? isNuova4mRow
-                                      ? 'Firma Parenti OK · Attesa M. Muffi'
-                                      : 'Firma Nuovo OK · Attesa Ref. Usato'
-                                    : usedSigned && !nuovoSigned
+                                {!rowCertEnabled
+                                  ? `In gestione ${getBackOfficeTeamLabel(item.company)}`
+                                  : needsUsed
+                                    ? nuovoSigned && !usedSigned
                                       ? isNuova4mRow
-                                        ? 'Firma Muffi OK · Attesa M. Parenti'
-                                        : 'Firma Usato OK · Attesa Resp. Nuovo'
-                                      : isNuova4mRow
-                                        ? 'Attesa doppia firma (M. Parenti + M. Muffi)'
-                                        : `Attesa doppia firma (${waRecipient.name} + S. Palmucci / C. Mendola)`
-                                  : `In attesa firma (${waRecipient.name})`}
+                                        ? 'Firma Parenti OK · Attesa M. Muffi'
+                                        : 'Firma Nuovo OK · Attesa Ref. Usato'
+                                      : usedSigned && !nuovoSigned
+                                        ? isNuova4mRow
+                                          ? 'Firma Muffi OK · Attesa M. Parenti'
+                                          : 'Firma Usato OK · Attesa Resp. Nuovo'
+                                        : isNuova4mRow
+                                          ? 'Attesa doppia firma (M. Parenti + M. Muffi)'
+                                          : `Attesa doppia firma (${waRecipient.name} + S. Palmucci / C. Mendola)`
+                                    : `In attesa firma (${waRecipient.name})`}
                               </span>
                             </span>
                           )}
                           {item.status === 'MODIFICATO_BO' && (
                             <span className="inline-flex items-center gap-1.5 text-amber-700 font-bold">
                               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                              <span>Modificato BO · Da inviare</span>
+                              <span>
+                                {rowCertEnabled
+                                  ? 'Modificato BO · Da inviare'
+                                  : `Modificato ${getBackOfficeTeamLabel(item.company)}`}
+                              </span>
                             </span>
                           )}
                           {item.status === 'RESPINTO' && (
@@ -1487,23 +1495,26 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                                     type="button"
                                     onClick={() => {
                                       const certMeta = buildRiepilogoCertificationPdfMeta(item);
-                                      if (certMeta) {
-                                        if (isUsatoRow) {
-                                          downloadRiepilogoScontiUsatoPdf(
-                                            item.payload,
-                                            catalog,
-                                            certMeta
-                                          );
-                                        } else {
-                                          downloadRiepilogoScontiPdf(
-                                            item.payload,
-                                            catalog,
-                                            certMeta
-                                          );
-                                        }
+                                      if (rowCertEnabled && !certMeta) return;
+                                      if (isUsatoRow) {
+                                        downloadRiepilogoScontiUsatoPdf(
+                                          item.payload,
+                                          catalog,
+                                          certMeta
+                                        );
+                                      } else {
+                                        downloadRiepilogoScontiPdf(
+                                          item.payload,
+                                          catalog,
+                                          certMeta
+                                        );
                                       }
                                     }}
-                                    title="Stampa PDF Certificato (Solo Back Office)"
+                                    title={
+                                      rowCertEnabled
+                                        ? 'Stampa PDF Certificato'
+                                        : 'Stampa PDF Riepilogo Sconti (Back Office Palmucci)'
+                                    }
                                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold transition-colors cursor-pointer"
                                   >
                                     <Download className="w-3.5 h-3.5" />
@@ -1531,7 +1542,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                                   !item.isFrozen ? (
                                   <>
                                     <FileCheck2 className="w-3.5 h-3.5 text-indigo-700" />
-                                    <span>Verifica / Invia</span>
+                                    <span>{rowCertEnabled ? 'Verifica / Invia' : 'Verifica / Apri'}</span>
                                   </>
                                 ) : item.status === 'CERTIFICATO' && !canEditBoRow ? (
                                   <>
@@ -1580,9 +1591,8 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                   Usato Palmucci S.p.A. &amp; Palmucci S.r.l.
                 </div>
                 <p className="mt-0.5 leading-relaxed">
-                  Iter: Venditore → <strong>Back Office Palmucci</strong> (modifica/riapri/invia) →
-                  Certificazione Usato{' '}
-                  <strong>{RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL}</strong> (Stefano Palmucci).
+                  Iter: Venditore → <strong>Back Office Palmucci</strong> (verifica, modifica,
+                  riapertura e stampa PDF diretta). Certificazione digitale disattivata.
                 </p>
               </div>
             </div>
@@ -1603,7 +1613,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
               <div>
                 <div className="font-bold text-[#0B1F42]">Stampa &amp; Blocco Direzione</div>
                 <p className="mt-0.5 leading-relaxed">
-                  Stampa PDF certificato abilitata dal <strong>Back Office</strong> competente. I{' '}
+                  Stampa PDF gestita dal <strong>Back Office</strong> competente. I{' '}
                   <strong>Titolari</strong> possono consultare e congelare le pratiche.
                 </p>
               </div>
@@ -1618,10 +1628,8 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
                   Palmucci S.p.A. &amp; Palmucci S.r.l.
                 </div>
                 <p className="mt-0.5 leading-relaxed">
-                  Iter: Venditore → <strong>Back Office Palmucci</strong> (modifica/riapri/invia) →
-                  Certificazione <strong>{RIEPILOGO_PALMUCCI_PRIMARY_CERTIFIER_EMAIL}</strong> (o{' '}
-                  <strong>{RIEPILOGO_PALMUCCI_BACKUP_CERTIFIER_EMAIL}</strong>). WhatsApp solo a{' '}
-                  <strong>Simone Petroni</strong>.
+                  Iter: Venditore → <strong>Back Office Palmucci</strong> (verifica, modifica,
+                  riapertura e stampa PDF diretta). Certificazione digitale disattivata.
                 </p>
               </div>
             </div>
@@ -1640,14 +1648,12 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
             <div className="flex items-start gap-2.5">
               <ShieldCheck className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" />
               <div>
-                <div className="font-bold text-[#0B1F42]">Usato di Valore (No Rottamazione)</div>
+                <div className="font-bold text-[#0B1F42]">Usato di Valore (Nuova 4M S.r.l.)</div>
                 <p className="mt-0.5 leading-relaxed">
-                  Quando è presente un <strong>usato di valore</strong> è obbligatoria la doppia
-                  firma lato Usato: per Palmucci{' '}
-                  <strong>{RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL}</strong> (Stefano Palmucci) o{' '}
-                  <strong>{RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL}</strong> (Christian Mendola); per
-                  Nuova 4M <strong>{RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}</strong>{' '}
-                  (Maurizio Muffi).
+                  Per <strong>Nuova 4M S.r.l.</strong>, quando è presente un{' '}
+                  <strong>usato di valore</strong> è obbligatoria la doppia firma lato Usato con{' '}
+                  <strong>{RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}</strong> (Maurizio
+                  Muffi).
                 </p>
               </div>
             </div>

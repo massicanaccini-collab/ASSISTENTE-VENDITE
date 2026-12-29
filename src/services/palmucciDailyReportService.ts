@@ -900,11 +900,11 @@ export function buildPalmucciDailyReportPdfDoc(
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageW = doc.internal.pageSize.getWidth(); // 210mm
   const pageH = doc.internal.pageSize.getHeight(); // 297mm
-  const margin = 4.5;
-  const usableW = pageW - margin * 2; // 201mm
-  const startY = 17.6;
-  const bottomLimit = pageH - 6.0; // 291.0mm
-  const targetContentH = bottomLimit - startY - 0.8; // 272.6mm exact net vertical budget
+  const margin = 4.0;
+  const usableW = pageW - margin * 2; // 202mm
+  const startY = 17.0;
+  const bottomLimit = pageH - 5.2; // 291.8mm
+  const targetContentH = bottomLimit - startY - 0.6; // 274.2mm exact net vertical budget
 
   const nowStr = new Intl.DateTimeFormat('it-IT', {
     day: '2-digit',
@@ -942,16 +942,16 @@ export function buildPalmucciDailyReportPdfDoc(
     report.dailySaleDetails.length === 0 ? 1 : report.dailySaleDetails.length;
   const detailTotRows = report.dailySaleDetails.length === 0 ? 0 : 1;
 
-  // Compact Sections 1 & 2 when there are many daily contracts to give Section 3 maximum space
-  const idealTitleStep = 1.6;
-  const idealSecGap = detailDataRows >= 20 ? 3.8 : 4.6;
-  const idealHeadH = detailDataRows >= 20 ? 4.4 : 5.0;
-  const idealSalesH1 = detailDataRows >= 20 ? 4.0 : 4.5;
-  const idealSalesH2 = detailDataRows >= 20 ? 3.8 : 4.3;
-  const idealSummaryRowH = detailDataRows >= 25 ? 3.3 : detailDataRows >= 15 ? 3.6 : 4.3;
-  const idealSubRowH = idealSummaryRowH + 0.25;
-  const idealTotRowH = idealSummaryRowH + 0.45;
-  const idealDetailRowH = detailDataRows >= 25 ? 4.1 : 4.7;
+  // Generous readable row heights when space allows; vScale still guarantees 100% single-page fit even with 30-50+ contracts
+  const idealTitleStep = 2.1;
+  const idealSecGap = detailDataRows >= 20 ? 4.4 : 5.4;
+  const idealHeadH = detailDataRows >= 20 ? 4.8 : 5.6;
+  const idealSalesH1 = detailDataRows >= 20 ? 4.3 : 5.0;
+  const idealSalesH2 = detailDataRows >= 20 ? 4.1 : 4.8;
+  const idealSummaryRowH = detailDataRows >= 25 ? 3.7 : detailDataRows >= 15 ? 4.2 : 4.9;
+  const idealSubRowH = idealSummaryRowH + 0.35;
+  const idealTotRowH = idealSummaryRowH + 0.55;
+  const idealDetailRowH = detailDataRows >= 25 ? 4.5 : 5.2;
 
   const idealTotalH =
     3 * idealTitleStep +
@@ -977,37 +977,38 @@ export function buildPalmucciDailyReportPdfDoc(
   const totRowH = idealTotRowH * vScale;
   const detailRowH = idealDetailRowH * vScale;
 
-  const sectionTitleFontSize = Math.min(7.3, Math.max(5.5, Number((7.2 * Math.pow(vScale, 0.45)).toFixed(2))));
-  const headFontSize = Math.min(5.9, Math.max(4.4, Number((headH * 1.24).toFixed(2))));
-  const salesGroupFontSize = Math.min(5.3, Math.max(4.0, Number((salesH1 * 1.22).toFixed(2))));
-  const salesSubHeadFontSize = Math.min(5.3, Math.max(4.0, Number((salesH2 * 1.24).toFixed(2))));
-  const summaryFontSize = Math.min(6.4, Math.max(4.3, Number((summaryRowH * 1.54).toFixed(2))));
-  const summaryBoldFontSize = Math.min(6.6, Math.max(4.5, Number((summaryFontSize + 0.2).toFixed(2))));
-  const detailFontSize = Math.min(6.1, Math.max(4.2, Number((detailRowH * 1.46).toFixed(2))));
-  const detailBoldFontSize = Math.min(6.3, Math.max(4.4, Number((detailFontSize + 0.2).toFixed(2))));
+  // Maximized readable font sizes scaled strictly to row height & single-page budget
+  const sectionTitleFontSize = Math.min(8.8, Math.max(6.2, Number((8.6 * Math.pow(vScale, 0.45)).toFixed(2))));
+  const headFontSize = Math.min(7.2, Math.max(5.0, Number((headH * 1.4).toFixed(2))));
+  const salesGroupFontSize = Math.min(6.6, Math.max(4.7, Number((salesH1 * 1.38).toFixed(2))));
+  const salesSubHeadFontSize = Math.min(6.5, Math.max(4.6, Number((salesH2 * 1.4).toFixed(2))));
+  const summaryFontSize = Math.min(8.0, Math.max(5.2, Number((summaryRowH * 1.7).toFixed(2))));
+  const summaryBoldFontSize = Math.min(8.2, Math.max(5.4, Number((summaryFontSize + 0.2).toFixed(2))));
+  const detailFontSize = Math.min(7.6, Math.max(5.0, Number((detailRowH * 1.62).toFixed(2))));
+  const detailBoldFontSize = Math.min(7.8, Math.max(5.2, Number((detailFontSize + 0.2).toFixed(2))));
 
   // Ultra-Compact Top Header Bar + Inline Box for Giorni Lavorativi
   doc.setFillColor(...NAVY);
-  doc.rect(margin, 3.6, usableW, 1.0, 'F');
+  doc.rect(margin, 3.2, usableW, 1.0, 'F');
   doc.setFillColor(...CRIMSON);
-  doc.rect(margin, 3.6, 32, 1.0, 'F');
+  doc.rect(margin, 3.2, 32, 1.0, 'F');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(5.8);
+  doc.setFontSize(6.3);
   doc.setTextColor(...CRIMSON);
-  doc.text('GRUPPO PALMUCCI | DOTT. M. PALMUCCI S.P.A. | SUITE BACK OFFICE', margin, 7.1);
+  doc.text('GRUPPO PALMUCCI | DOTT. M. PALMUCCI S.P.A. | SUITE BACK OFFICE', margin, 6.7);
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.6);
+  doc.setFontSize(10.6);
   doc.setTextColor(...NAVY);
   doc.text(
     safePdfText(`REPORT GIORNALIERO VENDUTO - ${report.refDateIT}`),
     margin,
-    11.0
+    10.8
   );
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(5.8);
+  doc.setFontSize(6.5);
   doc.setTextColor(...SLATE_MUTED);
   doc.text(
     clampPdfText(
@@ -1016,21 +1017,21 @@ export function buildPalmucciDailyReportPdfDoc(
       131
     ),
     margin,
-    14.0
+    13.8
   );
 
   // Compact Box for Working Days tucked into top-right of header
-  const wdBoxW = 66;
+  const wdBoxW = 67;
   const wdBoxH = 9.4;
   const wdBoxX = pageW - margin - wdBoxW;
-  const wdBoxY = 5.2;
+  const wdBoxY = 4.8;
   doc.setFillColor(...SLATE_LIGHT);
   doc.setDrawColor(...SLATE_BORDER);
   doc.setLineWidth(0.22);
   doc.roundedRect(wdBoxX, wdBoxY, wdBoxW, wdBoxH, 1.0, 1.0, 'FD');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(4.9);
+  doc.setFontSize(5.3);
   doc.setTextColor(...SLATE_MUTED);
   doc.text(
     clampPdfText(
@@ -1063,18 +1064,18 @@ export function buildPalmucciDailyReportPdfDoc(
       doc.line(cx, wdBoxY + 3.7, cx, wdBoxY + wdBoxH);
     }
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(4.6);
+    doc.setFontSize(5.0);
     doc.setTextColor(...SLATE_MUTED);
-    doc.text(item.label, cx + wdColW / 2, wdBoxY + 5.9, { align: 'center' });
+    doc.text(item.label, cx + wdColW / 2, wdBoxY + 5.8, { align: 'center' });
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.1);
+    doc.setFontSize(7.6);
     doc.setTextColor(...item.color);
     doc.text(item.value, cx + wdColW / 2, wdBoxY + 8.6, { align: 'center' });
   });
 
   doc.setDrawColor(...NAVY);
   doc.setLineWidth(0.35);
-  doc.line(margin, 15.4, pageW - margin, 15.4);
+  doc.line(margin, 14.8, pageW - margin, 14.8);
 
   let y = startY;
 
@@ -1087,7 +1088,7 @@ export function buildPalmucciDailyReportPdfDoc(
   doc.text(
     clampPdfText(
       doc,
-      `1. CONTEGGIO DELTA SPESE PER MARCHIO E USATO (${report.refMonthName.toUpperCase()} ${report.prevYear} vs ${report.refMonthName.toUpperCase()} ${report.refYear} AL ${report.refDateIT})`,
+      `1. CONTEGGIO DELTA SPESE PER MARCHIO E USATO (${report.refMonthName.toUpperCase()} ${report.refYear} AL ${report.refDateIT} vs ${report.refMonthName.toUpperCase()} ${report.prevYear})`,
       usableW
     ),
     margin,
@@ -1095,17 +1096,17 @@ export function buildPalmucciDailyReportPdfDoc(
   );
   y += titleStep;
 
-  // 4 columns = 201mm exact
+  // 4 columns = 202mm exact (Current year FIRST, Previous year SECOND)
   const deltaCols = [
-    { label: 'MARCHIO / REPARTO', width: 69, align: 'left' as const },
-    {
-      label: `DELTA ${monthShort.toUpperCase()} ${report.prevYear} (A. PREC.)`,
-      width: 44,
-      align: 'right' as const,
-    },
+    { label: 'MARCHIO / REPARTO', width: 70, align: 'left' as const },
     {
       label: `DELTA ${monthShort.toUpperCase()} ${report.refYear} (${report.refDateIT})`,
       width: 45,
+      align: 'right' as const,
+    },
+    {
+      label: `DELTA ${monthShort.toUpperCase()} ${report.prevYear} (A. PREC.)`,
+      width: 44,
       align: 'right' as const,
     },
     {
@@ -1125,7 +1126,7 @@ export function buildPalmucciDailyReportPdfDoc(
     doc.setTextColor(255, 255, 255);
     for (const col of deltaCols) {
       const tx = col.align === 'right' ? x + col.width - 1.4 : x + 1.4;
-      doc.text(clampPdfText(doc, col.label, col.width - 2.4), tx, y + headH * 0.7, {
+      doc.text(clampPdfText(doc, col.label, col.width - 2.4), tx, y + headH * 0.72, {
         align: col.align,
       });
       x += col.width;
@@ -1135,8 +1136,8 @@ export function buildPalmucciDailyReportPdfDoc(
 
   const drawDeltaRowPdf = (
     label: string,
-    prevVal: number,
     currVal: number,
+    prevVal: number,
     diffVal: number,
     style: {
       bg: [number, number, number];
@@ -1155,14 +1156,14 @@ export function buildPalmucciDailyReportPdfDoc(
     const vals = [
       { text: label, bold: true, color: style.labelColor || NAVY },
       {
-        text: fmtEuroPdf(prevVal),
-        bold: Boolean(style.bold),
-        color: prevVal < 0 ? CRIMSON : SLATE_TEXT,
-      },
-      {
         text: fmtEuroPdf(currVal),
         bold: true,
         color: currVal < 0 ? CRIMSON : EMERALD,
+      },
+      {
+        text: fmtEuroPdf(prevVal),
+        bold: Boolean(style.bold),
+        color: prevVal < 0 ? CRIMSON : SLATE_TEXT,
       },
       {
         text: `${diffVal > 0 ? '+' : ''}${fmtEuroPdf(diffVal)}`,
@@ -1181,7 +1182,7 @@ export function buildPalmucciDailyReportPdfDoc(
       doc.setFont('helvetica', cell.bold ? 'bold' : 'normal');
       doc.setFontSize(style.bold ? summaryBoldFontSize : summaryFontSize);
       doc.setTextColor(...cell.color);
-      doc.text(clampPdfText(doc, cell.text, col.width - 2.6), tx, y + rowH * 0.71, {
+      doc.text(clampPdfText(doc, cell.text, col.width - 2.6), tx, y + rowH * 0.72, {
         align: col.align,
       });
       x += col.width;
@@ -1208,14 +1209,14 @@ export function buildPalmucciDailyReportPdfDoc(
   } else {
     if (report.vnDeltaRows.length > 0) {
       report.vnDeltaRows.forEach((row, idx) => {
-        drawDeltaRowPdf(row.brand, row.deltaPrevYear, row.deltaCurrentYear, row.deltaDiff, {
+        drawDeltaRowPdf(row.brand, row.deltaCurrentYear, row.deltaPrevYear, row.deltaDiff, {
           bg: idx % 2 === 1 ? SLATE_LIGHT : [255, 255, 255],
         });
       });
       drawDeltaRowPdf(
         `SOTTOTOTALE VN / VD (${report.vnDeltaRows.length} brand)`,
-        report.vnDeltaSubtotal.deltaPrevYear,
         report.vnDeltaSubtotal.deltaCurrentYear,
+        report.vnDeltaSubtotal.deltaPrevYear,
         report.vnDeltaSubtotal.deltaDiff,
         { bg: SUB_VN_BG, border: NAVY, bold: true, labelColor: NAVY, rowH: subRowH }
       );
@@ -1223,15 +1224,15 @@ export function buildPalmucciDailyReportPdfDoc(
 
     if (report.usedDeltaRows.length > 0) {
       report.usedDeltaRows.forEach((row, idx) => {
-        drawDeltaRowPdf(row.brand, row.deltaPrevYear, row.deltaCurrentYear, row.deltaDiff, {
+        drawDeltaRowPdf(row.brand, row.deltaCurrentYear, row.deltaPrevYear, row.deltaDiff, {
           bg: idx % 2 === 1 ? SLATE_LIGHT : [255, 255, 255],
           labelColor: AMBER,
         });
       });
       drawDeltaRowPdf(
         'SOTTOTOTALE USATO (IMPERDIBILI, STOCK LOC., USATO)',
-        report.usedDeltaSubtotal.deltaPrevYear,
         report.usedDeltaSubtotal.deltaCurrentYear,
+        report.usedDeltaSubtotal.deltaPrevYear,
         report.usedDeltaSubtotal.deltaDiff,
         { bg: SUB_USED_BG, border: AMBER, bold: true, labelColor: AMBER, rowH: subRowH }
       );
@@ -1240,8 +1241,8 @@ export function buildPalmucciDailyReportPdfDoc(
 
   drawDeltaRowPdf(
     'TOTALE GENERALE PALMUCCI S.P.A. (VN/VD + USATO)',
-    report.deltaTotals.deltaPrevYear,
     report.deltaTotals.deltaCurrentYear,
+    report.deltaTotals.deltaPrevYear,
     report.deltaTotals.deltaDiff,
     { bg: SLATE_HEAD, border: NAVY, bold: true, labelColor: NAVY, rowH: totRowH }
   );
@@ -1264,7 +1265,7 @@ export function buildPalmucciDailyReportPdfDoc(
   );
   y += titleStep;
 
-  // 14 columns = 201mm exact
+  // 14 columns = 202mm exact
   const sCols = [
     { label: 'BRAND / CAT.', width: 39, align: 'left' as const },
     { label: 'TOT', width: 11, align: 'right' as const },
@@ -1275,9 +1276,9 @@ export function buildPalmucciDailyReportPdfDoc(
     { label: 'NUO', width: 10.5, align: 'right' as const },
     { label: 'KM0', width: 10.5, align: 'right' as const },
     { label: 'MED', width: 10.5, align: 'right' as const },
-    { label: `${monthShort.toUpperCase()} ${String(report.prevYear).slice(-2)}`, width: 15, align: 'right' as const },
+    { label: `${monthShort.toUpperCase()} ${String(report.prevYear).slice(-2)}`, width: 15.5, align: 'right' as const },
     { label: 'NR.', width: 12, align: 'right' as const },
-    { label: '%', width: 15, align: 'right' as const },
+    { label: '%', width: 15.5, align: 'right' as const },
     { label: `${report.refYear}`, width: 17.5, align: 'right' as const },
     { label: `${report.prevYear}`, width: 17.5, align: 'right' as const },
   ];
@@ -1287,8 +1288,8 @@ export function buildPalmucciDailyReportPdfDoc(
       { label: 'MARCHIO / USATO', width: 39, bg: NAVY },
       { label: `GIORNO (${report.refDateIT})`, width: 42, bg: SUB_HEAD_NAVY },
       { label: `PROG. MESE (${report.refDateIT})`, width: 43, bg: NAVY },
-      { label: 'A. PR.', width: 15, bg: SUB_HEAD_NAVY },
-      { label: `DIFF. ${report.prevYear}`, width: 27, bg: CRIMSON },
+      { label: 'A. PR.', width: 15.5, bg: SUB_HEAD_NAVY },
+      { label: `DIFF. ${report.prevYear}`, width: 27.5, bg: CRIMSON },
       {
         label: `FINE MESE (${prevMonthShortLabel})`,
         width: 35,
@@ -1305,7 +1306,7 @@ export function buildPalmucciDailyReportPdfDoc(
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(salesGroupFontSize);
       doc.setTextColor(255, 255, 255);
-      doc.text(clampPdfText(doc, g.label, g.width - 1.4), gx + g.width / 2, y + salesH1 * 0.71, {
+      doc.text(clampPdfText(doc, g.label, g.width - 1.4), gx + g.width / 2, y + salesH1 * 0.72, {
         align: 'center',
       });
       gx += g.width;
@@ -1326,7 +1327,7 @@ export function buildPalmucciDailyReportPdfDoc(
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(salesSubHeadFontSize);
       doc.setTextColor(...NAVY);
-      doc.text(clampPdfText(doc, col.label, col.width - 1.4), tx, y + salesH2 * 0.71, {
+      doc.text(clampPdfText(doc, col.label, col.width - 1.4), tx, y + salesH2 * 0.72, {
         align: col.align,
       });
       cx += col.width;
@@ -1382,10 +1383,10 @@ export function buildPalmucciDailyReportPdfDoc(
       const tx = col.align === 'right' ? cx + col.width - 0.9 : cx + 1.1;
       doc.setFont('helvetica', opts.bold || cell.bold ? 'bold' : 'normal');
       doc.setFontSize(
-        opts.bold ? Math.min(6.0, summaryBoldFontSize) : Math.min(5.8, summaryFontSize)
+        opts.bold ? Math.min(7.4, summaryBoldFontSize) : Math.min(7.2, summaryFontSize)
       );
       doc.setTextColor(...(cell.color || SLATE_TEXT));
-      doc.text(clampPdfText(doc, cell.text, col.width - 1.4), tx, y + rowH * 0.71, {
+      doc.text(clampPdfText(doc, cell.text, col.width - 1.4), tx, y + rowH * 0.72, {
         align: col.align,
       });
       cx += col.width;
@@ -1470,7 +1471,7 @@ export function buildPalmucciDailyReportPdfDoc(
   );
   y += titleStep;
 
-  // 10 columns = 201mm exact
+  // 10 columns = 202mm exact
   const detCols = [
     { label: 'BRAND', width: 17, align: 'left' as const },
     { label: 'MODELLO', width: 23.5, align: 'left' as const },
@@ -1478,7 +1479,7 @@ export function buildPalmucciDailyReportPdfDoc(
     { label: 'TIPO', width: 14, align: 'left' as const },
     { label: 'STATO', width: 18, align: 'left' as const },
     { label: 'COMUNE', width: 20, align: 'left' as const },
-    { label: 'DELTA', width: 18.5, align: 'right' as const },
+    { label: 'DELTA', width: 19.5, align: 'right' as const },
     { label: 'PAGAM.', width: 15, align: 'left' as const },
     { label: 'VENDITORE', width: 22.5, align: 'left' as const },
     { label: 'PERMUTA', width: 24.5, align: 'left' as const },
@@ -1490,11 +1491,11 @@ export function buildPalmucciDailyReportPdfDoc(
     doc.setDrawColor(...NAVY);
     doc.rect(margin, y, usableW, headH, 'FD');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(Math.min(5.5, headFontSize));
+    doc.setFontSize(Math.min(6.8, headFontSize));
     doc.setTextColor(255, 255, 255);
     for (const col of detCols) {
       const tx = col.align === 'right' ? x + col.width - 0.9 : x + 0.9;
-      doc.text(clampPdfText(doc, col.label, col.width - 1.4), tx, y + headH * 0.7, {
+      doc.text(clampPdfText(doc, col.label, col.width - 1.4), tx, y + headH * 0.72, {
         align: col.align,
       });
       x += col.width;
@@ -1603,18 +1604,18 @@ export function buildPalmucciDailyReportPdfDoc(
   // Stamp compact single-page footer
   doc.setDrawColor(...SLATE_BORDER);
   doc.setLineWidth(0.18);
-  doc.line(margin, pageH - 5.2, pageW - margin, pageH - 5.2);
+  doc.line(margin, pageH - 4.7, pageW - margin, pageH - 4.7);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(5.6);
+  doc.setFontSize(6.2);
   doc.setTextColor(...SLATE_MUTED);
   doc.text(
     safePdfText(
       `Dott. M. Palmucci S.p.A. - Report Giornaliero Venduto (VN/VD & Usato) | Rif. ${report.refDateIT}`
     ),
     margin,
-    pageH - 2.6
+    pageH - 2.2
   );
-  doc.text('Pagina 1 di 1', pageW - margin, pageH - 2.6, { align: 'right' });
+  doc.text('Pagina 1 di 1', pageW - margin, pageH - 2.2, { align: 'right' });
 
   return doc;
 }
@@ -1691,28 +1692,28 @@ export function exportPalmucciDailyReportToExcel(report: PalmucciDailyReportData
     ['1. CONTEGGIO DELTA SPESE PER MARCHIO E USATO'],
     [
       'Brand / Categoria',
-      `Delta Prog. ${monthLabelPrev} (€)`,
       `Delta Prog. ${monthLabelCurr} al ${report.refDateIT} (€)`,
+      `Delta Prog. ${monthLabelPrev} (€)`,
       'Scostamento vs Anno Prec. (€)',
     ],
-    ...report.vnDeltaRows.map((r) => [r.brand, r.deltaPrevYear, r.deltaCurrentYear, r.deltaDiff]),
+    ...report.vnDeltaRows.map((r) => [r.brand, r.deltaCurrentYear, r.deltaPrevYear, r.deltaDiff]),
     [
       'SOTTOTOTALE REPARTO VN / VD',
-      report.vnDeltaSubtotal.deltaPrevYear,
       report.vnDeltaSubtotal.deltaCurrentYear,
+      report.vnDeltaSubtotal.deltaPrevYear,
       report.vnDeltaSubtotal.deltaDiff,
     ],
-    ...report.usedDeltaRows.map((r) => [r.brand, r.deltaPrevYear, r.deltaCurrentYear, r.deltaDiff]),
+    ...report.usedDeltaRows.map((r) => [r.brand, r.deltaCurrentYear, r.deltaPrevYear, r.deltaDiff]),
     [
       'SOTTOTOTALE USATO (IMPERDIBILI, STOCK LOCATOR, USATO)',
-      report.usedDeltaSubtotal.deltaPrevYear,
       report.usedDeltaSubtotal.deltaCurrentYear,
+      report.usedDeltaSubtotal.deltaPrevYear,
       report.usedDeltaSubtotal.deltaDiff,
     ],
     [
       'TOTALE GENERALE PALMUCCI S.P.A.',
-      report.deltaTotals.deltaPrevYear,
       report.deltaTotals.deltaCurrentYear,
+      report.deltaTotals.deltaPrevYear,
       report.deltaTotals.deltaDiff,
     ],
     [],
@@ -1804,36 +1805,36 @@ export function exportPalmucciDailyReportToExcel(report: PalmucciDailyReportData
     ...report.vnDeltaRows.map((r) => ({
       Reparto: 'VN / VD',
       'Brand / Categoria': r.brand,
-      [`Delta Prog. ${monthLabelPrev} (€)`]: r.deltaPrevYear,
       [`Delta Prog. ${monthLabelCurr} (€)`]: r.deltaCurrentYear,
+      [`Delta Prog. ${monthLabelPrev} (€)`]: r.deltaPrevYear,
       'Scostamento (€)': r.deltaDiff,
     })),
     {
       Reparto: 'SOTTOTOTALE',
       'Brand / Categoria': 'SOTTOTOTALE REPARTO VN / VD',
-      [`Delta Prog. ${monthLabelPrev} (€)`]: report.vnDeltaSubtotal.deltaPrevYear,
       [`Delta Prog. ${monthLabelCurr} (€)`]: report.vnDeltaSubtotal.deltaCurrentYear,
+      [`Delta Prog. ${monthLabelPrev} (€)`]: report.vnDeltaSubtotal.deltaPrevYear,
       'Scostamento (€)': report.vnDeltaSubtotal.deltaDiff,
     },
     ...report.usedDeltaRows.map((r) => ({
       Reparto: 'USATO',
       'Brand / Categoria': r.brand,
-      [`Delta Prog. ${monthLabelPrev} (€)`]: r.deltaPrevYear,
       [`Delta Prog. ${monthLabelCurr} (€)`]: r.deltaCurrentYear,
+      [`Delta Prog. ${monthLabelPrev} (€)`]: r.deltaPrevYear,
       'Scostamento (€)': r.deltaDiff,
     })),
     {
       Reparto: 'SOTTOTOTALE',
       'Brand / Categoria': 'SOTTOTOTALE USATO (IMPERDIBILI, STOCK LOCATOR, USATO)',
-      [`Delta Prog. ${monthLabelPrev} (€)`]: report.usedDeltaSubtotal.deltaPrevYear,
       [`Delta Prog. ${monthLabelCurr} (€)`]: report.usedDeltaSubtotal.deltaCurrentYear,
+      [`Delta Prog. ${monthLabelPrev} (€)`]: report.usedDeltaSubtotal.deltaPrevYear,
       'Scostamento (€)': report.usedDeltaSubtotal.deltaDiff,
     },
     {
       Reparto: 'TOTALE',
       'Brand / Categoria': 'TOTALE GENERALE PALMUCCI S.P.A.',
-      [`Delta Prog. ${monthLabelPrev} (€)`]: report.deltaTotals.deltaPrevYear,
       [`Delta Prog. ${monthLabelCurr} (€)`]: report.deltaTotals.deltaCurrentYear,
+      [`Delta Prog. ${monthLabelPrev} (€)`]: report.deltaTotals.deltaPrevYear,
       'Scostamento (€)': report.deltaTotals.deltaDiff,
     },
   ]);

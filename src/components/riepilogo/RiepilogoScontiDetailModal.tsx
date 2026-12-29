@@ -61,6 +61,7 @@ import {
   getRiepilogoWhatsAppRecipient,
   hasNuovoSignature,
   hasUsedSignature,
+  isDigitalCertificationEnabledForCompany,
   rejectDiscountSummary,
   reopenDiscountSummaryForSeller,
   resubmitDiscountSummaryForCertification,
@@ -171,6 +172,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
   const canFreeze = canUserFreezeDiscountSummary(userProfile);
   const isOwnerAdmin = isBootstrappedAdminEmail(userProfile.email);
   const isNuova4mCompany = summary.company === 'NUOVA 4M SRL';
+  const digitalCertEnabled = isDigitalCertificationEnabledForCompany(summary.company);
   const awaitingNuova4mBoPrintUnlock =
     isNuova4mCompany &&
     summary.status === 'CERTIFICATO' &&
@@ -203,13 +205,17 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
     summary.tipoVettura,
     effectiveMarca
   );
-  const waSollecitoUrl = buildRiepilogoWhatsAppUrl(
-    summary,
-    whatsAppConfig,
-    justResubmitted ? 'REINVIO_BO' : 'SOLLECITO'
-  );
+  const waSollecitoUrl = digitalCertEnabled
+    ? buildRiepilogoWhatsAppUrl(
+        summary,
+        whatsAppConfig,
+        justResubmitted ? 'REINVIO_BO' : 'SOLLECITO'
+      )
+    : null;
   const waCommercialBackupPetroniUrl =
-    isPalmucciCommercialSummary && whatsAppConfig.palmucciCertifierWhatsappNumber
+    digitalCertEnabled &&
+    isPalmucciCommercialSummary &&
+    whatsAppConfig.palmucciCertifierWhatsappNumber
       ? buildRiepilogoWhatsAppUrl(
           summary,
           whatsAppConfig,
@@ -223,6 +229,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
     justResubmitted ? 'REINVIO_BO' : 'SOLLECITO'
   );
   const showPalmucciUsatoSollecito =
+    digitalCertEnabled &&
     (canEditBO || isOwnerAdmin) &&
     isPalmucciCompany &&
     summary.status === 'IN_ATTESA' &&
@@ -388,16 +395,20 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
 
   const handleDownloadCertifiedPdf = () => {
     const certMeta = buildRiepilogoCertificationPdfMeta(summary);
-    if (!canPrintPdf || !certMeta) return;
+    if (!canPrintPdf) return;
+    if (digitalCertEnabled && !certMeta) return;
+    const effectiveCertMeta = digitalCertEnabled ? certMeta : certMeta ?? undefined;
     if (isUsatoSummary) {
-      downloadRiepilogoScontiUsatoPdf(data, catalog, certMeta);
+      downloadRiepilogoScontiUsatoPdf(data, catalog, effectiveCertMeta);
     } else {
-      downloadRiepilogoScontiPdf(data, catalog, certMeta);
+      downloadRiepilogoScontiPdf(data, catalog, effectiveCertMeta);
     }
     setActionSuccess(
-      certMeta.usedCertification
-        ? `PDF certificato ${certMeta.certificateCode} (con doppia firma digitale: ${certMeta.certifiedByName} + ${certMeta.usedCertification.certifiedByName}) scaricato.`
-        : `PDF certificato ${certMeta.certificateCode} (con firma digitale di ${certMeta.certifiedByName}) scaricato.`
+      effectiveCertMeta
+        ? effectiveCertMeta.usedCertification
+          ? `PDF certificato ${effectiveCertMeta.certificateCode} (con doppia firma digitale: ${effectiveCertMeta.certifiedByName} + ${effectiveCertMeta.usedCertification.certifiedByName}) scaricato.`
+          : `PDF certificato ${effectiveCertMeta.certificateCode} (con firma digitale di ${effectiveCertMeta.certifiedByName}) scaricato.`
+        : `PDF Riepilogo Sconti ${summary.protocollo} scaricato.`
     );
   };
 
@@ -416,18 +427,22 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
         : summary.status === 'RIAPERTO_VENDITORE'
           ? 'Riaperto per Correzione Venditore'
           : summary.status === 'MODIFICATO_BO'
-            ? 'Modificato Back Office · Da Inviare'
+            ? digitalCertEnabled
+              ? 'Modificato Back Office · Da Inviare'
+              : `Modificato ${boTeamLabel}`
             : summary.status === 'RESPINTO'
               ? 'Respinto dal Responsabile'
-              : isUsatoSummary
-                ? `In Attesa Firma ${certifierRoleLabel}`
-                : requiresUsedCert
-                  ? nuovoSigned && !usedSigned
-                    ? 'Firma Nuovo OK · Attesa Ref. Usato'
-                    : usedSigned && !nuovoSigned
-                      ? 'Firma Usato OK · Attesa Resp. Nuovo'
-                      : 'In Attesa Doppia Firma (Nuovo + Usato)'
-                  : 'In Attesa Firma Resp. Vendite Nuovo';
+              : !digitalCertEnabled
+                ? `In Gestione ${boTeamLabel}`
+                : isUsatoSummary
+                  ? `In Attesa Firma ${certifierRoleLabel}`
+                  : requiresUsedCert
+                    ? nuovoSigned && !usedSigned
+                      ? 'Firma Nuovo OK · Attesa Ref. Usato'
+                      : usedSigned && !nuovoSigned
+                        ? 'Firma Usato OK · Attesa Resp. Nuovo'
+                        : 'In Attesa Doppia Firma (Nuovo + Usato)'
+                    : 'In Attesa Firma Resp. Vendite Nuovo';
 
   const statusTone =
     summary.status === 'CERTIFICATO'
@@ -773,15 +788,26 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     Pratica in Verifica presso {boTeamLabel}
                   </div>
                   <p>
-                    Compilata e salvata dal venditore <strong>{summary.sellerName}</strong>.{' '}
-                    <strong>{boTeamLabel}</strong> può verificarla, modificarla, riaprirla per il
-                    venditore oppure inviarla a{' '}
-                    <strong>
-                      {requiresUsedCert
-                        ? `Resp. Vendite Nuovo (${waRecipient.name}) + Referente Usato (${usedCertifierFullLabel})`
-                        : `${certifierRoleLabel} (${waRecipient.name})`}
-                    </strong>{' '}
-                    per la certificazione con firma digitale.
+                    {digitalCertEnabled ? (
+                      <>
+                        Compilata e salvata dal venditore <strong>{summary.sellerName}</strong>.{' '}
+                        <strong>{boTeamLabel}</strong> può verificarla, modificarla, riaprirla per il
+                        venditore oppure inviarla a{' '}
+                        <strong>
+                          {requiresUsedCert
+                            ? `Resp. Vendite Nuovo (${waRecipient.name}) + Referente Usato (${usedCertifierFullLabel})`
+                            : `${certifierRoleLabel} (${waRecipient.name})`}
+                        </strong>{' '}
+                        per la certificazione con firma digitale.
+                      </>
+                    ) : (
+                      <>
+                        Compilata e salvata dal venditore <strong>{summary.sellerName}</strong>.{' '}
+                        <strong>{boTeamLabel}</strong> può verificarla, modificarla, riaprirla per il
+                        venditore e stampare direttamente il PDF (certificazione digitale non attiva
+                        per {summary.societa}).
+                      </>
+                    )}
                   </p>
                   {summary.reopenRequest?.note && (
                     <p className="text-[11px] text-indigo-900 bg-white/80 border border-indigo-200 rounded-lg px-2.5 py-1.5 mt-1">
@@ -792,50 +818,70 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 </div>
               </div>
 
-              {canEditBO && !summary.isFrozen && (
+              {(canEditBO || canPrintPdf) && !summary.isFrozen && (
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={() => onRequestBackOfficeEdit(summary)}
-                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#0B1F42] hover:bg-[#16356B] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    <Edit3 className="w-4 h-4" />
-                    <span>Modifica</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={handleResubmitBO}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#B00014] hover:bg-[#8E0010] text-white text-xs font-bold transition-colors cursor-pointer shadow-sm disabled:opacity-50"
-                  >
-                    {busyAction === 'resubmit' ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Send className="w-4 h-4" />
-                    )}
-                    <span>Invia a {certifierRoleLabel}</span>
-                  </button>
+                  {canEditBO && (
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => onRequestBackOfficeEdit(summary)}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#0B1F42] hover:bg-[#16356B] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                      <span>Modifica</span>
+                    </button>
+                  )}
+                  {digitalCertEnabled ? (
+                    canEditBO && (
+                      <button
+                        type="button"
+                        disabled={busyAction !== null}
+                        onClick={handleResubmitBO}
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#B00014] hover:bg-[#8E0010] text-white text-xs font-bold transition-colors cursor-pointer shadow-sm disabled:opacity-50"
+                      >
+                        {busyAction === 'resubmit' ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Send className="w-4 h-4" />
+                        )}
+                        <span>Invia a {certifierRoleLabel}</span>
+                      </button>
+                    )
+                  ) : (
+                    canPrintPdf && (
+                      <button
+                        type="button"
+                        onClick={handleDownloadCertifiedPdf}
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors cursor-pointer shadow-sm"
+                      >
+                        <Download className="w-4 h-4" />
+                        <span>Stampa / Scarica PDF</span>
+                      </button>
+                    )
+                  )}
                 </div>
               )}
             </div>
           )}
 
-          {/* Back Office Modification Pending Resubmit Banner */}
+          {/* Back Office Modification Banner */}
           {summary.status === 'MODIFICATO_BO' && (
             <div className="bg-amber-50 border-2 border-amber-400 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-start gap-3">
                 <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
                 <div className="text-xs text-amber-950 space-y-1">
                   <div className="font-display font-extrabold text-sm text-amber-900">
-                    Documento modificato da {boTeamLabel} — Invio a Certificazione Richiesto
+                    {digitalCertEnabled
+                      ? `Documento modificato da ${boTeamLabel} — Invio a Certificazione Richiesto`
+                      : `Documento modificato da ${boTeamLabel}`}
                   </div>
                   <p>
                     Modificato da{' '}
                     <strong>{summary.lastModifiedByBackOfficeName || boTeamLabel}</strong> il{' '}
-                    <strong>{formatRiepilogoTimestamp(summary.lastModifiedByBackOfficeAt)}</strong>.
-                    La stampa PDF è disabilitata finché il {certifierRoleLabel} non certifica la
-                    versione aggiornata.
+                    <strong>{formatRiepilogoTimestamp(summary.lastModifiedByBackOfficeAt)}</strong>.{' '}
+                    {digitalCertEnabled
+                      ? `La stampa PDF è disabilitata finché il ${certifierRoleLabel} non certifica la versione aggiornata.`
+                      : 'La versione aggiornata è subito disponibile per la stampa PDF dal Back Office.'}
                   </p>
                   {summary.backOfficeEditNotes && (
                     <p className="font-semibold">Nota modifica: {summary.backOfficeEditNotes}</p>
@@ -843,20 +889,34 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 </div>
               </div>
 
-              {canEditBO && !summary.isFrozen && (
-                <button
-                  type="button"
-                  disabled={busyAction !== null}
-                  onClick={handleResubmitBO}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#B00014] hover:bg-[#8E0010] text-white text-xs font-bold transition-colors cursor-pointer shrink-0 shadow-sm disabled:opacity-50"
-                >
-                  {busyAction === 'resubmit' ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Send className="w-4 h-4" />
+              {!summary.isFrozen && (
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {digitalCertEnabled && canEditBO && (
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={handleResubmitBO}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#B00014] hover:bg-[#8E0010] text-white text-xs font-bold transition-colors cursor-pointer shrink-0 shadow-sm disabled:opacity-50"
+                    >
+                      {busyAction === 'resubmit' ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Send className="w-4 h-4" />
+                      )}
+                      <span>Reinvia a responsabile per nuova certificazione</span>
+                    </button>
                   )}
-                  <span>Reinvia a responsabile per nuova certificazione</span>
-                </button>
+                  {!digitalCertEnabled && canPrintPdf && (
+                    <button
+                      type="button"
+                      onClick={handleDownloadCertifiedPdf}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors cursor-pointer shrink-0 shadow-sm"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>Stampa / Scarica PDF</span>
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -2229,16 +2289,24 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                   </div>
                   <p className="text-xs text-slate-600 mt-0.5">
                     {canEditBO ? (
-                      <>
-                        Puoi modificare i dati e inviare la pratica alla certificazione (
-                        {requiresUsedCert
-                          ? isNuova4mCompany
-                            ? `${waRecipient.name} + Maurizio Muffi`
-                            : `${waRecipient.name} + Stefano Palmucci / alt. Christian Mendola`
-                          : waRecipient.name}
-                        ), riaprire il Riepilogo Sconti al venditore oppure inviare un messaggio
-                        separato al venditore.
-                      </>
+                      digitalCertEnabled ? (
+                        <>
+                          Puoi modificare i dati e inviare la pratica alla certificazione (
+                          {requiresUsedCert
+                            ? isNuova4mCompany
+                              ? `${waRecipient.name} + Maurizio Muffi`
+                              : `${waRecipient.name} + Stefano Palmucci / alt. Christian Mendola`
+                            : waRecipient.name}
+                          ), riaprire il Riepilogo Sconti al venditore oppure inviare un messaggio
+                          separato al venditore.
+                        </>
+                      ) : (
+                        <>
+                          Puoi verificare e modificare i dati, stampare direttamente il PDF, riaprire
+                          il Riepilogo Sconti al venditore oppure inviare un messaggio separato al
+                          venditore (certificazione digitale non attiva per {summary.societa}).
+                        </>
+                      )
                     ) : summary.status === 'CERTIFICATO' ? (
                       <>
                         Documento certificato in sola lettura (modificabile o riapribile
@@ -2295,41 +2363,47 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                   </button>
                 )}
 
-                {canEditBO && summary.status === 'IN_VERIFICA_BO' && !summary.isFrozen && (
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={handleResubmitBO}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#B00014] hover:bg-[#8E0010] text-white text-xs font-bold transition-colors cursor-pointer shadow-sm disabled:opacity-50"
-                  >
-                    {busyAction === 'resubmit' ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Send className="w-4 h-4" />
-                    )}
-                    <span>
-                      {requiresUsedCert
-                        ? 'Invia a Certificazione (Nuovo + Usato)'
-                        : `Invia a ${certifierRoleLabel}`}
-                    </span>
-                  </button>
-                )}
+                {digitalCertEnabled &&
+                  canEditBO &&
+                  summary.status === 'IN_VERIFICA_BO' &&
+                  !summary.isFrozen && (
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={handleResubmitBO}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#B00014] hover:bg-[#8E0010] text-white text-xs font-bold transition-colors cursor-pointer shadow-sm disabled:opacity-50"
+                    >
+                      {busyAction === 'resubmit' ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Send className="w-4 h-4" />
+                      )}
+                      <span>
+                        {requiresUsedCert
+                          ? 'Invia a Certificazione (Nuovo + Usato)'
+                          : `Invia a ${certifierRoleLabel}`}
+                      </span>
+                    </button>
+                  )}
 
-                {canEditBO && summary.status === 'MODIFICATO_BO' && !summary.isFrozen && (
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={handleResubmitBO}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#B00014] hover:bg-[#8E0010] text-white text-xs font-bold transition-colors cursor-pointer shadow-sm disabled:opacity-50"
-                  >
-                    {busyAction === 'resubmit' ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <RotateCcw className="w-4 h-4" />
-                    )}
-                    <span>Reinvia a responsabile per nuova certificazione</span>
-                  </button>
-                )}
+                {digitalCertEnabled &&
+                  canEditBO &&
+                  summary.status === 'MODIFICATO_BO' &&
+                  !summary.isFrozen && (
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={handleResubmitBO}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#B00014] hover:bg-[#8E0010] text-white text-xs font-bold transition-colors cursor-pointer shadow-sm disabled:opacity-50"
+                    >
+                      {busyAction === 'resubmit' ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <RotateCcw className="w-4 h-4" />
+                      )}
+                      <span>Reinvia a responsabile per nuova certificazione</span>
+                    </button>
+                  )}
 
                 {canApprovePrintable && (
                   <button
@@ -2347,7 +2421,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                   </button>
                 )}
 
-                {canEditBO &&
+                {(canEditBO || (!digitalCertEnabled && canPrintPdf)) &&
                   (canPrintPdf ? (
                     <button
                       type="button"
@@ -2355,7 +2429,11 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                       className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors cursor-pointer shadow-sm"
                     >
                       <Download className="w-4 h-4" />
-                      <span>Stampa PDF Certificato</span>
+                      <span>
+                        {digitalCertEnabled || summary.status === 'CERTIFICATO'
+                          ? 'Stampa PDF Certificato'
+                          : 'Stampa / Scarica PDF'}
+                      </span>
                     </button>
                   ) : !canApprovePrintable ? (
                     <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 text-[11px] font-semibold text-slate-500">
@@ -2365,7 +2443,9 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                           ? 'Stampa disabilitata: pratica congelata'
                           : awaitingNuova4mBoPrintUnlock
                             ? 'In attesa abilitazione stampa BO Nuova 4M'
-                            : 'Stampa PDF abilitata solo dopo certificazione'}
+                            : digitalCertEnabled
+                              ? 'Stampa PDF abilitata solo dopo certificazione'
+                              : 'Stampa PDF non disponibile in questo stato'}
                       </span>
                     </span>
                   ) : null)}
@@ -2609,35 +2689,12 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                     (Massimiliano Parenti)
                   </span>
                 )
-              ) : isUsatoSummary ? (
-                <span>
-                  Certificatore Usato autorizzato {summary.societa}:{' '}
-                  <strong className="text-[#0B1F42]">
-                    {RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL}
-                  </strong>{' '}
-                  (Stefano Palmucci)
-                </span>
               ) : (
-                <>
-                  <span>
-                    Certificatori autorizzati {summary.societa}:{' '}
-                    <strong className="text-[#0B1F42]">
-                      {RIEPILOGO_PALMUCCI_PRIMARY_CERTIFIER_EMAIL}
-                    </strong>{' '}
-                    (alternativa: <strong>{RIEPILOGO_PALMUCCI_BACKUP_CERTIFIER_EMAIL}</strong>) ·
-                    WhatsApp solo a Simone Petroni
-                  </span>
-                  {requiresUsedCert && (
-                    <span>
-                      {' '}
-                      · <strong>Referente Usato:</strong>{' '}
-                      <strong className="text-indigo-800">
-                        {RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL}
-                      </strong>{' '}
-                      (alternativa: <strong>{RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL}</strong>)
-                    </span>
-                  )}
-                </>
+                <span>
+                  <strong className="text-[#0B1F42]">{summary.societa}</strong>: certificazione
+                  digitale disattivata · verifica, modifica e stampa PDF gestite direttamente da{' '}
+                  <strong className="text-[#0B1F42]">{boTeamLabel}</strong>.
+                </span>
               )}
             </div>
             {isOwnerAdmin && onRequestOwnerDelete && (

@@ -591,7 +591,7 @@ export function useSuiteNotifications({
             read: false,
           });
           emittedAction = true;
-        } else if (s.status === 'MODIFICATO_BO') {
+        } else if (s.status === 'MODIFICATO_BO' && s.company === 'NUOVA 4M SRL') {
           items.push({
             id: `rs-bo-mod-${s.id}`,
             signature: `rs:bo_mod:${s.id}:${s.revisionCount}:${ts}`,

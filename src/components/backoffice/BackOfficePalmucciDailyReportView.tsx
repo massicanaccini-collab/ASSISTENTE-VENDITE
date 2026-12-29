@@ -689,8 +689,8 @@ export const BackOfficePalmucciDailyReportView: React.FC<BackOfficePalmucciDaily
         <div className="px-5 sm:px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-display text-base font-extrabold text-[#0B1F42]">
-              01. Conteggio Delta Spese — {report.refMonthName} {report.prevYear} vs{' '}
-              {report.refMonthName} {report.refYear}
+              01. Conteggio Delta Spese — {report.refMonthName} {report.refYear} vs{' '}
+              {report.refMonthName} {report.prevYear}
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Diviso per reparto <strong>VN/VD</strong> e <strong>Usato</strong> (Imperdibili, Stock
@@ -719,10 +719,10 @@ export const BackOfficePalmucciDailyReportView: React.FC<BackOfficePalmucciDaily
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-600">
                 <th className="py-3 px-5 whitespace-nowrap">Marchio / Categoria Usato</th>
                 <th className="py-3 px-5 text-right whitespace-nowrap">
-                  Delta Prog. {report.refMonthName} {report.prevYear} (Manuale)
+                  Delta Prog. {report.refMonthName} {report.refYear} (al {report.refDateIT})
                 </th>
                 <th className="py-3 px-5 text-right whitespace-nowrap">
-                  Delta Prog. {report.refMonthName} {report.refYear} (al {report.refDateIT})
+                  Delta Prog. {report.refMonthName} {report.prevYear} (Manuale)
                 </th>
                 <th className="py-3 px-5 text-right whitespace-nowrap">
                   Scostamento vs {report.prevYear}
@@ -765,18 +765,18 @@ export const BackOfficePalmucciDailyReportView: React.FC<BackOfficePalmucciDaily
                             {row.brand}
                           </td>
                           <td
-                            className={`py-2.5 px-5 text-right font-mono tabular-nums ${
-                              row.deltaPrevYear < 0 ? 'text-[#B00014]' : 'text-slate-700'
-                            }`}
-                          >
-                            {formatEuro(row.deltaPrevYear)}
-                          </td>
-                          <td
                             className={`py-2.5 px-5 text-right font-mono tabular-nums font-bold ${
                               row.deltaCurrentYear < 0 ? 'text-[#B00014]' : 'text-emerald-700'
                             }`}
                           >
                             {formatEuro(row.deltaCurrentYear)}
+                          </td>
+                          <td
+                            className={`py-2.5 px-5 text-right font-mono tabular-nums ${
+                              row.deltaPrevYear < 0 ? 'text-[#B00014]' : 'text-slate-700'
+                            }`}
+                          >
+                            {formatEuro(row.deltaPrevYear)}
                           </td>
                           <td
                             className={`py-2.5 px-5 text-right font-mono tabular-nums font-bold ${
@@ -795,9 +795,6 @@ export const BackOfficePalmucciDailyReportView: React.FC<BackOfficePalmucciDaily
                         <td className="py-2.5 px-5 whitespace-nowrap">
                           SOTTOTOTALE REPARTO VN / VD ({report.vnDeltaRows.length} brand)
                         </td>
-                        <td className="py-2.5 px-5 text-right font-mono tabular-nums">
-                          {formatEuro(report.vnDeltaSubtotal.deltaPrevYear)}
-                        </td>
                         <td
                           className={`py-2.5 px-5 text-right font-mono tabular-nums ${
                             report.vnDeltaSubtotal.deltaCurrentYear < 0
@@ -806,6 +803,9 @@ export const BackOfficePalmucciDailyReportView: React.FC<BackOfficePalmucciDaily
                           }`}
                         >
                           {formatEuro(report.vnDeltaSubtotal.deltaCurrentYear)}
+                        </td>
+                        <td className="py-2.5 px-5 text-right font-mono tabular-nums">
+                          {formatEuro(report.vnDeltaSubtotal.deltaPrevYear)}
                         </td>
                         <td
                           className={`py-2.5 px-5 text-right font-mono tabular-nums ${
@@ -839,18 +839,18 @@ export const BackOfficePalmucciDailyReportView: React.FC<BackOfficePalmucciDaily
                             {row.brand}
                           </td>
                           <td
-                            className={`py-2.5 px-5 text-right font-mono tabular-nums ${
-                              row.deltaPrevYear < 0 ? 'text-[#B00014]' : 'text-slate-700'
-                            }`}
-                          >
-                            {formatEuro(row.deltaPrevYear)}
-                          </td>
-                          <td
                             className={`py-2.5 px-5 text-right font-mono tabular-nums font-bold ${
                               row.deltaCurrentYear < 0 ? 'text-[#B00014]' : 'text-emerald-700'
                             }`}
                           >
                             {formatEuro(row.deltaCurrentYear)}
+                          </td>
+                          <td
+                            className={`py-2.5 px-5 text-right font-mono tabular-nums ${
+                              row.deltaPrevYear < 0 ? 'text-[#B00014]' : 'text-slate-700'
+                            }`}
+                          >
+                            {formatEuro(row.deltaPrevYear)}
                           </td>
                           <td
                             className={`py-2.5 px-5 text-right font-mono tabular-nums font-bold ${
@@ -869,9 +869,6 @@ export const BackOfficePalmucciDailyReportView: React.FC<BackOfficePalmucciDaily
                         <td className="py-2.5 px-5 whitespace-nowrap">
                           SOTTOTOTALE USATO (Imperdibili, Stock Locator, Usato)
                         </td>
-                        <td className="py-2.5 px-5 text-right font-mono tabular-nums">
-                          {formatEuro(report.usedDeltaSubtotal.deltaPrevYear)}
-                        </td>
                         <td
                           className={`py-2.5 px-5 text-right font-mono tabular-nums ${
                             report.usedDeltaSubtotal.deltaCurrentYear < 0
@@ -880,6 +877,9 @@ export const BackOfficePalmucciDailyReportView: React.FC<BackOfficePalmucciDaily
                           }`}
                         >
                           {formatEuro(report.usedDeltaSubtotal.deltaCurrentYear)}
+                        </td>
+                        <td className="py-2.5 px-5 text-right font-mono tabular-nums">
+                          {formatEuro(report.usedDeltaSubtotal.deltaPrevYear)}
                         </td>
                         <td
                           className={`py-2.5 px-5 text-right font-mono tabular-nums ${
@@ -905,17 +905,17 @@ export const BackOfficePalmucciDailyReportView: React.FC<BackOfficePalmucciDaily
                 </td>
                 <td
                   className={`py-3 px-5 text-right font-mono tabular-nums ${
-                    report.deltaTotals.deltaPrevYear < 0 ? 'text-[#B00014]' : 'text-[#0B1F42]'
-                  }`}
-                >
-                  {formatEuro(report.deltaTotals.deltaPrevYear)}
-                </td>
-                <td
-                  className={`py-3 px-5 text-right font-mono tabular-nums ${
                     report.deltaTotals.deltaCurrentYear < 0 ? 'text-[#B00014]' : 'text-emerald-700'
                   }`}
                 >
                   {formatEuro(report.deltaTotals.deltaCurrentYear)}
+                </td>
+                <td
+                  className={`py-3 px-5 text-right font-mono tabular-nums ${
+                    report.deltaTotals.deltaPrevYear < 0 ? 'text-[#B00014]' : 'text-[#0B1F42]'
+                  }`}
+                >
+                  {formatEuro(report.deltaTotals.deltaPrevYear)}
                 </td>
                 <td
                   className={`py-3 px-5 text-right font-mono tabular-nums ${

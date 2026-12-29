@@ -33,6 +33,7 @@ import {
   getBackOfficeTeamLabel,
   getEffectiveUsatoAltreSpese,
   getEffectiveUsatoPolicies,
+  isDigitalCertificationEnabledForCompany,
   societaToCompany,
 } from '../../services/riepilogoScontiService';
 import type {
@@ -780,10 +781,11 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
   };
 
   const companyCode = societaToCompany(data.societa);
+  const digitalCertEnabled = isDigitalCertificationEnabledForCompany(companyCode);
   const certifierHint =
     companyCode === 'NUOVA 4M SRL'
       ? `Doppia firma: Maurizio Muffi (${RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL}, in assenza M. Parenti) + Massimiliano Parenti (${RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL})`
-      : `Stefano Palmucci (${RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL})`;
+      : 'Certificazione digitale non attiva per Palmucci S.p.A. / Palmucci S.r.l. (gestione diretta Back Office Palmucci)';
 
   const labelCls = 'block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5';
   const inputCls =
@@ -850,20 +852,26 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
                 type="button"
                 disabled={saving || !isUnlocked}
                 onClick={() => handleSubmit(false)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                  digitalCertEnabled
+                    ? 'bg-amber-600 hover:bg-amber-700'
+                    : 'bg-[#B00014] hover:bg-[#930011]'
+                }`}
               >
                 {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                 <span>Salva Modifiche</span>
               </button>
-              <button
-                type="button"
-                disabled={saving || !isUnlocked}
-                onClick={() => handleSubmit(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#B00014] hover:bg-[#930011] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
-              >
-                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                <span>Salva e Invia a Certificatore Usato</span>
-              </button>
+              {digitalCertEnabled && (
+                <button
+                  type="button"
+                  disabled={saving || !isUnlocked}
+                  onClick={() => handleSubmit(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#B00014] hover:bg-[#930011] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  <span>Salva e Invia a Certificatore Usato</span>
+                </button>
+              )}
             </>
           ) : (
             <button
@@ -913,9 +921,9 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
       {isBackOfficeEdit && (
         <div className="rounded-xl border border-amber-300 bg-amber-50/90 p-4 space-y-2">
           <div className="text-xs font-bold text-amber-950">
-            Area Verifica e Modifica Back Office: puoi correggere il Riepilogo Usato e salvarlo o
-            inviarlo subito alla certificazione Usato. Se era già certificato, la firma precedente
-            verrà annullata fino a nuova certificazione.
+            {digitalCertEnabled
+              ? 'Area Verifica e Modifica Back Office: puoi correggere il Riepilogo Usato e salvarlo o inviarlo subito alla certificazione Usato. Se era già certificato, la firma precedente verrà annullata fino a nuova certificazione.'
+              : `Area Verifica e Modifica Back Office Palmucci: puoi correggere e salvare direttamente il Riepilogo Usato. La certificazione digitale è disattivata per ${data.societa} e il PDF rimane subito stampabile dal Back Office.`}
           </div>
           <div>
             <label className="block text-[10px] font-extrabold uppercase tracking-wider text-amber-900 mb-1">
@@ -938,12 +946,25 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
-              Impostazione Pratica Usato & Iter Certificazione
+              {digitalCertEnabled
+                ? 'Impostazione Pratica Usato & Iter Certificazione'
+                : 'Impostazione Pratica Usato & Iter Operativo'}
             </div>
             <p className="text-xs text-slate-300 mt-0.5">
-              Iter: Venditore → {getBackOfficeTeamLabel(companyCode)} (verifica/modifica) →{' '}
-              <strong className="text-white">{certifierHint}</strong> → Stampa PDF certificato Back
-              Office.
+              {digitalCertEnabled ? (
+                <>
+                  Iter: Venditore → Controllo &amp; Verifica{' '}
+                  <strong className="text-white">{certifierHint}</strong> →{' '}
+                  {getBackOfficeTeamLabel(companyCode)} abilita stampa PDF certificato.
+                </>
+              ) : (
+                <>
+                  Iter Palmucci: Venditore →{' '}
+                  <strong className="text-white">{getBackOfficeTeamLabel(companyCode)}</strong>{' '}
+                  (verifica, modifica, riapertura e stampa PDF diretta · certificazione digitale non
+                  attiva).
+                </>
+              )}
             </p>
           </div>
           <div className="text-xs text-slate-300">
@@ -2573,27 +2594,41 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
                 <div className="pt-2 space-y-2">
                   {isBackOfficeEdit ? (
                     <>
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => handleSubmit(true)}
-                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#B00014] hover:bg-[#930011] text-white text-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-50"
-                      >
-                        {saving ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Send className="w-4 h-4" />
-                        )}
-                        <span>Salva e Invia a Certificatore Usato</span>
-                      </button>
+                      {digitalCertEnabled && (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => handleSubmit(true)}
+                          className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#B00014] hover:bg-[#930011] text-white text-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          {saving ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Send className="w-4 h-4" />
+                          )}
+                          <span>Salva e Invia a Certificatore Usato</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={saving}
                         onClick={() => handleSubmit(false)}
-                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                        className={`w-full inline-flex items-center justify-center gap-2 px-4 rounded-xl text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                          digitalCertEnabled
+                            ? 'py-2.5 bg-white/10 hover:bg-white/15 border border-white/20'
+                            : 'py-3 bg-[#B00014] hover:bg-[#930011] font-extrabold uppercase tracking-wider'
+                        }`}
                       >
-                        <Save className="w-4 h-4" />
-                        <span>Salva solo Modifiche Back Office</span>
+                        {saving ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Save className="w-4 h-4" />
+                        )}
+                        <span>
+                          {digitalCertEnabled
+                            ? 'Salva solo Modifiche Back Office'
+                            : 'Salva Modifiche Back Office'}
+                        </span>
                       </button>
                     </>
                   ) : (
@@ -2618,9 +2653,19 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
                 </div>
 
                 <div className="text-[11px] text-slate-300 leading-relaxed pt-1 border-t border-white/10">
-                  Certificatore designato:{' '}
-                  <strong className="text-white">{certifierHint}</strong>. Dopo il salvataggio il
-                  documento non è più modificabile dal venditore salvo riapertura Back Office.
+                  {digitalCertEnabled ? (
+                    <>
+                      Certificatore designato:{' '}
+                      <strong className="text-white">{certifierHint}</strong>. Dopo il salvataggio il
+                      documento non è più modificabile dal venditore salvo riapertura Back Office.
+                    </>
+                  ) : (
+                    <>
+                      <strong className="text-white">{certifierHint}</strong>. Dopo il salvataggio il
+                      documento passa al Back Office Palmucci e non è più modificabile dal venditore
+                      salvo riapertura Back Office.
+                    </>
+                  )}
                 </div>
               </div>
             </div>

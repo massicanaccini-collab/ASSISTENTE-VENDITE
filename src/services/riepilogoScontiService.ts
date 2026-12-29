@@ -322,6 +322,16 @@ export function computeRiepilogoUsatoTotals(data: RiepilogoScontiData): Riepilog
 // Role & Permission Helpers (1-to-1 mirror of Firestore Security Rules)
 // ============================================================================
 
+/**
+ * Digital certification for Riepilogo Sconti (Nuovo/Km0 & Usato) is currently active
+ * ONLY for Nuova 4M S.r.l. (disabled for Dott. M. Palmucci S.p.A. & Palmucci S.r.l.).
+ */
+export function isDigitalCertificationEnabledForCompany(
+  company?: TradeInCompany | null
+): boolean {
+  return company === 'NUOVA 4M SRL';
+}
+
 export function doesSummaryRequireUsedCert(
   summary: Pick<DiscountSummaryDoc, 'requiresUsedCertification' | 'payload'> & {
     tipoVettura?: RiepilogoVetturaType;
@@ -332,18 +342,14 @@ export function doesSummaryRequireUsedCert(
   const effectiveTipo = summary.tipoVettura || summary.payload?.tipoVettura;
   const effectiveCompany =
     summary.company || (summary.payload?.societa ? societaToCompany(summary.payload.societa) : undefined);
-  const effectiveMarca = summary.marca || summary.payload?.marca;
+
+  if (!isDigitalCertificationEnabledForCompany(effectiveCompany)) {
+    return false;
+  }
 
   if (effectiveTipo === 'USATO') {
     // Per Nuova 4M S.r.l., Usato richiede sempre doppia certificazione (Parenti + Muffi).
-    // Per Palmucci S.p.A. / S.r.l., i Veicoli Commerciali (Fiat/Peugeot Professional) richiedono
-    // doppia certificazione: Andrea Alongi (alt. Simone Petroni) + Resp. Usato Palmucci.
-    // Gli altri brand Usato Palmucci restano a firma singola di Stefano Palmucci.
-    return (
-      effectiveCompany === 'NUOVA 4M SRL' ||
-      ((effectiveCompany === 'PALMUCCI SPA' || effectiveCompany === 'PALMUCCI SRL') &&
-        isPalmucciCommercialBrand(effectiveMarca))
-    );
+    return effectiveCompany === 'NUOVA 4M SRL';
   }
   if (typeof summary.requiresUsedCertification === 'boolean') {
     return summary.requiresUsedCertification;
@@ -371,17 +377,14 @@ export function canUserCertifyDiscountSummary(
   tipoVettura?: RiepilogoVetturaType,
   marca?: string
 ): boolean {
+  if (!isDigitalCertificationEnabledForCompany(company)) {
+    return false;
+  }
   if (
     company === 'NUOVA 4M SRL' &&
     isRespNuovoNuova4mRole(userProfile.role)
   ) {
     return true;
-  }
-  if (company !== 'NUOVA 4M SRL' && isPalmucciCommercialBrand(marca)) {
-    return (
-      isPalmucciCommercialCertifierProfile(userProfile) ||
-      isRiepilogoPalmucciPrimaryCertifierEmail(userProfile.email)
-    );
   }
   return canEmailCertifyRiepilogoForCompany(userProfile.email, company, tipoVettura, marca);
 }
@@ -397,6 +400,9 @@ export function canUserCertifyUsedDiscountSummary(
   const effectiveCompany =
     summary.company ||
     (summary.payload?.societa ? societaToCompany(summary.payload.societa) : 'PALMUCCI SPA');
+  if (!isDigitalCertificationEnabledForCompany(effectiveCompany)) {
+    return false;
+  }
   const effectiveTipo = summary.tipoVettura || summary.payload?.tipoVettura;
   const effectiveMarca = summary.marca || summary.payload?.marca;
   const emailAllowed = canEmailCertifyRiepilogoUsedForCompany(
@@ -406,11 +412,8 @@ export function canUserCertifyUsedDiscountSummary(
     effectiveMarca
   );
   const roleAllowed =
-    (effectiveCompany === 'NUOVA 4M SRL' &&
-      (isRespUsatoNuova4mRole(userProfile.role) || isRespNuovoNuova4mRole(userProfile.role))) ||
-    (effectiveCompany !== 'NUOVA 4M SRL' &&
-      isRespUsatoPalmucciRole(userProfile.role) &&
-      !isNuova4mOnlyProfile(userProfile));
+    effectiveCompany === 'NUOVA 4M SRL' &&
+    (isRespUsatoNuova4mRole(userProfile.role) || isRespNuovoNuova4mRole(userProfile.role));
   return (emailAllowed || roleAllowed) && doesSummaryRequireUsedCert(summary);
 }
 
@@ -509,14 +512,23 @@ export function canUserPrintCertifiedDiscountSummary(
     | 'sellerUid'
   > & { tipoVettura?: RiepilogoVetturaType }
 ): boolean {
-  if (summary.status !== 'CERTIFICATO' || summary.isFrozen) return false;
-  if (summary.company === 'NUOVA 4M SRL') {
+  if (summary.isFrozen) return false;
+  if (isDigitalCertificationEnabledForCompany(summary.company)) {
+    if (summary.status !== 'CERTIFICATO') return false;
     return (
       summary.printableApprovedByBackOffice === true &&
       canUserViewDiscountSummaryDetail(userProfile, summary)
     );
   }
-  return canBackOfficeRoleHandleCompany(userProfile.role, summary.company);
+  // Per Palmucci S.p.A. / Palmucci S.r.l. la certificazione digitale è disattivata:
+  // il Back Office Palmucci può stampare il PDF direttamente senza firma digitale.
+  if (summary.status === 'RIAPERTO_VENDITORE' || summary.status === 'RESPINTO') {
+    return false;
+  }
+  return (
+    canBackOfficeRoleHandleCompany(userProfile.role, summary.company) ||
+    isBootstrappedAdminEmail(userProfile.email)
+  );
 }
 
 export function canUserFreezeDiscountSummary(
@@ -1204,16 +1216,19 @@ export async function createDiscountSummary(
   const company = societaToCompany(payload.societa);
   const usatoTotals = isUsato ? computeRiepilogoUsatoTotals(payload) : null;
   const nuovoTotals = isUsato ? null : computeRiepilogoScontiTotals(payload);
-  const requiresUsedCertification = isUsato
-    ? company === 'NUOVA 4M SRL' || isPalmucciCommercialBrand(payload.marca)
-    : hasRiepilogoValuedTradeIn(payload);
+  const certEnabled = isDigitalCertificationEnabledForCompany(company);
+  const requiresUsedCertification = certEnabled
+    ? isUsato
+      ? true
+      : hasRiepilogoValuedTradeIn(payload)
+    : false;
 
   const isNuova4m = company === 'NUOVA 4M SRL';
   const record: Omit<DiscountSummaryDoc, 'createdAt' | 'updatedAt'> = {
     id,
     protocollo,
     // SOLO per Nuova 4M S.r.l.: il riepilogo sconti va subito in controllo/verifica da Massimiliano Parenti (IN_ATTESA).
-    // Per Palmucci S.p.A. / Palmucci S.r.l. resta il passaggio iniziale da Back Office Palmucci (IN_VERIFICA_BO).
+    // Per Palmucci S.p.A. / Palmucci S.r.l. passa al Back Office Palmucci (IN_VERIFICA_BO) senza certificazione digitale.
     status: isNuova4m ? 'IN_ATTESA' : 'IN_VERIFICA_BO',
     company,
     societa: payload.societa,
@@ -1683,9 +1698,13 @@ export async function modifyDiscountSummaryAsBackOffice(
   const usatoTotals = isUsato ? computeRiepilogoUsatoTotals(payload) : null;
   const nuovoTotals = isUsato ? null : computeRiepilogoScontiTotals(payload);
   const company = societaToCompany(payload.societa);
-  const requiresUsedCertification = isUsato
-    ? company === 'NUOVA 4M SRL' || isPalmucciCommercialBrand(payload.marca)
-    : hasRiepilogoValuedTradeIn(payload);
+  const certEnabled = isDigitalCertificationEnabledForCompany(company);
+  const effectiveSendToCertifier = certEnabled && sendDirectlyToCertifier;
+  const requiresUsedCertification = certEnabled
+    ? isUsato
+      ? true
+      : hasRiepilogoValuedTradeIn(payload)
+    : false;
   if (!canBackOfficeRoleHandleCompany(userProfile.role, company)) {
     throw new Error(
       'Non puoi spostare il documento su una società fuori dal tuo perimetro Back Office.'
@@ -1702,7 +1721,7 @@ export async function modifyDiscountSummaryAsBackOffice(
   const path = `${SUMMARIES_COLLECTION}/${summary.id}`;
 
   const updatePayload: Record<string, unknown> = {
-    status: sendDirectlyToCertifier ? 'IN_ATTESA' : 'MODIFICATO_BO',
+    status: effectiveSendToCertifier ? 'IN_ATTESA' : 'MODIFICATO_BO',
     company,
     societa: payload.societa,
     tipoCliente: payload.tipoCliente,
@@ -1756,7 +1775,7 @@ export async function modifyDiscountSummaryAsBackOffice(
     updatedAt: serverTimestamp(),
   };
 
-  if (sendDirectlyToCertifier) {
+  if (effectiveSendToCertifier) {
     updatePayload.resubmittedAt = serverTimestamp();
     updatePayload.resubmittedByUid = boUid;
     updatePayload.resubmittedByName = boName;
@@ -1773,6 +1792,11 @@ export async function resubmitDiscountSummaryForCertification(
   summary: DiscountSummaryDoc,
   userProfile: UserProfileDoc
 ): Promise<void> {
+  if (!isDigitalCertificationEnabledForCompany(summary.company)) {
+    throw new Error(
+      'La certificazione digitale dei Riepiloghi Sconti non è attiva per Palmucci S.p.A. e Palmucci S.r.l.: il Back Office Palmucci può verificare, modificare e stampare direttamente il PDF.'
+    );
+  }
   if (!canBackOfficeRoleHandleCompany(userProfile.role, summary.company)) {
     throw new Error(
       `Solo il personale di ${getBackOfficeTeamLabel(summary.company)} può inviare il documento al Responsabile Vendite Nuovo.`
@@ -1932,9 +1956,12 @@ export async function saveSellerCorrectedDiscountSummary(
   const usatoTotals = isUsato ? computeRiepilogoUsatoTotals(payload) : null;
   const nuovoTotals = isUsato ? null : computeRiepilogoScontiTotals(payload);
   const company = societaToCompany(payload.societa);
-  const requiresUsedCertification = isUsato
-    ? company === 'NUOVA 4M SRL' || isPalmucciCommercialBrand(payload.marca)
-    : hasRiepilogoValuedTradeIn(payload);
+  const certEnabled = isDigitalCertificationEnabledForCompany(company);
+  const requiresUsedCertification = certEnabled
+    ? isUsato
+      ? true
+      : hasRiepilogoValuedTradeIn(payload)
+    : false;
   const path = `${SUMMARIES_COLLECTION}/${summary.id}`;
 
   try {
