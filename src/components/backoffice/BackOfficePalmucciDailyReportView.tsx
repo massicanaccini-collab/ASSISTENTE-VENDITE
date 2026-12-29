@@ -71,6 +71,13 @@ function formatSignedPct(val: number | null): string {
   return `${prefix}${val.toFixed(1).replace('.', ',')}%`;
 }
 
+// Delta polarity: negative = less discount than allowed (positive -> green), positive = extra discount (negative -> red)
+function getDeltaTextClass(val: number, zeroClass = 'text-slate-500'): string {
+  if (val < 0) return 'text-emerald-700';
+  if (val > 0) return 'text-[#B00014]';
+  return zeroClass;
+}
+
 interface BrandDraftRow {
   brand: string;
   department: PalmucciDailyDepartment;
@@ -765,27 +772,26 @@ export const BackOfficePalmucciDailyReportView: React.FC<BackOfficePalmucciDaily
                             {row.brand}
                           </td>
                           <td
-                            className={`py-2.5 px-5 text-right font-mono tabular-nums font-bold ${
-                              row.deltaCurrentYear < 0 ? 'text-[#B00014]' : 'text-emerald-700'
-                            }`}
+                            className={`py-2.5 px-5 text-right font-mono tabular-nums font-bold ${getDeltaTextClass(
+                              row.deltaCurrentYear,
+                              'text-slate-500'
+                            )}`}
                           >
                             {formatEuro(row.deltaCurrentYear)}
                           </td>
                           <td
-                            className={`py-2.5 px-5 text-right font-mono tabular-nums ${
-                              row.deltaPrevYear < 0 ? 'text-[#B00014]' : 'text-slate-700'
-                            }`}
+                            className={`py-2.5 px-5 text-right font-mono tabular-nums ${getDeltaTextClass(
+                              row.deltaPrevYear,
+                              'text-slate-700'
+                            )}`}
                           >
                             {formatEuro(row.deltaPrevYear)}
                           </td>
                           <td
-                            className={`py-2.5 px-5 text-right font-mono tabular-nums font-bold ${
-                              row.deltaDiff < 0
-                                ? 'text-[#B00014]'
-                                : row.deltaDiff > 0
-                                  ? 'text-emerald-700'
-                                  : 'text-slate-400'
-                            }`}
+                            className={`py-2.5 px-5 text-right font-mono tabular-nums font-bold ${getDeltaTextClass(
+                              row.deltaDiff,
+                              'text-slate-400'
+                            )}`}
                           >
                             {formatSignedEuro(row.deltaDiff)}
                           </td>
@@ -796,25 +802,26 @@ export const BackOfficePalmucciDailyReportView: React.FC<BackOfficePalmucciDaily
                           SOTTOTOTALE REPARTO VN / VD ({report.vnDeltaRows.length} brand)
                         </td>
                         <td
-                          className={`py-2.5 px-5 text-right font-mono tabular-nums ${
-                            report.vnDeltaSubtotal.deltaCurrentYear < 0
-                              ? 'text-[#B00014]'
-                              : 'text-emerald-700'
-                          }`}
+                          className={`py-2.5 px-5 text-right font-mono tabular-nums ${getDeltaTextClass(
+                            report.vnDeltaSubtotal.deltaCurrentYear,
+                            'text-[#0B1F42]'
+                          )}`}
                         >
                           {formatEuro(report.vnDeltaSubtotal.deltaCurrentYear)}
                         </td>
-                        <td className="py-2.5 px-5 text-right font-mono tabular-nums">
+                        <td
+                          className={`py-2.5 px-5 text-right font-mono tabular-nums ${getDeltaTextClass(
+                            report.vnDeltaSubtotal.deltaPrevYear,
+                            'text-[#0B1F42]'
+                          )}`}
+                        >
                           {formatEuro(report.vnDeltaSubtotal.deltaPrevYear)}
                         </td>
                         <td
-                          className={`py-2.5 px-5 text-right font-mono tabular-nums ${
-                            report.vnDeltaSubtotal.deltaDiff < 0
-                              ? 'text-[#B00014]'
-                              : report.vnDeltaSubtotal.deltaDiff > 0
-                                ? 'text-emerald-700'
-                                : 'text-[#0B1F42]'
-                          }`}
+                          className={`py-2.5 px-5 text-right font-mono tabular-nums ${getDeltaTextClass(
+                            report.vnDeltaSubtotal.deltaDiff,
+                            'text-[#0B1F42]'
+                          )}`}
                         >
                           {formatSignedEuro(report.vnDeltaSubtotal.deltaDiff)}
                         </td>
@@ -839,27 +846,26 @@ export const BackOfficePalmucciDailyReportView: React.FC<BackOfficePalmucciDaily
                             {row.brand}
                           </td>
                           <td
-                            className={`py-2.5 px-5 text-right font-mono tabular-nums font-bold ${
-                              row.deltaCurrentYear < 0 ? 'text-[#B00014]' : 'text-emerald-700'
-                            }`}
+                            className={`py-2.5 px-5 text-right font-mono tabular-nums font-bold ${getDeltaTextClass(
+                              row.deltaCurrentYear,
+                              'text-slate-500'
+                            )}`}
                           >
                             {formatEuro(row.deltaCurrentYear)}
                           </td>
                           <td
-                            className={`py-2.5 px-5 text-right font-mono tabular-nums ${
-                              row.deltaPrevYear < 0 ? 'text-[#B00014]' : 'text-slate-700'
-                            }`}
+                            className={`py-2.5 px-5 text-right font-mono tabular-nums ${getDeltaTextClass(
+                              row.deltaPrevYear,
+                              'text-slate-700'
+                            )}`}
                           >
                             {formatEuro(row.deltaPrevYear)}
                           </td>
                           <td
-                            className={`py-2.5 px-5 text-right font-mono tabular-nums font-bold ${
-                              row.deltaDiff < 0
-                                ? 'text-[#B00014]'
-                                : row.deltaDiff > 0
-                                  ? 'text-emerald-700'
-                                  : 'text-slate-400'
-                            }`}
+                            className={`py-2.5 px-5 text-right font-mono tabular-nums font-bold ${getDeltaTextClass(
+                              row.deltaDiff,
+                              'text-slate-400'
+                            )}`}
                           >
                             {formatSignedEuro(row.deltaDiff)}
                           </td>
@@ -870,25 +876,26 @@ export const BackOfficePalmucciDailyReportView: React.FC<BackOfficePalmucciDaily
                           SOTTOTOTALE USATO (Imperdibili, Stock Locator, Usato)
                         </td>
                         <td
-                          className={`py-2.5 px-5 text-right font-mono tabular-nums ${
-                            report.usedDeltaSubtotal.deltaCurrentYear < 0
-                              ? 'text-[#B00014]'
-                              : 'text-emerald-700'
-                          }`}
+                          className={`py-2.5 px-5 text-right font-mono tabular-nums ${getDeltaTextClass(
+                            report.usedDeltaSubtotal.deltaCurrentYear,
+                            'text-amber-950'
+                          )}`}
                         >
                           {formatEuro(report.usedDeltaSubtotal.deltaCurrentYear)}
                         </td>
-                        <td className="py-2.5 px-5 text-right font-mono tabular-nums">
+                        <td
+                          className={`py-2.5 px-5 text-right font-mono tabular-nums ${getDeltaTextClass(
+                            report.usedDeltaSubtotal.deltaPrevYear,
+                            'text-amber-950'
+                          )}`}
+                        >
                           {formatEuro(report.usedDeltaSubtotal.deltaPrevYear)}
                         </td>
                         <td
-                          className={`py-2.5 px-5 text-right font-mono tabular-nums ${
-                            report.usedDeltaSubtotal.deltaDiff < 0
-                              ? 'text-[#B00014]'
-                              : report.usedDeltaSubtotal.deltaDiff > 0
-                                ? 'text-emerald-700'
-                                : 'text-amber-950'
-                          }`}
+                          className={`py-2.5 px-5 text-right font-mono tabular-nums ${getDeltaTextClass(
+                            report.usedDeltaSubtotal.deltaDiff,
+                            'text-amber-950'
+                          )}`}
                         >
                           {formatSignedEuro(report.usedDeltaSubtotal.deltaDiff)}
                         </td>
@@ -904,27 +911,26 @@ export const BackOfficePalmucciDailyReportView: React.FC<BackOfficePalmucciDaily
                   TOTALE GENERALE PALMUCCI S.P.A. (VN/VD + USATO)
                 </td>
                 <td
-                  className={`py-3 px-5 text-right font-mono tabular-nums ${
-                    report.deltaTotals.deltaCurrentYear < 0 ? 'text-[#B00014]' : 'text-emerald-700'
-                  }`}
+                  className={`py-3 px-5 text-right font-mono tabular-nums ${getDeltaTextClass(
+                    report.deltaTotals.deltaCurrentYear,
+                    'text-[#0B1F42]'
+                  )}`}
                 >
                   {formatEuro(report.deltaTotals.deltaCurrentYear)}
                 </td>
                 <td
-                  className={`py-3 px-5 text-right font-mono tabular-nums ${
-                    report.deltaTotals.deltaPrevYear < 0 ? 'text-[#B00014]' : 'text-[#0B1F42]'
-                  }`}
+                  className={`py-3 px-5 text-right font-mono tabular-nums ${getDeltaTextClass(
+                    report.deltaTotals.deltaPrevYear,
+                    'text-[#0B1F42]'
+                  )}`}
                 >
                   {formatEuro(report.deltaTotals.deltaPrevYear)}
                 </td>
                 <td
-                  className={`py-3 px-5 text-right font-mono tabular-nums ${
-                    report.deltaTotals.deltaDiff < 0
-                      ? 'text-[#B00014]'
-                      : report.deltaTotals.deltaDiff > 0
-                        ? 'text-emerald-700'
-                        : 'text-[#0B1F42]'
-                  }`}
+                  className={`py-3 px-5 text-right font-mono tabular-nums ${getDeltaTextClass(
+                    report.deltaTotals.deltaDiff,
+                    'text-[#0B1F42]'
+                  )}`}
                 >
                   {formatSignedEuro(report.deltaTotals.deltaDiff)}
                 </td>
@@ -1145,11 +1151,7 @@ export const BackOfficePalmucciDailyReportView: React.FC<BackOfficePalmucciDaily
               ·
             </span>
             Delta giorno:{' '}
-            <strong
-              className={
-                report.dailyDetailTotalDelta < 0 ? 'text-[#B00014]' : 'text-emerald-700'
-              }
-            >
+            <strong className={getDeltaTextClass(report.dailyDetailTotalDelta, 'text-[#0B1F42]')}>
               {formatEuro(report.dailyDetailTotalDelta)}
             </strong>
           </div>
@@ -1163,7 +1165,7 @@ export const BackOfficePalmucciDailyReportView: React.FC<BackOfficePalmucciDaily
                 <th className="py-3 px-3.5 whitespace-nowrap">Modello</th>
                 <th className="py-3 px-3.5 whitespace-nowrap">Allestimento</th>
                 <th className="py-3 px-3.5 whitespace-nowrap">Tipo</th>
-                <th className="py-3 px-3.5 whitespace-nowrap">Stato (Disponibilità)</th>
+                <th className="py-3 px-3.5 min-w-[160px] whitespace-nowrap">Stato (Disponibilità)</th>
                 <th className="py-3 px-3.5 whitespace-nowrap">Comune Residenza</th>
                 <th className="py-3 px-3.5 text-right whitespace-nowrap">Delta</th>
                 <th className="py-3 px-3.5 whitespace-nowrap">Pagamento</th>
@@ -1219,16 +1221,17 @@ export const BackOfficePalmucciDailyReportView: React.FC<BackOfficePalmucciDaily
                     >
                       {row.tipoLabel}
                     </td>
-                    <td className="py-2.5 px-3.5 text-slate-700 whitespace-nowrap">
+                    <td className="py-2.5 px-3.5 min-w-[160px] text-slate-700 whitespace-nowrap">
                       {row.statoDisponibilita}
                     </td>
                     <td className="py-2.5 px-3.5 text-slate-700 whitespace-nowrap">
                       {row.comuneResidenza}
                     </td>
                     <td
-                      className={`py-2.5 px-3.5 text-right font-mono tabular-nums font-bold whitespace-nowrap ${
-                        row.delta < 0 ? 'text-[#B00014]' : 'text-emerald-700'
-                      }`}
+                      className={`py-2.5 px-3.5 text-right font-mono tabular-nums font-bold whitespace-nowrap ${getDeltaTextClass(
+                        row.delta,
+                        'text-slate-500'
+                      )}`}
                     >
                       {formatEuro(row.delta)}
                     </td>
@@ -1256,9 +1259,10 @@ export const BackOfficePalmucciDailyReportView: React.FC<BackOfficePalmucciDaily
                     {report.dailySaleDetails.length} movimenti)
                   </td>
                   <td
-                    className={`py-3 px-3.5 text-right font-mono tabular-nums whitespace-nowrap ${
-                      report.dailyDetailTotalDelta < 0 ? 'text-[#B00014]' : 'text-emerald-700'
-                    }`}
+                    className={`py-3 px-3.5 text-right font-mono tabular-nums whitespace-nowrap ${getDeltaTextClass(
+                      report.dailyDetailTotalDelta,
+                      'text-[#0B1F42]'
+                    )}`}
                   >
                     {formatEuro(report.dailyDetailTotalDelta)}
                   </td>

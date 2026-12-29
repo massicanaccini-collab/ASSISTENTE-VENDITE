@@ -876,7 +876,16 @@ function fmtEuroPdf(val: number): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(num);
-  return `EUR ${formatted}`;
+  return `€ ${formatted}`;
+}
+
+function fmtSignedEuroPdf(val: number): string {
+  const num = Number.isFinite(val) ? val : 0;
+  const formatted = new Intl.NumberFormat('it-IT', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(num);
+  return num > 0 ? `€ +${formatted}` : `€ ${formatted}`;
 }
 
 function fmtSignedInt(val: number): string {
@@ -898,8 +907,7 @@ function safePdfText(input: unknown): string {
       .replace(/[“”]/g, '"')
       .replace(/[–—]/g, '-')
       .replace(/·/g, '|')
-      .replace(/€/g, 'EUR')
-      .replace(/[^\x20-\x7E\xA0-\xFF]/g, '')
+      .replace(/[^\x20-\x7E\xA0-\xFF\u20AC]/g, '')
       .trim() || '-'
   );
 }
@@ -930,11 +938,19 @@ export function buildPalmucciDailyReportPdfDoc(
   const SLATE_TEXT: [number, number, number] = [15, 23, 42];
   const SLATE_MUTED: [number, number, number] = [100, 116, 139];
   const SLATE_BORDER: [number, number, number] = [203, 213, 225];
+  const ROW_HAIRLINE: [number, number, number] = [230, 235, 241];
+  const WHITE: [number, number, number] = [255, 255, 255];
   const SLATE_LIGHT: [number, number, number] = [248, 250, 252];
   const SLATE_HEAD: [number, number, number] = [241, 245, 249];
   const SUB_HEAD_NAVY: [number, number, number] = [26, 54, 102];
   const SUB_VN_BG: [number, number, number] = [238, 242, 250];
   const SUB_USED_BG: [number, number, number] = [254, 247, 237];
+
+  // Delta polarity: negative = less discount than allowed (good -> green), positive = extra discount (bad -> red)
+  const getDeltaPdfColor = (
+    val: number,
+    zeroColor: [number, number, number] = SLATE_MUTED
+  ): [number, number, number] => (val < 0 ? EMERALD : val > 0 ? CRIMSON : zeroColor);
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageW = doc.internal.pageSize.getWidth(); // 210mm
@@ -1187,9 +1203,10 @@ export function buildPalmucciDailyReportPdfDoc(
     }
   ) => {
     const rowH = style.rowH || summaryRowH;
+    const isTotalOrSubtotal = Boolean(style.border);
     doc.setFillColor(...style.bg);
-    doc.setDrawColor(...(style.border || SLATE_BORDER));
-    doc.setLineWidth(style.border ? 0.22 : 0.12);
+    doc.setDrawColor(...(style.border || ROW_HAIRLINE));
+    doc.setLineWidth(isTotalOrSubtotal ? 0.22 : 0.09);
     doc.rect(margin, y, usableW, rowH, 'FD');
 
     const vals = [
@@ -1197,23 +1214,24 @@ export function buildPalmucciDailyReportPdfDoc(
       {
         text: fmtEuroPdf(currVal),
         bold: true,
-        color: currVal < 0 ? CRIMSON : EMERALD,
+        color: getDeltaPdfColor(currVal, SLATE_MUTED),
       },
       {
         text: fmtEuroPdf(prevVal),
         bold: Boolean(style.bold),
-        color: prevVal < 0 ? CRIMSON : SLATE_TEXT,
+        color: getDeltaPdfColor(prevVal, SLATE_TEXT),
       },
       {
-        text: `${diffVal > 0 ? '+' : ''}${fmtEuroPdf(diffVal)}`,
+        text: fmtSignedEuroPdf(diffVal),
         bold: true,
-        color: diffVal < 0 ? CRIMSON : diffVal > 0 ? EMERALD : SLATE_MUTED,
+        color: getDeltaPdfColor(diffVal, SLATE_MUTED),
       },
     ];
     let x = margin;
     deltaCols.forEach((col, cIdx) => {
       if (cIdx > 0) {
-        doc.setDrawColor(...SLATE_BORDER);
+        doc.setDrawColor(...(isTotalOrSubtotal ? SLATE_BORDER : ROW_HAIRLINE));
+        doc.setLineWidth(isTotalOrSubtotal ? 0.14 : 0.09);
         doc.line(x, y, x, y + rowH);
       }
       const cell = vals[cIdx];
@@ -1232,8 +1250,9 @@ export function buildPalmucciDailyReportPdfDoc(
   drawDeltaHeader();
 
   if (report.deltaRows.length === 0) {
-    doc.setFillColor(255, 255, 255);
-    doc.setDrawColor(...SLATE_BORDER);
+    doc.setFillColor(...WHITE);
+    doc.setDrawColor(...ROW_HAIRLINE);
+    doc.setLineWidth(0.09);
     doc.rect(margin, y, usableW, summaryRowH, 'FD');
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(summaryFontSize);
@@ -1247,9 +1266,9 @@ export function buildPalmucciDailyReportPdfDoc(
     y += summaryRowH;
   } else {
     if (report.vnDeltaRows.length > 0) {
-      report.vnDeltaRows.forEach((row, idx) => {
+      report.vnDeltaRows.forEach((row) => {
         drawDeltaRowPdf(row.brand, row.deltaCurrentYear, row.deltaPrevYear, row.deltaDiff, {
-          bg: idx % 2 === 1 ? SLATE_LIGHT : [255, 255, 255],
+          bg: WHITE,
         });
       });
       drawDeltaRowPdf(
@@ -1262,9 +1281,9 @@ export function buildPalmucciDailyReportPdfDoc(
     }
 
     if (report.usedDeltaRows.length > 0) {
-      report.usedDeltaRows.forEach((row, idx) => {
+      report.usedDeltaRows.forEach((row) => {
         drawDeltaRowPdf(row.brand, row.deltaCurrentYear, row.deltaPrevYear, row.deltaDiff, {
-          bg: idx % 2 === 1 ? SLATE_LIGHT : [255, 255, 255],
+          bg: WHITE,
           labelColor: AMBER,
         });
       });
@@ -1387,9 +1406,10 @@ export function buildPalmucciDailyReportPdfDoc(
     }
   ) => {
     const rowH = opts.rowH || summaryRowH;
+    const isTotalOrSubtotal = Boolean(opts.border);
     doc.setFillColor(...opts.bg);
-    doc.setDrawColor(...(opts.border || SLATE_BORDER));
-    doc.setLineWidth(opts.border ? 0.22 : 0.12);
+    doc.setDrawColor(...(opts.border || ROW_HAIRLINE));
+    doc.setLineWidth(isTotalOrSubtotal ? 0.22 : 0.09);
     doc.rect(margin, y, usableW, rowH, 'FD');
 
     const diffColor: [number, number, number] =
@@ -1415,7 +1435,8 @@ export function buildPalmucciDailyReportPdfDoc(
     let cx = margin;
     sCols.forEach((col, cIdx) => {
       if (cIdx > 0) {
-        doc.setDrawColor(...SLATE_BORDER);
+        doc.setDrawColor(...(isTotalOrSubtotal ? SLATE_BORDER : ROW_HAIRLINE));
+        doc.setLineWidth(isTotalOrSubtotal ? 0.14 : 0.09);
         doc.line(cx, y, cx, y + rowH);
       }
       const cell = cells[cIdx];
@@ -1436,8 +1457,9 @@ export function buildPalmucciDailyReportPdfDoc(
   drawSalesHeader();
 
   if (report.salesRows.length === 0) {
-    doc.setFillColor(255, 255, 255);
-    doc.setDrawColor(...SLATE_BORDER);
+    doc.setFillColor(...WHITE);
+    doc.setDrawColor(...ROW_HAIRLINE);
+    doc.setLineWidth(0.09);
     doc.rect(margin, y, usableW, summaryRowH, 'FD');
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(summaryFontSize);
@@ -1451,9 +1473,9 @@ export function buildPalmucciDailyReportPdfDoc(
     y += summaryRowH;
   } else {
     if (report.vnSalesRows.length > 0) {
-      report.vnSalesRows.forEach((row, idx) => {
+      report.vnSalesRows.forEach((row) => {
         drawSalesRowPdf(row.brand, row, {
-          bg: idx % 2 === 1 ? SLATE_LIGHT : [255, 255, 255],
+          bg: WHITE,
         });
       });
       drawSalesRowPdf('SOTTOTOTALE VN / VD', report.vnSalesSubtotal, {
@@ -1466,10 +1488,10 @@ export function buildPalmucciDailyReportPdfDoc(
     }
 
     if (report.usedSalesRows.length > 0) {
-      report.usedSalesRows.forEach((row, idx) => {
+      report.usedSalesRows.forEach((row) => {
         drawSalesRowPdf(row.brand, row, {
           isUsedRow: true,
-          bg: idx % 2 === 1 ? SLATE_LIGHT : [255, 255, 255],
+          bg: WHITE,
           labelColor: AMBER,
         });
       });
@@ -1510,17 +1532,17 @@ export function buildPalmucciDailyReportPdfDoc(
   );
   y += titleStep;
 
-  // 10 columns = 202mm exact
+  // 10 columns = 202mm exact (STATO widened to 25.5mm so full availability text is always clearly visible)
   const detCols = [
-    { label: 'BRAND', width: 17, align: 'left' as const },
-    { label: 'MODELLO', width: 23.5, align: 'left' as const },
-    { label: 'ALLESTIMENTO', width: 28, align: 'left' as const },
-    { label: 'TIPO', width: 14, align: 'left' as const },
-    { label: 'STATO', width: 18, align: 'left' as const },
-    { label: 'COMUNE', width: 20, align: 'left' as const },
-    { label: 'DELTA', width: 19.5, align: 'right' as const },
-    { label: 'PAGAM.', width: 15, align: 'left' as const },
-    { label: 'VENDITORE', width: 22.5, align: 'left' as const },
+    { label: 'BRAND', width: 16.5, align: 'left' as const },
+    { label: 'MODELLO', width: 22.5, align: 'left' as const },
+    { label: 'ALLESTIMENTO', width: 26, align: 'left' as const },
+    { label: 'TIPO', width: 15, align: 'left' as const },
+    { label: 'STATO', width: 25.5, align: 'left' as const },
+    { label: 'COMUNE', width: 19.5, align: 'left' as const },
+    { label: 'DELTA', width: 17.5, align: 'right' as const },
+    { label: 'PAGAM.', width: 13, align: 'left' as const },
+    { label: 'VENDITORE', width: 22, align: 'left' as const },
     { label: 'PERMUTA', width: 24.5, align: 'left' as const },
   ];
 
@@ -1545,8 +1567,9 @@ export function buildPalmucciDailyReportPdfDoc(
   drawDetailHeader();
 
   if (report.dailySaleDetails.length === 0) {
-    doc.setFillColor(255, 255, 255);
-    doc.setDrawColor(...SLATE_BORDER);
+    doc.setFillColor(...WHITE);
+    doc.setDrawColor(...ROW_HAIRLINE);
+    doc.setLineWidth(0.09);
     doc.rect(margin, y, usableW, detailRowH, 'FD');
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(detailFontSize);
@@ -1559,13 +1582,11 @@ export function buildPalmucciDailyReportPdfDoc(
     );
     y += detailRowH;
   } else {
-    report.dailySaleDetails.forEach((row, idx) => {
+    report.dailySaleDetails.forEach((row) => {
       const rowH = detailRowH;
-      doc.setFillColor(
-        ...(idx % 2 === 1 ? SLATE_LIGHT : ([255, 255, 255] as [number, number, number]))
-      );
-      doc.setDrawColor(...SLATE_BORDER);
-      doc.setLineWidth(0.12);
+      doc.setFillColor(...WHITE);
+      doc.setDrawColor(...ROW_HAIRLINE);
+      doc.setLineWidth(0.09);
       doc.rect(margin, y, usableW, rowH, 'FD');
 
       const cells: Array<{ text: string; bold?: boolean; color?: [number, number, number] }> = [
@@ -1582,7 +1603,7 @@ export function buildPalmucciDailyReportPdfDoc(
         {
           text: fmtEuroPdf(row.delta),
           bold: true,
-          color: row.delta < 0 ? CRIMSON : EMERALD,
+          color: getDeltaPdfColor(row.delta, SLATE_MUTED),
         },
         { text: row.tipoPagamento, color: SLATE_TEXT },
         {
@@ -1598,7 +1619,8 @@ export function buildPalmucciDailyReportPdfDoc(
       let x = margin;
       detCols.forEach((col, cIdx) => {
         if (cIdx > 0) {
-          doc.setDrawColor(...SLATE_BORDER);
+          doc.setDrawColor(...ROW_HAIRLINE);
+          doc.setLineWidth(0.09);
           doc.line(x, y, x, y + rowH);
         }
         const cell = cells[cIdx];
@@ -1634,7 +1656,7 @@ export function buildPalmucciDailyReportPdfDoc(
     );
     const deltaColEndX =
       margin + detCols.slice(0, 7).reduce((sum, c) => sum + c.width, 0) - 0.9;
-    doc.setTextColor(...(report.dailyDetailTotalDelta < 0 ? CRIMSON : EMERALD));
+    doc.setTextColor(...getDeltaPdfColor(report.dailyDetailTotalDelta, NAVY));
     doc.text(safePdfText(fmtEuroPdf(report.dailyDetailTotalDelta)), deltaColEndX, y + totRowH * 0.71, {
       align: 'right',
     });
