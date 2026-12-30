@@ -392,7 +392,13 @@ export async function downloadTradeInCertificatePdf(
     },
     { label: 'VEICOLO ACQUISTATO', value: `${tradeIn.purchaseType} - ${tradeIn.purchasedModel}` },
     { label: 'MARCA E MODELLO PERMUTA', value: tradeIn.tradeInBrandModel, accent: true },
-    { label: 'TARGA VEICOLO', value: tradeIn.licensePlate.toUpperCase(), accent: true },
+    {
+      label: isNuova4m ? 'TARGA / COLORE VEICOLO' : 'TARGA VEICOLO',
+      value: isNuova4m
+        ? `${tradeIn.licensePlate.toUpperCase()} | Colore: ${tradeIn.tradeInColor || '-'}`
+        : tradeIn.licensePlate.toUpperCase(),
+      accent: true,
+    },
     {
       label: 'IMMATRICOLAZIONE / SCAD. REVISIONE',
       value: `${formatItalianDate(tradeIn.registrationDate)} | Rev.: ${tradeIn.revisionExpiryDate ? formatItalianDate(tradeIn.revisionExpiryDate) : '-'}`,

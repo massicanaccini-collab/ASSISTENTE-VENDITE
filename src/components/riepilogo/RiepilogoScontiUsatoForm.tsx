@@ -18,13 +18,13 @@ import {
   Wallet,
 } from 'lucide-react';
 import {
-  canBackOfficeRoleHandleCompany,
   RIEPILOGO_USATO_NUOVA_4M_BACKUP_CERTIFIER_EMAIL,
   RIEPILOGO_USATO_NUOVA_4M_PRIMARY_CERTIFIER_EMAIL,
   RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL,
 } from '../../constants/packages';
 import { getCompanyFinanziarie } from '../../constants/riepilogoScontiCatalog';
 import {
+  canUserEditDiscountSummary,
   computeRiepilogoUsatoTotals,
   computeUsatoPolicyMargin,
   createDefaultUsatoDetails,
@@ -980,7 +980,7 @@ export const RiepilogoScontiUsatoForm: React.FC<RiepilogoScontiUsatoFormProps> =
             const active = data.societa === opt.value;
             const companyAllowed =
               !isBackOfficeEdit ||
-              canBackOfficeRoleHandleCompany(userProfile.role, societaToCompany(opt.value));
+              canUserEditDiscountSummary(userProfile, societaToCompany(opt.value));
             return (
               <button
                 key={opt.value}

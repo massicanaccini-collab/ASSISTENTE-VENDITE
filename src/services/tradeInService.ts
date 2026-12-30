@@ -441,6 +441,7 @@ export interface EditableTradeInFieldsInput {
   purchasedModel: string;
   tradeInBrandModel: string;
   licensePlate: string;
+  tradeInColor?: string;
   registrationDate: string; // YYYY-MM-DD
   revisionExpiryDate?: string; // YYYY-MM-DD
   mileageKm: number;
@@ -560,6 +561,8 @@ function sanitizeEditableTradeInFields(input: EditableTradeInFieldsInput) {
     purchasedModel: input.purchasedModel.trim().slice(0, 140),
     tradeInBrandModel: input.tradeInBrandModel.trim().slice(0, 140),
     licensePlate: input.licensePlate.trim().toUpperCase().slice(0, 20),
+    tradeInColor:
+      input.company === 'NUOVA 4M SRL' ? (input.tradeInColor || '').trim().slice(0, 60) : '',
     registrationDate: regDate,
     registrationYear,
     revisionExpiryDate: cleanRevisionExpiryDate,
@@ -1144,7 +1147,7 @@ export function buildTradeInWhatsAppUrl(
     `Acquisto: ${tradeIn.purchaseType} · ${tradeIn.purchasedModel}`,
     `---`,
     `*Permuta:* ${tradeIn.tradeInBrandModel}`,
-    `Targa: ${tradeIn.licensePlate} | Imm.: ${tradeIn.registrationDate}${tradeIn.revisionExpiryDate ? ` | Scad. Rev.: ${tradeIn.revisionExpiryDate}` : ''}`,
+    `Targa: ${tradeIn.licensePlate}${tradeIn.company === 'NUOVA 4M SRL' && tradeIn.tradeInColor ? ` | Colore: ${tradeIn.tradeInColor}` : ''} | Imm.: ${tradeIn.registrationDate}${tradeIn.revisionExpiryDate ? ` | Scad. Rev.: ${tradeIn.revisionExpiryDate}` : ''}`,
     `Km: ${formatItalianNumber(tradeIn.mileageKm, 0)} km | ${tradeIn.fuelAndGearbox}`,
     `Regime IVA: ${tradeIn.vatRegime}${tradeIn.isVgfReturn ? ' | Rientro VGF' : ''}${tradeIn.isForScrapping ? ' | ROTTAMAZIONE' : ''}`,
     ...(tradeIn.resaleChannel ? [`Destinazione rivendita: ${tradeIn.resaleChannel}`] : []),

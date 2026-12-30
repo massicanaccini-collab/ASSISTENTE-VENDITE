@@ -1047,6 +1047,7 @@ export interface TradeInDoc {
   purchasedModel: string;
   tradeInBrandModel: string;
   licensePlate: string;
+  tradeInColor?: string;
   registrationDate: string; // YYYY-MM-DD
   registrationYear: number;
   revisionExpiryDate?: string; // YYYY-MM-DD

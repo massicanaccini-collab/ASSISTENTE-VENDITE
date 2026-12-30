@@ -910,6 +910,14 @@ export const TradeInDetailModal: React.FC<TradeInDetailModalProps> = ({
                   {tradeIn.licensePlate}
                 </div>
               </div>
+              {(tradeIn.company === 'NUOVA 4M SRL' || tradeIn.tradeInColor) && (
+                <div>
+                  <div className="text-slate-500">Colore Vettura</div>
+                  <div className="font-semibold text-[#0B1F42] mt-0.5">
+                    {tradeIn.tradeInColor || '—'}
+                  </div>
+                </div>
+              )}
               <div>
                 <div className="text-slate-500">Immatricolazione</div>
                 <div className="font-semibold text-[#0B1F42] mt-0.5 tabular-nums">

@@ -1593,6 +1593,7 @@ service cloud.firestore {
         'purchasedModel',
         'tradeInBrandModel',
         'licensePlate',
+        'tradeInColor',
         'registrationDate',
         'registrationYear',
         'revisionExpiryDate',
@@ -1658,6 +1659,7 @@ service cloud.firestore {
         && d.purchasedModel is string && d.purchasedModel.size() > 0 && d.purchasedModel.size() <= 140
         && d.tradeInBrandModel is string && d.tradeInBrandModel.size() > 0 && d.tradeInBrandModel.size() <= 140
         && d.licensePlate is string && d.licensePlate.size() >= 2 && d.licensePlate.size() <= 20
+        && isOptStr(d, 'tradeInColor', 60)
         && d.registrationDate is string && d.registrationDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && d.registrationYear is number && d.registrationYear >= 1950 && d.registrationYear <= 2035
         && d.get('revisionExpiryDate', '') is string && d.get('revisionExpiryDate', '').matches('^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
@@ -1961,6 +1963,7 @@ service cloud.firestore {
               'purchasedModel',
               'tradeInBrandModel',
               'licensePlate',
+              'tradeInColor',
               'registrationDate',
               'registrationYear',
               'revisionExpiryDate',
@@ -2179,10 +2182,28 @@ service cloud.firestore {
         && d.rejectedByName == null;
     }
 
-    // Action 3: Modify & Save (or Modify & Send Directly to Certifiers) — Scoped Back Office ONLY
+    function userIsNuova4mBoRef(u) {
+      return u != null && (
+        userDocHasRole(u, ['back_office_nuova4m'])
+        || userDocHasEmail(u, ['silvia.bondi@nuova4m.it', 'eleonora.bacarelli@palmucci.it'])
+      );
+    }
+
+    function userIsNuova4mDsEditor(u) {
+      return u != null && (
+        userIsNuova4mBoRef(u)
+        || userDocHasEmail(u, ['massimiliano.parenti@palmucci.it', 'massimiliano.parenti@nuova4m.it'])
+        || userDocHasRole(u, ['resp_nuovo_nuova4m', 'resp_vendite_nuova4m'])
+      );
+    }
+
+    // Action 3: Modify & Save — Scoped Back Office + Nuova 4M Resp. Vendite (M. Parenti) & Referenti BO
     function isValidDsBoModify(u, d, e, diff) {
       return u != null
-        && userMatchesBackOfficeCompanies(u, e.company, d.company)
+        && (
+          userMatchesBackOfficeCompanies(u, e.company, d.company)
+          || (e.company == 'NUOVA 4M SRL' && d.company == 'NUOVA 4M SRL' && userIsNuova4mDsEditor(u))
+        )
         && e.get('isFrozen', false) == false
         && d.status in ['MODIFICATO_BO', 'IN_ATTESA']
         && d.lastModifiedByBackOfficeAt == request.time
@@ -2228,14 +2249,17 @@ service cloud.firestore {
         && diff.hasOnly(['status', 'rejectionReason', 'certifierNotes', 'rejectedAt', 'rejectedByUid', 'rejectedByName', 'updatedAt'])
         && (
           userDocHasEmail(u, ['massimiliano.parenti@palmucci.it', 'massimiliano.parenti@nuova4m.it'])
-          || userDocHasRole(u, ['resp_nuovo_nuova4m'])
+          || userDocHasRole(u, ['resp_nuovo_nuova4m', 'resp_vendite_nuova4m'])
         );
     }
 
-    // Actions 4, 5, 6, 7, 8: BO Send, Reopen, Seller Fix, Titolare Freeze, Nuova 4M Print Approval
+    // Actions 4, 5, 6, 7, 8, 9: BO Send, Reopen, Seller Fix, Titolare Freeze, Nuova 4M Print Approval, Validate & Freeze
     function isValidDsWorkflowActions(u, isBootAdmin, d, e, diff) {
       let eNotFrozen = e.get('isFrozen', false) == false;
-      let canBoSame = u != null && userMatchesBackOfficeCompanies(u, e.company, e.company);
+      let canBoSame = u != null && (
+        userMatchesBackOfficeCompanies(u, e.company, e.company)
+        || (e.company == 'NUOVA 4M SRL' && userIsNuova4mBoRef(u))
+      );
       return (
         // Action 4: BO Send / Re-send to Certifiers
         (
@@ -2273,10 +2297,11 @@ service cloud.firestore {
               && (
                 isBootAdmin
                 || (
-                  e.company == 'NUOVA 4M SRL' && e.status == 'IN_ATTESA' && u != null
+                  e.company == 'NUOVA 4M SRL' && e.status in ['IN_ATTESA', 'MODIFICATO_BO'] && u != null
                   && (
-                    userDocHasEmail(u, ['massimiliano.parenti@palmucci.it', 'massimiliano.parenti@nuova4m.it', 'maurizio.muffi@nuova4m.it'])
-                    || userDocHasRole(u, ['resp_nuovo_nuova4m', 'resp_usato_nuova4m'])
+                    userIsNuova4mDsEditor(u)
+                    || userDocHasEmail(u, ['maurizio.muffi@nuova4m.it'])
+                    || userDocHasRole(u, ['resp_usato_nuova4m'])
                   )
                 )
               )
@@ -2350,12 +2375,7 @@ service cloud.firestore {
           && (
             canBoSame
             || isBootAdmin
-            || (
-              e.company == 'NUOVA 4M SRL' && u != null && (
-                userDocHasEmail(u, ['massimiliano.parenti@palmucci.it', 'massimiliano.parenti@nuova4m.it'])
-                || userDocHasRole(u, ['resp_nuovo_nuova4m'])
-              )
-            )
+            || (e.company == 'NUOVA 4M SRL' && userIsNuova4mDsEditor(u))
           )
         )
       );

@@ -1086,6 +1086,10 @@
           "minLength": 2,
           "maxLength": 20
         },
+        "tradeInColor": {
+          "type": "string",
+          "maxLength": 60
+        },
         "registrationDate": {
           "type": "string",
           "minLength": 10,

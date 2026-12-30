@@ -145,6 +145,7 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
     initialTradeIn?.tradeInBrandModel || ''
   );
   const [licensePlate, setLicensePlate] = useState(initialTradeIn?.licensePlate || '');
+  const [tradeInColor, setTradeInColor] = useState(initialTradeIn?.tradeInColor || '');
   const [registrationDate, setRegistrationDate] = useState(
     initialTradeIn?.registrationDate || ''
   );
@@ -494,6 +495,7 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
         purchasedModel: purchasedModel.trim(),
         tradeInBrandModel: tradeInBrandModel.trim(),
         licensePlate: cleanPlate,
+        tradeInColor: company === 'NUOVA 4M SRL' ? tradeInColor.trim() : '',
         registrationDate,
         revisionExpiryDate: isForScrapping ? '' : revisionExpiryDate,
         mileageKm: isForScrapping ? 0 : kmNum,
@@ -903,6 +905,22 @@ export const TradeInFormModal: React.FC<TradeInFormModalProps> = ({
                   className="w-full px-3 py-2 text-sm font-mono uppercase bg-white border border-slate-300 rounded-lg"
                 />
               </div>
+
+              {company === 'NUOVA 4M SRL' && (
+                <div>
+                  <label className="block text-xs font-semibold text-[#0B1F42] mb-1">
+                    Colore Vettura in Permuta
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={tradeInColor}
+                    onChange={(e) => setTradeInColor(e.target.value)}
+                    placeholder="Es. Grigio Grafite / Bianco Perlato"
+                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-[#0B1F42] mb-1">

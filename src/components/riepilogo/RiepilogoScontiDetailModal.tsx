@@ -30,6 +30,7 @@ import {
   RIEPILOGO_USATO_PALMUCCI_CERTIFIER_EMAIL,
   RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL,
   RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL,
+  canBackOfficeRoleHandleCompany,
   isPalmucciCommercialBrand,
 } from '../../constants/packages';
 import { canUserManageBackOfficeMessages } from '../../services/backOfficeMessageService';
@@ -63,6 +64,7 @@ import {
   hasNuovoSignature,
   hasUsedSignature,
   isDigitalCertificationEnabledForCompany,
+  isNuova4mBackOfficeReferentProfile,
   isNuova4mValidatorProfile,
   isSummaryValidatedWithoutDigitalCert,
   rejectDiscountSummary,
@@ -169,6 +171,9 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
   );
   const canCertifyUsed = canUserCertifyUsedDiscountSummary(userProfile, summary);
   const canEditBO = canUserEditDiscountSummary(userProfile, summary.company);
+  const isStrictBoUser =
+    canBackOfficeRoleHandleCompany(userProfile.role, summary.company) ||
+    (summary.company === 'NUOVA 4M SRL' && isNuova4mBackOfficeReferentProfile(userProfile));
   const canValidate = canUserValidateDiscountSummary(userProfile, summary);
   const isNuova4mValidator = isNuova4mValidatorProfile(userProfile);
   const isValidatedDoc = isSummaryValidatedWithoutDigitalCert(summary);
@@ -851,22 +856,37 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                   </p>
                 </div>
               </div>
-              {canValidate && (
-                <button
-                  type="button"
-                  disabled={busyAction !== null}
-                  onClick={handleValidate}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors cursor-pointer shrink-0 shadow-sm disabled:opacity-50"
-                >
-                  {busyAction === 'validate' ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <CheckCircle2 className="w-4 h-4" />
+              {(canEditBO || canValidate) && (
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {canEditBO && (
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => onRequestBackOfficeEdit(summary)}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#0B1F42] hover:bg-[#16356B] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                      <span>Modifica</span>
+                    </button>
                   )}
-                  <span>
-                    {canEditBO ? 'Valida e Congela Riepilogo Sconti' : 'Valida Riepilogo Sconti'}
-                  </span>
-                </button>
+                  {canValidate && (
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={handleValidate}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors cursor-pointer shrink-0 shadow-sm disabled:opacity-50"
+                    >
+                      {busyAction === 'validate' ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="w-4 h-4" />
+                      )}
+                      <span>
+                        {isStrictBoUser ? 'Valida e Congela Riepilogo Sconti' : 'Valida Riepilogo Sconti'}
+                      </span>
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -945,7 +965,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
                 <div className="text-xs text-amber-950 space-y-1">
                   <div className="font-display font-extrabold text-sm text-amber-900">
-                    Documento modificato da {boTeamLabel} — In Attesa di Validazione
+                    Documento modificato da {summary.lastModifiedByBackOfficeName || boTeamLabel} — In Attesa di Validazione
                   </div>
                   <p>
                     Modificato da{' '}
@@ -963,6 +983,17 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
 
               {!summary.isFrozen && (
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {canEditBO && (
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => onRequestBackOfficeEdit(summary)}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#0B1F42] hover:bg-[#16356B] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                      <span>Modifica</span>
+                    </button>
+                  )}
                   {canValidate && (
                     <button
                       type="button"
@@ -2057,15 +2088,15 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                   <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-700">
                     <CheckCircle2 className="w-4 h-4" />
                     <span>
-                      {isNuova4mCompany && !canEditBO
+                      {isNuova4mCompany && !isStrictBoUser
                         ? 'Area Validazione Nuova 4M · Massimiliano Parenti'
                         : `Validazione e Congelamento · ${boTeamLabel}`}
                     </span>
                   </div>
                   <p className="text-xs text-slate-600 mt-1">
-                    {isNuova4mCompany && !canEditBO ? (
+                    {isNuova4mCompany && !isStrictBoUser ? (
                       <>
-                        Verifica i dati {isUsatoSummary ? 'della marginalità Usato' : 'della quadratura'}{' '}
+                        Verifica (o modifica) i dati {isUsatoSummary ? 'della marginalità Usato' : 'della quadratura'}{' '}
                         e premi <strong>Valida Riepilogo Sconti</strong> (senza firma digitale): la
                         pratica passerà in <strong>Certificate / Validate</strong> e il{' '}
                         <strong>Back Office Nuova 4M</strong> potrà stampare il PDF.
@@ -2116,7 +2147,7 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                         <CheckCircle2 className="w-4 h-4" />
                       )}
                       <span>
-                        {isNuova4mCompany && !canEditBO
+                        {isNuova4mCompany && !isStrictBoUser
                           ? 'Valida Riepilogo Sconti'
                           : 'Valida e Congela Riepilogo Sconti'}
                       </span>
@@ -2486,16 +2517,23 @@ export const RiepilogoScontiDetailModal: React.FC<RiepilogoScontiDetailModalProp
                 <div>
                   <div className="text-xs font-extrabold uppercase tracking-wider text-[#0B1F42]">
                     Operazioni Riservate ·{' '}
-                    {canEditBO ? boTeamLabel : canReopenForSeller && isNuova4mCompany ? 'Controllo & Verifica Nuova 4M' : 'Direzione / Admin'}
+                    {isStrictBoUser
+                      ? boTeamLabel
+                      : canEditBO && isNuova4mCompany
+                        ? 'Resp. Vendite Nuova 4M · Massimiliano Parenti'
+                        : canReopenForSeller && isNuova4mCompany
+                          ? 'Controllo & Verifica Nuova 4M'
+                          : 'Direzione / Admin'}
                   </div>
                   <p className="text-xs text-slate-600 mt-0.5">
                     {canEditBO ? (
                       isNuova4mCompany ? (
                         <>
-                          Puoi verificare, modificare, <strong>validare e congelare</strong> il
-                          Riepilogo Sconti Nuova 4M, riaprirlo al venditore oppure inviare un
-                          messaggio separato al venditore. La stampa PDF si abilita dopo la
-                          validazione (Massimiliano Parenti o Back Office Nuova 4M).
+                          Puoi verificare, <strong>modificare</strong>,{' '}
+                          <strong>validare e congelare</strong> il Riepilogo Sconti Nuova 4M,
+                          riaprirlo al venditore oppure inviare un messaggio separato al venditore.
+                          La stampa PDF si abilita dopo la validazione (Massimiliano Parenti o Back
+                          Office Nuova 4M).
                         </>
                       ) : (
                         <>

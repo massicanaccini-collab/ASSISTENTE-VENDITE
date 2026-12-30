@@ -53,9 +53,9 @@ import {
 import {
   RIEPILOGO_USED_BACKUP_CERTIFIER_EMAIL,
   RIEPILOGO_USED_PRIMARY_CERTIFIER_EMAIL,
-  canBackOfficeRoleHandleCompany,
 } from '../constants/packages';
 import {
+  canUserEditDiscountSummary,
   formatRiepilogoTimestamp,
   getBackOfficeTeamLabel,
   isDigitalCertificationEnabledForCompany,
@@ -1193,7 +1193,7 @@ export const RiepilogoScontiForm: React.FC<RiepilogoScontiFormProps> = ({
             const active = data.societa === opt.value;
             const companyAllowed =
               !isBackOfficeEdit ||
-              canBackOfficeRoleHandleCompany(userProfile.role, societaToCompany(opt.value));
+              canUserEditDiscountSummary(userProfile, societaToCompany(opt.value));
             return (
               <button
                 key={opt.value}

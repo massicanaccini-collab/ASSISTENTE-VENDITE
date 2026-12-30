@@ -78,6 +78,7 @@ import {
   hasNuovoSignature,
   hasUsedSignature,
   isDigitalCertificationEnabledForCompany,
+  isNuova4mBackOfficeReferentProfile,
   isNuova4mSalesManagerProfile,
   isNuova4mValidatorProfile,
   isPalmucciSalesManagerProfile,
@@ -366,8 +367,8 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
     if (userProfile.role === 'back_office_palmucci') {
       return 'Profilo Back Office Palmucci: ricevi i Riepiloghi Sconti Nuovo/Km0 e Usato di Palmucci S.p.A. / S.r.l., puoi controllarli, modificarli, riaprirli al venditore, validarli e congelarli in Certificate / Validate e stampare il PDF.';
     }
-    if (userProfile.role === 'back_office_nuova4m') {
-      return 'Profilo Back Office Nuova 4M: gestisci le pratiche di Nuova 4M S.r.l.; puoi validare e congelare direttamente i Riepiloghi Sconti (o attendere la validazione di Massimiliano Parenti) e stampare il PDF una volta validati.';
+    if (isNuova4mBackOfficeReferentProfile(userProfile)) {
+      return 'Profilo Back Office Nuova 4M: gestisci le pratiche di Nuova 4M S.r.l.; puoi controllare, modificare, validare e congelare direttamente i Riepiloghi Sconti (o attendere la validazione di Massimiliano Parenti) e stampare il PDF una volta validati.';
     }
     if (isBackOffice) {
       return 'Profilo Back Office Generale: ricevi i Riepiloghi Sconti Nuovo/Km0 e Usato, puoi modificarli, riaprirli al venditore, validarli e congelarli in Certificate / Validate e stampare il PDF.';
@@ -376,7 +377,7 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
       return 'Profilo Titolare / Direzione: puoi consultare tutti i Riepiloghi Sconti (Nuovo / Km Zero e Usato) e bloccare/congelare le pratiche tramite il pulsante rosso dedicato.';
     }
     if (isNuova4mValidator) {
-      return 'Responsabile Vendite Nuova 4M S.r.l. (Massimiliano Parenti): consulti tutti i Riepiloghi Sconti Nuovo/Km0 e Usato di Nuova 4M S.r.l. e li validi (senza firma digitale); dopo la validazione il Back Office Nuova 4M può stampare il PDF.';
+      return 'Responsabile Vendite Nuova 4M S.r.l. (Massimiliano Parenti): consulti, puoi modificare e validi (senza firma digitale) tutti i Riepiloghi Sconti Nuovo/Km0 e Usato di Nuova 4M S.r.l.; dopo la validazione il Back Office Nuova 4M può stampare il PDF.';
     }
     if (isNuova4mSalesMgr) {
       return 'Responsabile Vendite Nuova 4M S.r.l.: consultazione completa dei Riepiloghi Sconti Nuovo/Km0 e Usato di Nuova 4M S.r.l. (validazione gestita da Massimiliano Parenti e Back Office Nuova 4M).';
@@ -497,8 +498,12 @@ export const RiepilogoScontiWorkspace: React.FC<RiepilogoScontiWorkspaceProps> =
     );
   }
 
-  // Sub-view: Back Office Edit Existing Riepilogo Sconti
-  if (activeView === 'bo_edit' && isBackOffice && editingSummary) {
+  // Sub-view: Back Office / Nuova 4M Edit Existing Riepilogo Sconti
+  if (
+    activeView === 'bo_edit' &&
+    editingSummary &&
+    canUserEditDiscountSummary(userProfile, editingSummary.company)
+  ) {
     const handleBoSave = async (
       updatedData: RiepilogoScontiData,
       editNotes: string,

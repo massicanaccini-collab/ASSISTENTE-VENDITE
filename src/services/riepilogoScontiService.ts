@@ -24,6 +24,7 @@ import {
   canEmailCertifyRiepilogoForCompany,
   canEmailCertifyRiepilogoUsedForCompany,
   isAnyBackOfficeRole,
+  isFinancingNuova4mEvaluatorEmail,
   isGlobalCrossCompanyProfile,
   isNuova4mOnlyProfile,
   isPalmucciCommercialBrand,
@@ -346,8 +347,18 @@ export function isNuova4mValidatorProfile(
   const email = (userProfile.email || '').trim().toLowerCase();
   return (
     isRespNuovoNuova4mRole(userProfile.role) ||
+    isRespVenditeNuova4mRole(userProfile.role) ||
     isRiepilogoNuova4mCertifierEmail(email) ||
     email === 'massimiliano.parenti@nuova4m.it'
+  );
+}
+
+export function isNuova4mBackOfficeReferentProfile(
+  userProfile: Pick<UserProfileDoc, 'role' | 'email'>
+): boolean {
+  return (
+    userProfile.role === 'back_office_nuova4m' ||
+    isFinancingNuova4mEvaluatorEmail(userProfile.email)
   );
 }
 
@@ -369,7 +380,10 @@ export function canUserValidateDiscountSummary(
   ) {
     return true;
   }
-  if (summary.company === 'NUOVA 4M SRL' && isNuova4mValidatorProfile(userProfile)) {
+  if (
+    summary.company === 'NUOVA 4M SRL' &&
+    (isNuova4mValidatorProfile(userProfile) || isNuova4mBackOfficeReferentProfile(userProfile))
+  ) {
     return true;
   }
   return false;
@@ -474,11 +488,20 @@ export function canUserCreateDiscountSummary(
 }
 
 export function canUserEditDiscountSummary(
-  userProfile: Pick<UserProfileDoc, 'role'>,
+  userProfile: Pick<UserProfileDoc, 'role' | 'email'>,
   company?: TradeInCompany
 ): boolean {
   if (company) {
-    return canBackOfficeRoleHandleCompany(userProfile.role, company);
+    if (canBackOfficeRoleHandleCompany(userProfile.role, company)) {
+      return true;
+    }
+    if (
+      company === 'NUOVA 4M SRL' &&
+      (isNuova4mValidatorProfile(userProfile) || isNuova4mBackOfficeReferentProfile(userProfile))
+    ) {
+      return true;
+    }
+    return false;
   }
   return isAnyBackOfficeRole(userProfile.role);
 }
@@ -492,18 +515,21 @@ export function canUserReopenDiscountSummaryForSeller(
   }
 ): boolean {
   if (summary.isFrozen) return false;
+  const isNuova4mBoRef =
+    summary.company === 'NUOVA 4M SRL' && isNuova4mBackOfficeReferentProfile(userProfile);
   if (summary.status === 'CERTIFICATO') {
-    return canBackOfficeRoleHandleCompany(userProfile.role, summary.company);
+    return canBackOfficeRoleHandleCompany(userProfile.role, summary.company) || isNuova4mBoRef;
   }
   if (
     summary.company === 'NUOVA 4M SRL' &&
-    summary.status === 'IN_ATTESA' &&
+    (summary.status === 'IN_ATTESA' || summary.status === 'MODIFICATO_BO') &&
     isNuova4mValidatorProfile(userProfile)
   ) {
     return true;
   }
   return (
     canBackOfficeRoleHandleCompany(userProfile.role, summary.company) ||
+    isNuova4mBoRef ||
     isBootstrappedAdminEmail(userProfile.email)
   );
 }
@@ -531,6 +557,7 @@ export function canUserApprovePrintableDiscountSummary(
   if (summary.printableApprovedByBackOffice === true) return false;
   return (
     canBackOfficeRoleHandleCompany(userProfile.role, 'NUOVA 4M SRL') ||
+    isNuova4mBackOfficeReferentProfile(userProfile) ||
     isBootstrappedAdminEmail(userProfile.email)
   );
 }
@@ -555,6 +582,7 @@ export function canUserPrintCertifiedDiscountSummary(
     if (summary.printableApprovedByBackOffice !== true) return false;
     return (
       canBackOfficeRoleHandleCompany(userProfile.role, 'NUOVA 4M SRL') ||
+      isNuova4mBackOfficeReferentProfile(userProfile) ||
       isBootstrappedAdminEmail(userProfile.email)
     );
   }
@@ -1373,7 +1401,7 @@ export function subscribeDiscountSummaries(
   const isGlobalReader = isGlobalCrossCompanyProfile(userProfile);
   const isDirAmmNuova4m =
     !isGlobalReader && userProfile.role === 'direttore_amministrativo_nuova4m';
-  const isBoNuova4m = !isGlobalReader && userProfile.role === 'back_office_nuova4m';
+  const isBoNuova4m = !isGlobalReader && isNuova4mBackOfficeReferentProfile(userProfile);
   const isBoPalmucci = !isGlobalReader && userProfile.role === 'back_office_palmucci';
 
   const isNuova4mManager =
@@ -1742,9 +1770,11 @@ export async function modifyDiscountSummaryAsBackOffice(
   userProfile: UserProfileDoc,
   sendDirectlyToCertifier = false
 ): Promise<void> {
-  if (!canBackOfficeRoleHandleCompany(userProfile.role, summary.company)) {
+  if (!canUserEditDiscountSummary(userProfile, summary.company)) {
     throw new Error(
-      `Solo il personale di ${getBackOfficeTeamLabel(summary.company)} può modificare questo documento.`
+      summary.company === 'NUOVA 4M SRL'
+        ? 'Solo Massimiliano Parenti (Resp. Vendite Nuova 4M) o i Referenti Back Office Nuova 4M possono modificare questo documento.'
+        : `Solo il personale di ${getBackOfficeTeamLabel(summary.company)} può modificare questo documento.`
     );
   }
   if (summary.isFrozen) {
@@ -1763,9 +1793,9 @@ export async function modifyDiscountSummaryAsBackOffice(
       ? true
       : hasRiepilogoValuedTradeIn(payload)
     : false;
-  if (!canBackOfficeRoleHandleCompany(userProfile.role, company)) {
+  if (!canUserEditDiscountSummary(userProfile, company)) {
     throw new Error(
-      'Non puoi spostare il documento su una società fuori dal tuo perimetro Back Office.'
+      'Non puoi spostare il documento su una società fuori dal tuo perimetro autorizzato.'
     );
   }
 
