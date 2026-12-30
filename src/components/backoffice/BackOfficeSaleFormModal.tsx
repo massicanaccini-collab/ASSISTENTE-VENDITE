@@ -1236,7 +1236,7 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                 </div>
               ) : (
                 <div className="bg-slate-50/80 border border-slate-200 rounded-xl p-4 space-y-3.5">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 items-end">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-end">
                     {/* Brand (14 official brands Palmucci / Nuova 4M) */}
                     <div>
                       <label className="block text-[11px] font-bold text-[#0B1F42] mb-1">
@@ -1297,40 +1297,6 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                         )}
                       </select>
                     </div>
-
-                    {/* Stock vs Da Ordinare vs Vettura Virtuale (solo Nuovo) */}
-                    {isNew && (
-                      <div>
-                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                          Disponibilità Vettura *
-                        </label>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                          {(
-                            [
-                              'STOCK',
-                              'DA_ORDINARE',
-                              'VETTURA_VIRTUALE',
-                            ] as BackOfficeVehicleAvailability[]
-                          ).map((opt) => (
-                            <button
-                              key={opt}
-                              type="button"
-                              disabled={!canEdit}
-                              onClick={() =>
-                                setDraft((p) => ({ ...p, disponibilitaVeicolo: opt }))
-                              }
-                              className={`py-2 px-2 rounded-xl border text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap ${
-                                (draft.disponibilitaVeicolo || 'STOCK') === opt
-                                  ? 'bg-[#0B1F42] text-white border-[#0B1F42]'
-                                  : 'bg-white text-slate-600 border-slate-300 hover:border-[#0B1F42]'
-                              }`}
-                            >
-                              {BO_VEHICLE_AVAILABILITY_LABELS[opt]}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
 
                     {/* Quick pick from imported models catalog + direct import shortcut */}
                     {canEdit && (
@@ -1394,6 +1360,41 @@ export const BackOfficeSaleFormModal: React.FC<BackOfficeSaleFormModalProps> = (
                       </div>
                     )}
                   </div>
+
+                  {/* Stock vs Da Ordinare vs Vettura Virtuale vs Vettura Assegnata (solo Nuovo) */}
+                  {isNew && (
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
+                        Disponibilità Vettura *
+                      </label>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {(
+                          [
+                            'STOCK',
+                            'DA_ORDINARE',
+                            'VETTURA_VIRTUALE',
+                            'VETTURA_ASSEGNATA',
+                          ] as BackOfficeVehicleAvailability[]
+                        ).map((opt) => (
+                          <button
+                            key={opt}
+                            type="button"
+                            disabled={!canEdit}
+                            onClick={() =>
+                              setDraft((p) => ({ ...p, disponibilitaVeicolo: opt }))
+                            }
+                            className={`py-2 px-2.5 rounded-xl border text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap ${
+                              (draft.disponibilitaVeicolo || 'STOCK') === opt
+                                ? 'bg-[#0B1F42] text-white border-[#0B1F42]'
+                                : 'bg-white text-slate-600 border-slate-300 hover:border-[#0B1F42]'
+                            }`}
+                          >
+                            {BO_VEHICLE_AVAILABILITY_LABELS[opt]}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Codice MVS, Modello, Allestimento (+ Codice Modello / Allestimento solo Palmucci S.p.A.) */}
                   <div

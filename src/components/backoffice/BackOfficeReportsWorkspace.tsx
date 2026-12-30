@@ -1064,6 +1064,30 @@ export const BackOfficeReportsWorkspace: React.FC<BackOfficeReportsWorkspaceProp
                     })}
                   </div>
 
+                  {(analytics.nuovoNetto !== 0 ||
+                    analytics.newAvailabilityMix.some((a) => a.count !== 0)) && (
+                    <div className="pt-3 border-t border-slate-100 space-y-1.5">
+                      <div className="text-[11px] font-bold text-slate-500">
+                        Dettaglio Disponibilità Nuovo
+                      </div>
+                      {analytics.newAvailabilityMix.map((av) => (
+                        <div
+                          key={av.availability}
+                          className="flex items-center justify-between text-xs text-slate-600"
+                        >
+                          <span>{av.label}</span>
+                          <span className="font-mono tabular-nums font-semibold text-[#0B1F42]">
+                            {av.count}{' '}
+                            <span className="text-slate-400 font-normal">
+                              ({formatPct(av.sharePct)})
+                            </span>{' '}
+                            · {formatEuroCompact(av.fatturato)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
                   {activeCompany === 'PALMUCCI SPA' && analytics.usatoNetto > 0 && (
                     <div className="pt-3 border-t border-slate-100 space-y-1.5">
                       <div className="text-[11px] font-bold text-slate-500">

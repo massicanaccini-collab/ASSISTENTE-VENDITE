@@ -19,6 +19,7 @@ import {
   BO_SALE_CHANNEL_LABELS,
   BO_SALE_COMPANY_META,
   BO_SALE_PAYMENT_LABELS,
+  BO_VEHICLE_AVAILABILITY_LABELS,
   computeFiScadenzaFinanziamento,
   computeFiServiziSummary,
   getAutoImmatricolazioneLabel,
@@ -465,7 +466,7 @@ export function printBackOfficeVendutoRegistry(
               ? s.nuovoContrattoNumero
                 ? `VARIATO -> ${s.nuovoContrattoNumero}`
                 : 'ANNULLATO'
-              : `${fmtDateIT(s.dataContratto)} | ${BO_SALE_CHANNEL_LABELS[s.canaleVendita]}${s.company === 'NUOVA 4M SRL' && s.tipoVendita && s.tipoVendita in BO_NUOVA_4M_SALE_TYPE_LABELS ? ` | ${BO_NUOVA_4M_SALE_TYPE_LABELS[s.tipoVendita]}` : s.company === 'PALMUCCI SPA' && s.canaleVendita === 'USATO' && s.usatoInCaricoA ? ` | ${s.usatoInCaricoA}` : ''}`;
+              : `${fmtDateIT(s.dataContratto)} | ${BO_SALE_CHANNEL_LABELS[s.canaleVendita]}${s.canaleVendita === 'NUOVO' && s.disponibilitaVeicolo && s.disponibilitaVeicolo in BO_VEHICLE_AVAILABILITY_LABELS ? ` | ${BO_VEHICLE_AVAILABILITY_LABELS[s.disponibilitaVeicolo]}` : ''}${s.company === 'NUOVA 4M SRL' && s.tipoVendita && s.tipoVendita in BO_NUOVA_4M_SALE_TYPE_LABELS ? ` | ${BO_NUOVA_4M_SALE_TYPE_LABELS[s.tipoVendita]}` : s.company === 'PALMUCCI SPA' && s.canaleVendita === 'USATO' && s.usatoInCaricoA ? ` | ${s.usatoInCaricoA}` : ''}`;
     const fatt = s.fatturato ?? s.prezzoVendita ?? 0;
     const delta = s.delta ?? 0;
     const srvTot = s.totaleServiziAccessori ?? 0;
@@ -733,13 +734,10 @@ export function printBackOfficeSingleContract(
           {
             label: 'Disponibilita Veicolo',
             value:
-              sale.disponibilitaVeicolo === 'STOCK'
-                ? 'In Stock'
-                : sale.disponibilitaVeicolo === 'DA_ORDINARE'
-                  ? 'Da Ordinare'
-                  : sale.disponibilitaVeicolo === 'VETTURA_VIRTUALE'
-                    ? 'Vettura Virtuale'
-                    : '-',
+              sale.disponibilitaVeicolo &&
+              sale.disponibilitaVeicolo in BO_VEHICLE_AVAILABILITY_LABELS
+                ? BO_VEHICLE_AVAILABILITY_LABELS[sale.disponibilitaVeicolo]
+                : '-',
           },
         ]
       : []),
@@ -1514,6 +1512,37 @@ export function printBackOfficeExecutiveReport(
       { text: fmtEuro(analytics.campagnePreviste) },
     ]
   );
+
+  // 3-bis. Disponibilita Vettura Nuovo Breakdown (277mm landscape)
+  if (analytics.nuovoNetto !== 0 || analytics.newAvailabilityMix.some((a) => a.count !== 0)) {
+    const totAvailFatturato = analytics.newAvailabilityMix.reduce((acc, a) => acc + a.fatturato, 0);
+    y += 4;
+    drawSectionHeading('DETTAGLIO DISPONIBILITA VETTURA — VENDUTO NUOVO');
+    y = drawPaginatedTable(
+      doc,
+      y,
+      [
+        { header: 'Disponibilita Vettura', width: 127 },
+        { header: 'Contratti Netti', width: 45, align: 'right' },
+        { header: 'Quota su Nuovo %', width: 45, align: 'right' },
+        { header: 'Fatturato Netto', width: 60, align: 'right' },
+      ],
+      analytics.newAvailabilityMix.map((av) => ({
+        cells: [
+          { text: av.label, bold: true, color: NAVY },
+          { text: String(av.count), bold: true, color: NAVY },
+          { text: `${av.sharePct.toFixed(1)}%` },
+          { text: fmtEuro(av.fatturato) },
+        ],
+      })),
+      [
+        { text: 'TOTALE VENDUTO NUOVO' },
+        { text: String(analytics.nuovoNetto) },
+        { text: analytics.nuovoNetto > 0 ? '100.0%' : '0.0%' },
+        { text: fmtEuro(totAvailFatturato) },
+      ]
+    );
+  }
 
   // 4. Seller Performance Table (277mm landscape)
   y += 4;

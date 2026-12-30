@@ -207,8 +207,20 @@ service cloud.firestore {
     }
 
     function userCanManagePlatform1Company(u, company) {
-      return (company == 'PALMUCCI SPA' && !userIsNuova4mOnly(u) && userDocHasRole(u, ['back_office_palmucci']))
-        || (company == 'NUOVA 4M SRL' && userDocHasRole(u, ['back_office_nuova4m']));
+      return ('active' in u) && u.active == true && ('role' in u) && (
+        (
+          company == 'PALMUCCI SPA'
+          && u.role == 'back_office_palmucci'
+          && !(userEmailLower(u) in [
+            'maurizio.muffi@nuova4m.it',
+            'massimiliano.parenti@palmucci.it',
+            'massimiliano.parenti@nuova4m.it',
+            'silvia.bondi@nuova4m.it',
+            'eleonora.bacarelli@palmucci.it'
+          ])
+        )
+        || (company == 'NUOVA 4M SRL' && u.role == 'back_office_nuova4m')
+      );
     }
 
     function userMatchesBackOfficeCompanies(u, c1, c2) {
@@ -3373,73 +3385,51 @@ service cloud.firestore {
           && d.get('fiImportoDaLiquidare', 0) == 0
           && d.get('fiRemunerativita', 0) == 0
           && d.get('fiTotaleRemunerazione', 0) == 0
-          && d.get('fiTotaleRemunerazioneServizi', 0) == 0
-          && d.get('fiScontoPush', 0) == 0
-          && d.get('fiMargineNettoPratica', 0) == 0
           && d.get('fiServizi', '') == ''
-          && d.get('fiLiquidazioneNote', '') == ''
-          && (!('fiServiziDettaglio' in d) || (d.fiServiziDettaglio is list ? d.fiServiziDettaglio.size() == 0 : d.fiServiziDettaglio == null));
+          && d.get('fiLiquidazioneRegistrata', false) == false
+          && (!('fiServiziDettaglio' in d) || d.fiServiziDettaglio == null || (d.fiServiziDettaglio is list && d.fiServiziDettaglio.size() == 0));
       }
 
       function isValidBackOfficeFiLiquidazioneFields(d) {
-        return isOptStr(d, 'fiNumeroContrattoFinanziamento', 60)
-          && isOptStr(d, 'fiDataLiquidazione', 10)
-          && isOptNum(d, 'fiImportoLiquidato')
-          && isOptStr(d, 'fiProtocolloLiquidazione', 40)
-          && isOptBool(d, 'fiLiquidazioneRegistrata')
-          && isOptStr(d, 'fiLiquidazioneByUid', 128)
-          && isOptStr(d, 'fiLiquidazioneByName', 120)
-          && isOptStr(d, 'fiLiquidazioneNote', 1500);
+        return (!('fiNumeroContrattoFinanziamento' in d) || (d.fiNumeroContrattoFinanziamento is string && d.fiNumeroContrattoFinanziamento.size() <= 60))
+          && (!('fiDataLiquidazione' in d) || (d.fiDataLiquidazione is string && d.fiDataLiquidazione.size() <= 10))
+          && (!('fiImportoLiquidato' in d) || d.fiImportoLiquidato is number)
+          && (!('fiProtocolloLiquidazione' in d) || (d.fiProtocolloLiquidazione is string && d.fiProtocolloLiquidazione.size() <= 40))
+          && (!('fiLiquidazioneRegistrata' in d) || d.fiLiquidazioneRegistrata is bool)
+          && (!('fiLiquidazioneNote' in d) || (d.fiLiquidazioneNote is string && d.fiLiquidazioneNote.size() <= 1500));
       }
 
       function isValidBackOfficeFiAnagraficaFields(d) {
-        return isOptStr(d, 'fiFinanziaria', 80)
-          && isOptEnum(d, 'fiTipoFinanziamento', ['', 'CAMPAGNA', 'STANDARD'])
-          && isOptEnum(d, 'fiStruttura', ['', 'LINEARE', 'DOPPIO_PERIODO', 'FIDELIZZANTE', 'LEASING', 'NOLEGGIO'])
-          && isOptStr(d, 'fiProdotto', 80)
-          && isOptStr(d, 'fiTariffa', 80)
-          && isOptEnum(d, 'fiBaseCalcoloApplicata', ['', 'AUTO', 'CAPITALE_FINANZIATO', 'MONTE_INTERESSI'])
-          && isOptStr(d, 'fiAssicurazione', 80)
-          && isOptStr(d, 'fiServizi', 400)
-          && isOptList(d, 'fiServiziDettaglio', 30)
-          && isOptNum(d, 'fiImportoDaLiquidare')
-          && isOptNum(d, 'fiTasso')
-          && isOptNum(d, 'fiDurataMesi')
-          && isOptNum(d, 'fiRemunerazionePercApplicata')
-          && isOptNum(d, 'fiTotaleRemunerazione')
-          && isOptNum(d, 'fiTotaleRemunerazioneServizi')
-          && isOptNum(d, 'fiScontoPush')
-          && isOptNum(d, 'fiMargineNettoPratica')
-          && isOptNum(d, 'fiRemunerativita')
-          && isValidBackOfficeFiLiquidazioneFields(d);
+        return d.get('fiTipoFinanziamento', '') in ['', 'CAMPAGNA', 'STANDARD']
+          && d.get('fiStruttura', '') in ['', 'LINEARE', 'DOPPIO_PERIODO', 'FIDELIZZANTE', 'LEASING', 'NOLEGGIO']
+          && d.get('fiBaseCalcoloApplicata', '') in ['', 'AUTO', 'CAPITALE_FINANZIATO', 'MONTE_INTERESSI']
+          && (!('fiFinanziaria' in d) || (d.fiFinanziaria is string && d.fiFinanziaria.size() <= 80))
+          && (!('fiServizi' in d) || (d.fiServizi is string && d.fiServizi.size() <= 400))
+          && (!('fiServiziDettaglio' in d) || d.fiServiziDettaglio == null || (d.fiServiziDettaglio is list && d.fiServiziDettaglio.size() <= 30))
+          && (!('fiImportoDaLiquidare' in d) || d.fiImportoDaLiquidare is number)
+          && (!('fiTotaleRemunerazione' in d) || d.fiTotaleRemunerazione is number)
+          && (!('fiMargineNettoPratica' in d) || d.fiMargineNettoPratica is number)
+          && (!('fiRemunerativita' in d) || d.fiRemunerativita is number);
       }
 
       function isValidBackOfficeSaleBaseFields(d) {
         return d.company in ['PALMUCCI SPA', 'NUOVA 4M SRL']
-          && isStrRange(d.societa, 1, 80)
-          && isStrMax(d.numeroContratto, 40)
+          && d.societa is string && d.societa.size() <= 80
+          && d.numeroContratto is string && d.numeroContratto.size() <= 40
           && d.dataContratto is string && d.dataContratto.size() == 10
           && d.meseCompetenza is string && d.meseCompetenza.size() == 7
           && d.canaleVendita in ['NUOVO', 'KM0', 'USATO', 'NOLEGGIO_LT']
           && d.statoPratica in ['CONTRATTO', 'IMMATRICOLATA', 'CONSEGNATA', 'FATTURATA', 'ANNULLATA']
-          && isStrRange(d.clienteNome, 1, 140)
-          && isNullOrStrMax(d.get('clienteCodiceFiscale', ''), 32)
-          && isNullOrStrMax(d.get('clientePartitaIva', ''), 32)
-          && isStrRange(d.venditoreNome, 1, 120)
-          && isStrRange(d.marca, 1, 60)
-          && isStrRange(d.modello, 1, 120)
+          && d.clienteNome is string && d.clienteNome.size() >= 1 && d.clienteNome.size() <= 140
+          && d.venditoreNome is string && d.venditoreNome.size() >= 1 && d.venditoreNome.size() <= 120
+          && d.marca is string && d.marca.size() >= 1 && d.marca.size() <= 60
+          && d.modello is string && d.modello.size() >= 1 && d.modello.size() <= 120
           && d.modalitaPagamento in ['CONTANTI', 'FINANZIAMENTO', 'LEASING', 'NOLEGGIO']
-          && isOptList(d, 'campagne', 20)
-          && isOptList(d, 'serviziAccessori', 30)
-          && isOptStr(d, 'dataOcf', 10)
-          && isOptStr(d, 'numeroOcf', 60)
-          && isOptNum(d, 'importoFatturaAcquisto')
-          && isOptBool(d, 'permutaIntestatarioDiverso')
-          && isOptStr(d, 'permutaGradoParentela', 80)
-          && isOptStr(d, 'permutaIntestatarioNome', 140)
-          && isOptStr(d, 'noteBackOffice', 2000)
+          && (!('campagne' in d) || (d.campagne is list && d.campagne.size() <= 20))
+          && (!('serviziAccessori' in d) || (d.serviziAccessori is list && d.serviziAccessori.size() <= 30))
+          && (!('noteBackOffice' in d) || (d.noteBackOffice is string && d.noteBackOffice.size() <= 2000))
           && d.updatedByUid == request.auth.uid
-          && isStrRange(d.updatedByName, 1, 120)
+          && d.updatedByName is string && d.updatedByName.size() >= 1 && d.updatedByName.size() <= 120
           && d.updatedAt is timestamp;
       }
 
@@ -3470,6 +3460,7 @@ service cloud.firestore {
             || (
               (isAdm || d.get('tipoMovimento', '') in ['STORNO_VARIAZIONE', 'STORNO_ANNULLAMENTO'])
               && isValidBackOfficeFiAnagraficaFields(d)
+              && isValidBackOfficeFiLiquidazioneFields(d)
             )
           );
       }
@@ -3494,16 +3485,31 @@ service cloud.firestore {
           'fiAssicurazione', 'fiServiziDettaglio', 'fiTotaleImportoServizi', 'fiTotaleRemunerazioneServizi',
           'fiScontoPush', 'fiMargineNettoPratica',
           'fiImportoFinanziato', 'fiDurataMesi', 'fiServizi',
-          'fiRemunerativita', 'fiNote', 'fiUpdatedByUid', 'fiUpdatedByName'
-        ].concat(boFiLiqKeys());
-      }
-
-      function hasAnyBackOfficeFiKeys(diff) {
-        return diff.hasAny(boFiKeys());
+          'fiRemunerativita', 'fiNote', 'fiUpdatedByUid', 'fiUpdatedByName',
+          'fiNumeroContrattoFinanziamento', 'fiDataLiquidazione', 'fiImportoLiquidato',
+          'fiProtocolloLiquidazione', 'fiLiquidazioneRegistrata',
+          'fiLiquidazioneByUid', 'fiLiquidazioneByName', 'fiLiquidazioneNote'
+        ];
       }
 
       function isFiOnlyBackOfficeSaleDiff(diff) {
-        return diff.hasOnly(boFiKeys().concat(['updatedByUid', 'updatedByName', 'updatedAt']));
+        return diff.hasOnly([
+          'fiFinanziaria', 'fiImportoDaLiquidare', 'fiTipoFinanziamento', 'fiStruttura',
+          'fiProdotto', 'fiTariffa', 'fiTasso', 'fiRataUnica', 'fiRataPrimoPeriodo',
+          'fiValoreMaxirata', 'fiValoreVgf', 'fiRataSecondoPeriodo', 'fiCanonePrimoPeriodo',
+          'fiValoreRiscatto', 'fiDurataPrimoPeriodo', 'fiDurataSecondoPeriodo',
+          'fiCapitaleFinanziato', 'fiMonteInteressi', 'fiRistornoSpese', 'fiGettoniExtra',
+          'fiRemunerazionePercApplicata', 'fiBaseCalcoloApplicata',
+          'fiMoltiplicatoreDurataApplicato', 'fiProvvigioneFinanziamento', 'fiTotaleRemunerazione',
+          'fiAssicurazione', 'fiServiziDettaglio', 'fiTotaleImportoServizi', 'fiTotaleRemunerazioneServizi',
+          'fiScontoPush', 'fiMargineNettoPratica',
+          'fiImportoFinanziato', 'fiDurataMesi', 'fiServizi',
+          'fiRemunerativita', 'fiNote', 'fiUpdatedByUid', 'fiUpdatedByName',
+          'fiNumeroContrattoFinanziamento', 'fiDataLiquidazione', 'fiImportoLiquidato',
+          'fiProtocolloLiquidazione', 'fiLiquidazioneRegistrata',
+          'fiLiquidazioneByUid', 'fiLiquidazioneByName', 'fiLiquidazioneNote',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
       }
 
       function boCompanySlug(company) {
@@ -3543,77 +3549,65 @@ service cloud.firestore {
 
       function isBoCampaignCollectionOnlyDiff(diff) {
         return diff.hasOnly([
-          'campagne',
-          'campagneCount',
-          'totaleCampagneAtteso',
-          'totaleCampagneIncassato',
-          'totaleRipianamentoResiduo',
-          'statoRipianamento',
-          'updatedByUid',
-          'updatedByName',
-          'updatedAt'
+          'campagne', 'campagneCount', 'totaleCampagneAtteso',
+          'totaleCampagneIncassato', 'totaleRipianamentoResiduo',
+          'statoRipianamento', 'updatedByUid', 'updatedByName', 'updatedAt'
         ]);
       }
 
       function isBoImmatricolatoOnlyDiff(diff) {
         return diff.hasOnly([
-          'numeroCcf',
-          'dataCcf',
-          'targa',
-          'telaio',
-          'dataImmatricolazione',
-          'statoPratica',
-          'dataConsegna',
-          'updatedByUid',
-          'updatedByName',
-          'updatedAt'
+          'numeroCcf', 'dataCcf', 'targa', 'telaio', 'dataImmatricolazione',
+          'statoPratica', 'dataConsegna', 'updatedByUid', 'updatedByName', 'updatedAt'
         ]);
       }
 
       function isBoFiLiquidazioneOnlyDiff(diff) {
-        return diff.hasOnly(boFiLiqKeys().concat(['updatedByUid', 'updatedByName', 'updatedAt']));
-      }
-
-      function hasBoFiLiquidazioneKeys(diff) {
-        return diff.hasAny(boFiLiqKeys());
+        return diff.hasOnly([
+          'fiNumeroContrattoFinanziamento', 'fiDataLiquidazione', 'fiImportoLiquidato',
+          'fiProtocolloLiquidazione', 'fiLiquidazioneRegistrata',
+          'fiLiquidazioneByUid', 'fiLiquidazioneByName', 'fiLiquidazioneNote',
+          'updatedByUid', 'updatedByName', 'updatedAt'
+        ]);
       }
 
       function isBoCreateAllowedByMonthClosure(d) {
-        let rawMov = d.get('tipoMovimento', 'NORMALE');
-        let mov = rawMov is string ? rawMov : 'NORMALE';
-        return (
-          mov in ['AUTO_IMMATRICOLAZIONE_KM0', 'AUTO_IMMATRICOLAZIONE_DEMO', 'IMMATRICOLAZIONE_MANUALE']
-            ? !isBoMonthClosed(d.company, 'contratti_immatricolato', getBoImmMonth(d))
-            : (
-              mov == 'LIQUIDAZIONE_MANUALE_FI'
-                ? !isBoMonthClosed(d.company, 'fi_fatturato', getBoFiLiqMonth(d))
-                : !isBoMonthClosed(d.company, 'contratti_venduto', d.meseCompetenza)
-            )
-        );
+        let mov = d.get('tipoMovimento', 'NORMALE');
+        return mov in ['AUTO_IMMATRICOLAZIONE_KM0', 'AUTO_IMMATRICOLAZIONE_DEMO', 'IMMATRICOLAZIONE_MANUALE']
+          ? !isBoMonthClosed(d.company, 'contratti_immatricolato', getBoImmMonth(d))
+          : (
+            mov == 'LIQUIDAZIONE_MANUALE_FI'
+              ? !isBoMonthClosed(d.company, 'fi_fatturato', getBoFiLiqMonth(d))
+              : !isBoMonthClosed(d.company, 'contratti_venduto', d.meseCompetenza)
+          );
       }
 
       function isBoMonthOpenForPlatform1Update(d, e, diff) {
-        let rawMov = e.get('tipoMovimento', 'NORMALE');
-        let mov = rawMov is string ? rawMov : 'NORMALE';
+        let mov = e.get('tipoMovimento', 'NORMALE');
         let eMonth = e.get('meseCompetenza', '');
         let dMonth = d.get('meseCompetenza', '');
         return isBoCampaignCollectionOnlyDiff(diff)
           || (
             mov in ['AUTO_IMMATRICOLAZIONE_KM0', 'AUTO_IMMATRICOLAZIONE_DEMO', 'IMMATRICOLAZIONE_MANUALE']
-            && !isBoMonthClosed(e.company, 'contratti_immatricolato', getBoImmMonth(e))
-            && (getBoImmMonth(d) == getBoImmMonth(e) || !isBoMonthClosed(d.company, 'contratti_immatricolato', getBoImmMonth(d)))
-          )
-          || (
-            !(mov in ['AUTO_IMMATRICOLAZIONE_KM0', 'AUTO_IMMATRICOLAZIONE_DEMO', 'IMMATRICOLAZIONE_MANUALE', 'LIQUIDAZIONE_MANUALE_FI'])
-            && isBoImmatricolatoOnlyDiff(diff)
-            && d.statoPratica != 'ANNULLATA'
-            && (!hasBoImmData(e) || !isBoMonthClosed(e.company, 'contratti_immatricolato', getBoImmMonth(e)))
-            && (!hasBoImmData(d) || getBoImmMonth(d) == getBoImmMonth(e) || !isBoMonthClosed(d.company, 'contratti_immatricolato', getBoImmMonth(d)))
-          )
-          || (
-            !(mov in ['AUTO_IMMATRICOLAZIONE_KM0', 'AUTO_IMMATRICOLAZIONE_DEMO', 'IMMATRICOLAZIONE_MANUALE', 'LIQUIDAZIONE_MANUALE_FI'])
-            && !isBoMonthClosed(e.company, 'contratti_venduto', eMonth)
-            && (dMonth == eMonth || !isBoMonthClosed(d.company, 'contratti_venduto', dMonth))
+              ? (
+                !isBoMonthClosed(e.company, 'contratti_immatricolato', getBoImmMonth(e))
+                && (getBoImmMonth(d) == getBoImmMonth(e) || !isBoMonthClosed(d.company, 'contratti_immatricolato', getBoImmMonth(d)))
+              )
+              : (
+                mov != 'LIQUIDAZIONE_MANUALE_FI'
+                && (
+                  (
+                    isBoImmatricolatoOnlyDiff(diff)
+                    && d.statoPratica != 'ANNULLATA'
+                    && (!hasBoImmData(e) || !isBoMonthClosed(e.company, 'contratti_immatricolato', getBoImmMonth(e)))
+                    && (!hasBoImmData(d) || getBoImmMonth(d) == getBoImmMonth(e) || !isBoMonthClosed(d.company, 'contratti_immatricolato', getBoImmMonth(d)))
+                  )
+                  || (
+                    !isBoMonthClosed(e.company, 'contratti_venduto', eMonth)
+                    && (dMonth == eMonth || !isBoMonthClosed(d.company, 'contratti_venduto', dMonth))
+                  )
+                )
+              )
           );
       }
 
@@ -3625,127 +3619,122 @@ service cloud.firestore {
       }
 
       function isBoMonthOpenForFiUpdate(d, e, diff) {
-        let rawMov = e.get('tipoMovimento', 'NORMALE');
-        let mov = rawMov is string ? rawMov : 'NORMALE';
-        let eMonth = e.get('meseCompetenza', '');
-        return (
-          mov == 'LIQUIDAZIONE_MANUALE_FI'
-          && isBoMonthOpenForFiLiquidazioneUpdate(d, e)
-        )
-        || (
-          mov != 'LIQUIDAZIONE_MANUALE_FI'
-          && (!hasBoFiLiquidazioneKeys(diff) || isBoMonthOpenForFiLiquidazioneUpdate(d, e))
-          && (isBoFiLiquidazioneOnlyDiff(diff) || !isBoMonthClosed(e.company, 'fi_venduto', eMonth))
-        );
+        let mov = e.get('tipoMovimento', 'NORMALE');
+        return mov == 'LIQUIDAZIONE_MANUALE_FI'
+          ? isBoMonthOpenForFiLiquidazioneUpdate(d, e)
+          : (
+            (!diff.hasAny(boFiLiqKeys()) || isBoMonthOpenForFiLiquidazioneUpdate(d, e))
+            && (isBoFiLiquidazioneOnlyDiff(diff) || !isBoMonthClosed(e.company, 'fi_venduto', e.get('meseCompetenza', '')))
+          );
       }
 
       function isBoDeleteAllowedByMonthClosure(e) {
-        let rawMov = e.get('tipoMovimento', 'NORMALE');
-        let mov = rawMov is string ? rawMov : 'NORMALE';
-        return (
-          mov in ['AUTO_IMMATRICOLAZIONE_KM0', 'AUTO_IMMATRICOLAZIONE_DEMO', 'IMMATRICOLAZIONE_MANUALE']
-            ? !isBoMonthClosed(e.company, 'contratti_immatricolato', getBoImmMonth(e))
-            : (
-              mov == 'LIQUIDAZIONE_MANUALE_FI'
-                ? !isBoMonthClosed(e.company, 'fi_fatturato', getBoFiLiqMonth(e))
-                : (
-                  !isBoMonthClosed(e.company, 'contratti_venduto', e.meseCompetenza)
-                  && (!hasBoImmData(e) || !isBoMonthClosed(e.company, 'contratti_immatricolato', getBoImmMonth(e)))
-                  && !isBoMonthClosed(e.company, 'fi_venduto', e.meseCompetenza)
-                  && !isBoMonthClosed(e.company, 'fi_fatturato', getBoFiLiqMonth(e))
-                )
-            )
-        );
+        let mov = e.get('tipoMovimento', 'NORMALE');
+        return mov in ['AUTO_IMMATRICOLAZIONE_KM0', 'AUTO_IMMATRICOLAZIONE_DEMO', 'IMMATRICOLAZIONE_MANUALE']
+          ? !isBoMonthClosed(e.company, 'contratti_immatricolato', getBoImmMonth(e))
+          : (
+            mov == 'LIQUIDAZIONE_MANUALE_FI'
+              ? !isBoMonthClosed(e.company, 'fi_fatturato', getBoFiLiqMonth(e))
+              : (
+                !isBoMonthClosed(e.company, 'contratti_venduto', e.meseCompetenza)
+                && (!hasBoImmData(e) || !isBoMonthClosed(e.company, 'contratti_immatricolato', getBoImmMonth(e)))
+                && !isBoMonthClosed(e.company, 'fi_venduto', e.meseCompetenza)
+                && !isBoMonthClosed(e.company, 'fi_fatturato', getBoFiLiqMonth(e))
+              )
+          );
+      }
+
+      function evaluateBackOfficeSaleUserCreate(d, id, u) {
+        return userCanManagePlatform1Company(u, d.company)
+          ? (isValidBackOfficeSaleCreate(d, id, false) && isBoCreateAllowedByMonthClosure(d))
+          : (
+            (userDocHasRole(u, ['admin']) || exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
+            && d.get('tipoMovimento', '') == 'LIQUIDAZIONE_MANUALE_FI'
+            && isValidBackOfficeSaleCreate(d, id, true)
+            && isBoCreateAllowedByMonthClosure(d)
+          );
       }
 
       function evaluateBackOfficeSaleCreate(d, id) {
-        let isBootAdmin = isBootstrappedAdmin();
-        let hasU = !isBootAdmin && hasUserDoc();
-        let u = hasU ? getUserDoc() : {};
-        let isPlatform1Mgr = hasU && userCanManagePlatform1Company(u, d.company);
-        let isAdm = isBootAdmin
-          || (hasU && userDocHasRole(u, ['admin']))
-          || (!isPlatform1Mgr && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
-        let rawMov = d.get('tipoMovimento', '');
-        let mov = rawMov is string ? rawMov : '';
-        let allowed = isPlatform1Mgr
-          || (isBootAdmin && d.company in ['PALMUCCI SPA', 'NUOVA 4M SRL'])
-          || (isAdm && mov == 'LIQUIDAZIONE_MANUALE_FI');
-        return allowed
-          && isValidBackOfficeSaleCreate(d, id, isAdm)
-          && isBoCreateAllowedByMonthClosure(d);
+        return isBootstrappedAdmin()
+          ? (
+            d.company in ['PALMUCCI SPA', 'NUOVA 4M SRL']
+            && isValidBackOfficeSaleCreate(d, id, true)
+            && isBoCreateAllowedByMonthClosure(d)
+          )
+          : (
+            hasUserDoc()
+            ? evaluateBackOfficeSaleUserCreate(d, id, getUserDoc())
+            : (
+              exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+              && d.get('tipoMovimento', '') == 'LIQUIDAZIONE_MANUALE_FI'
+              && isValidBackOfficeSaleCreate(d, id, true)
+              && isBoCreateAllowedByMonthClosure(d)
+            )
+          );
       }
 
       function evaluateBackOfficeSaleBootAdminUpdate(d, e) {
         let diff = d.diff(e).affectedKeys();
-        let isLiqOnly = hasBoFiLiquidazioneKeys(diff) && isBoFiLiquidazioneOnlyDiff(diff);
-        let hasFiKeys = isLiqOnly || hasAnyBackOfficeFiKeys(diff);
+        let hasFiKeys = diff.hasAny(boFiKeys());
+        let isLiqOnly = hasFiKeys && isBoFiLiquidazioneOnlyDiff(diff);
         return isBackOfficeSaleImmutablePreserved(d, e)
           && d.company in ['PALMUCCI SPA', 'NUOVA 4M SRL']
           && d.updatedByUid == request.auth.uid
           && d.updatedByName is string && d.updatedByName.size() >= 1 && d.updatedByName.size() <= 120
           && d.updatedAt is timestamp
           && (
-            (
-              isLiqOnly
-              && isValidBackOfficeFiLiquidazioneFields(d)
-              && isBoMonthOpenForFiLiquidazioneUpdate(d, e)
-            )
-            || (
-              !hasFiKeys
-              && isValidBackOfficeSaleBaseFields(d)
-              && isBoMonthOpenForPlatform1Update(d, e, diff)
-            )
-            || (
-              hasFiKeys
-              && !isLiqOnly
-              && isValidBackOfficeFiAnagraficaFields(d)
-              && (isBoMonthOpenForFiUpdate(d, e, diff) || isBoMonthOpenForPlatform1Update(d, e, diff))
-            )
+            isLiqOnly
+              ? (isValidBackOfficeFiLiquidazioneFields(d) && isBoMonthOpenForFiLiquidazioneUpdate(d, e))
+              : (
+                !hasFiKeys
+                  ? (isValidBackOfficeSaleBaseFields(d) && isBoMonthOpenForPlatform1Update(d, e, diff))
+                  : (isValidBackOfficeFiAnagraficaFields(d) && isValidBackOfficeFiLiquidazioneFields(d) && (isBoMonthOpenForFiUpdate(d, e, diff) || isBoMonthOpenForPlatform1Update(d, e, diff)))
+              )
+          );
+      }
+
+      function evaluateBackOfficeSaleAdminUserUpdate(d, e, diff) {
+        let isLiqOnly = diff.hasAny(boFiLiqKeys()) && isBoFiLiquidazioneOnlyDiff(diff);
+        return d.company in ['PALMUCCI SPA', 'NUOVA 4M SRL']
+          && d.updatedByUid == request.auth.uid
+          && d.updatedByName is string && d.updatedByName.size() >= 1 && d.updatedByName.size() <= 120
+          && d.updatedAt is timestamp
+          && (
+            isLiqOnly
+              ? (isValidBackOfficeFiLiquidazioneFields(d) && isBoMonthOpenForFiLiquidazioneUpdate(d, e))
+              : (
+                (e.get('tipoMovimento', '') == 'LIQUIDAZIONE_MANUALE_FI' || isFiOnlyBackOfficeSaleDiff(diff))
+                && isValidBackOfficeFiAnagraficaFields(d)
+                && isValidBackOfficeFiLiquidazioneFields(d)
+                && isBoMonthOpenForFiUpdate(d, e, diff)
+              )
+          );
+      }
+
+      function evaluateBackOfficeSaleUserUpdateWithDoc(d, e, u, diff) {
+        return userCanManagePlatform1Company(u, e.company)
+          ? (
+            !diff.hasAny(boFiKeys())
+            && isValidBackOfficeSaleBaseFields(d)
+            && isBoMonthOpenForPlatform1Update(d, e, diff)
+          )
+          : (
+            (userDocHasRole(u, ['admin']) || exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
+            && evaluateBackOfficeSaleAdminUserUpdate(d, e, diff)
           );
       }
 
       function evaluateBackOfficeSaleUserUpdate(d, e) {
         let diff = d.diff(e).affectedKeys();
-        let hasU = hasUserDoc();
-        let u = hasU ? getUserDoc() : {};
-        let isPlatform1Mgr = hasU && userCanManagePlatform1Company(u, e.company);
-        let isLiqOnly = hasBoFiLiquidazioneKeys(diff) && isBoFiLiquidazioneOnlyDiff(diff);
         return isBackOfficeSaleImmutablePreserved(d, e)
           && (
-            (
-              isPlatform1Mgr
-              && !hasAnyBackOfficeFiKeys(diff)
-              && isValidBackOfficeSaleBaseFields(d)
-              && isBoMonthOpenForPlatform1Update(d, e, diff)
-            )
-            || (
-              !isPlatform1Mgr
-              && (
-                (hasU && userDocHasRole(u, ['admin']))
-                || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+            hasUserDoc()
+              ? evaluateBackOfficeSaleUserUpdateWithDoc(d, e, getUserDoc(), diff)
+              : (
+                exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+                && evaluateBackOfficeSaleAdminUserUpdate(d, e, diff)
               )
-              && d.company in ['PALMUCCI SPA', 'NUOVA 4M SRL']
-              && d.updatedByUid == request.auth.uid
-              && d.updatedByName is string && d.updatedByName.size() >= 1 && d.updatedByName.size() <= 120
-              && d.updatedAt is timestamp
-              && (
-                (
-                  isLiqOnly
-                  && isValidBackOfficeFiLiquidazioneFields(d)
-                  && isBoMonthOpenForFiLiquidazioneUpdate(d, e)
-                )
-                || (
-                  !isLiqOnly
-                  && (
-                    e.get('tipoMovimento', '') == 'LIQUIDAZIONE_MANUALE_FI'
-                    || isFiOnlyBackOfficeSaleDiff(diff)
-                  )
-                  && isValidBackOfficeFiAnagraficaFields(d)
-                  && isBoMonthOpenForFiUpdate(d, e, diff)
-                )
-              )
-            )
           );
       }
 
@@ -3763,8 +3752,9 @@ service cloud.firestore {
       allow update: if isSignedIn()
         && isValidBackOfficeSaleId(saleId)
         && (
-          (isBootstrappedAdmin() && evaluateBackOfficeSaleBootAdminUpdate(incoming(), existing()))
-          || (!isBootstrappedAdmin() && evaluateBackOfficeSaleUserUpdate(incoming(), existing()))
+          isBootstrappedAdmin()
+            ? evaluateBackOfficeSaleBootAdminUpdate(incoming(), existing())
+            : evaluateBackOfficeSaleUserUpdate(incoming(), existing())
         );
 
       allow delete: if isSignedIn()

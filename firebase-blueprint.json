@@ -2409,7 +2409,7 @@
         },
         "disponibilitaVeicolo": {
           "type": "string",
-          "enum": ["", "STOCK", "DA_ORDINARE", "VETTURA_VIRTUALE"]
+          "enum": ["", "STOCK", "DA_ORDINARE", "VETTURA_VIRTUALE", "VETTURA_ASSEGNATA"]
         },
         "telaio": {
           "type": "string",

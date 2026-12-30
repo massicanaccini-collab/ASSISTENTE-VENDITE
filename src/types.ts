@@ -1415,7 +1415,11 @@ export type BackOfficeUsedOwnerCompany = 'DOTT.M.PALMUCCI SPA' | 'PALMUCCI SRL';
 
 export type BackOfficeNuova4mSaleType = 'VENDITA_DIRETTA' | 'DOTT_M_PALMUCCI_SPA';
 
-export type BackOfficeVehicleAvailability = 'STOCK' | 'DA_ORDINARE' | 'VETTURA_VIRTUALE';
+export type BackOfficeVehicleAvailability =
+  | 'STOCK'
+  | 'DA_ORDINARE'
+  | 'VETTURA_VIRTUALE'
+  | 'VETTURA_ASSEGNATA';
 
 export type BackOfficeTradeInDestination = 'VENDITA' | 'ROTTAMAZIONE';
 

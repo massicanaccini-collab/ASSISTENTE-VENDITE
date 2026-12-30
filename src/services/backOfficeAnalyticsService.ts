@@ -5,12 +5,15 @@ import type {
   BackOfficeSaleDoc,
   BackOfficeSalePaymentMethod,
   BackOfficeUsedType,
+  BackOfficeVehicleAvailability,
 } from '../types';
 import {
   BO_CAMPAIGN_TYPE_LABELS,
   BO_SALE_COMPANY_META,
   BO_SALE_PAYMENT_LABELS,
   BO_USED_TYPE_META,
+  BO_VEHICLE_AVAILABILITY_LABELS,
+  BO_VEHICLE_AVAILABILITY_ORDER,
   isAutoImmatricolazione,
   isContractReversed,
   isCountedAsImmatricolata,
@@ -135,6 +138,14 @@ export interface UsedTypeMixRow {
   fatturato: number;
 }
 
+export interface VehicleAvailabilityMixRow {
+  availability: BackOfficeVehicleAvailability;
+  label: string;
+  count: number;
+  sharePct: number;
+  fatturato: number;
+}
+
 export interface BackOfficeAnalyticsSummary {
   // Venduto Netto (clienti — esclude auto-immatricolazioni KM0/Demo)
   vendutoNetto: number;
@@ -180,6 +191,7 @@ export interface BackOfficeAnalyticsSummary {
   byCampaignType: CampaignTypeAnalyticsRow[];
   paymentMix: PaymentMixRow[];
   usedTypeMix: UsedTypeMixRow[];
+  newAvailabilityMix: VehicleAvailabilityMixRow[];
 }
 
 const IT_MONTHS_SHORT = [
@@ -458,6 +470,17 @@ export function computeBackOfficeAnalytics(
     });
   }
 
+  const newAvailabilityMap = new Map<BackOfficeVehicleAvailability, VehicleAvailabilityMixRow>();
+  for (const av of BO_VEHICLE_AVAILABILITY_ORDER) {
+    newAvailabilityMap.set(av, {
+      availability: av,
+      label: BO_VEHICLE_AVAILABILITY_LABELS[av],
+      count: 0,
+      sharePct: 0,
+      fatturato: 0,
+    });
+  }
+
   const campaignTypeMap = new Map<BackOfficeCampaignType, CampaignTypeAnalyticsRow>();
   for (const tp of Object.keys(BO_CAMPAIGN_TYPE_LABELS) as BackOfficeCampaignType[]) {
     campaignTypeMap.set(tp, {
@@ -512,8 +535,16 @@ export function computeBackOfficeAnalytics(
     if (s.hasPermuta) permuteCount += sign;
     if (s.hasRottamazione) rottamazioniCount += sign;
 
-    if (s.canaleVendita === 'NUOVO') nuovoNetto += sign;
-    else if (s.canaleVendita === 'KM0') km0VenduteNetto += sign;
+    if (s.canaleVendita === 'NUOVO') {
+      nuovoNetto += sign;
+      const availKey: BackOfficeVehicleAvailability =
+        s.disponibilitaVeicolo && newAvailabilityMap.has(s.disponibilitaVeicolo)
+          ? s.disponibilitaVeicolo
+          : 'STOCK';
+      const avRow = newAvailabilityMap.get(availKey)!;
+      avRow.count += sign;
+      avRow.fatturato += fatt;
+    } else if (s.canaleVendita === 'KM0') km0VenduteNetto += sign;
     else if (s.canaleVendita === 'USATO') {
       usatoNetto += sign;
       if (s.usatoInCaricoA === 'PALMUCCI SRL') usatoPalmucciSrlNetto += sign;
@@ -738,6 +769,12 @@ export function computeBackOfficeAnalytics(
 
   const usedTypeMix = Array.from(usedTypeMap.values());
 
+  const safeBaseNuovo = Math.max(0, nuovoNetto);
+  const newAvailabilityMix = Array.from(newAvailabilityMap.values()).map((r) => ({
+    ...r,
+    sharePct: safeBaseNuovo > 0 ? (r.count / safeBaseNuovo) * 100 : 0,
+  }));
+
   const monthlySeries = Array.from(monthlyMap.values()).sort((a, b) =>
     a.month.localeCompare(b.month)
   );
@@ -785,6 +822,7 @@ export function computeBackOfficeAnalytics(
     byCampaignType,
     paymentMix,
     usedTypeMix,
+    newAvailabilityMix,
   };
 }
 
@@ -800,7 +838,16 @@ export function exportBackOfficeAnalyticsToExcel(
   const kpiSheet = XLSX.utils.json_to_sheet([
     { Indicatore: 'Società', Valore: meta.societa, Dettaglio: filterLabel },
     { Indicatore: 'Venduto Netto Totale', Valore: analytics.vendutoNetto, Dettaglio: `Storni: ${analytics.storniCount}` },
-    { Indicatore: 'Venduto Nuovo', Valore: analytics.nuovoNetto, Dettaglio: '' },
+    {
+      Indicatore: 'Venduto Nuovo',
+      Valore: analytics.nuovoNetto,
+      Dettaglio: analytics.newAvailabilityMix.map((a) => `${a.label}: ${a.count}`).join(' · '),
+    },
+    ...analytics.newAvailabilityMix.map((a) => ({
+      Indicatore: `  - Nuovo: ${a.label}`,
+      Valore: a.count,
+      Dettaglio: `${a.sharePct.toFixed(1)}% su Nuovo · Fatturato € ${a.fatturato.toFixed(2)}`,
+    })),
     { Indicatore: 'Venduto Km Zero (escluse da immatricolato)', Valore: analytics.km0VenduteNetto, Dettaglio: '' },
     {
       Indicatore: 'Venduto Usato Totale (escluso da immatricolato)',
@@ -820,6 +867,25 @@ export function exportBackOfficeAnalyticsToExcel(
     { Indicatore: 'Campagne Da Incassare / Ratei (€)', Valore: Number(analytics.campagneResiduo.toFixed(2)), Dettaglio: `Aperti: ${analytics.contrattiCampagneAperti} · Saldati: ${analytics.contrattiCampagneSaldati}` },
   ]);
   XLSX.utils.book_append_sheet(wb, kpiSheet, 'Sintesi KPI');
+
+  // Sheet 1-bis: Disponibilità Nuovo
+  const availabilitySheet = XLSX.utils.json_to_sheet([
+    ...analytics.newAvailabilityMix.map((a) => ({
+      'Disponibilità Vettura': a.label,
+      'Contratti Netti': a.count,
+      'Quota su Nuovo (%)': Number(a.sharePct.toFixed(1)),
+      'Fatturato Netto (€)': Number(a.fatturato.toFixed(2)),
+    })),
+    {
+      'Disponibilità Vettura': 'TOTALE NUOVO',
+      'Contratti Netti': analytics.nuovoNetto,
+      'Quota su Nuovo (%)': analytics.nuovoNetto > 0 ? 100 : 0,
+      'Fatturato Netto (€)': Number(
+        analytics.newAvailabilityMix.reduce((acc, a) => acc + a.fatturato, 0).toFixed(2)
+      ),
+    },
+  ]);
+  XLSX.utils.book_append_sheet(wb, availabilitySheet, 'Disponibilita Nuovo');
 
   // Sheet 2: Per Brand
   const brandSheet = XLSX.utils.json_to_sheet(

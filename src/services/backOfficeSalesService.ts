@@ -256,10 +256,18 @@ export const BO_NUOVA_4M_SALE_TYPE_LABELS: Record<BackOfficeNuova4mSaleType, str
   DOTT_M_PALMUCCI_SPA: 'Dott. M. Palmucci S.p.A.',
 };
 
+export const BO_VEHICLE_AVAILABILITY_ORDER: BackOfficeVehicleAvailability[] = [
+  'STOCK',
+  'DA_ORDINARE',
+  'VETTURA_VIRTUALE',
+  'VETTURA_ASSEGNATA',
+];
+
 export const BO_VEHICLE_AVAILABILITY_LABELS: Record<BackOfficeVehicleAvailability, string> = {
   STOCK: 'Vettura in Stock',
   DA_ORDINARE: 'Vettura da Ordinare',
   VETTURA_VIRTUALE: 'Vettura Virtuale',
+  VETTURA_ASSEGNATA: 'Vettura Assegnata',
 };
 
 export const BO_TRADEIN_DESTINATION_LABELS: Record<BackOfficeTradeInDestination, string> = {
@@ -1492,6 +1500,9 @@ export function matchesBackOfficeSaleSearch(
     sale.modello,
     sale.allestimento,
     sale.codiceMvs,
+    sale.disponibilitaVeicolo && sale.disponibilitaVeicolo in BO_VEHICLE_AVAILABILITY_LABELS
+      ? BO_VEHICLE_AVAILABILITY_LABELS[sale.disponibilitaVeicolo]
+      : '',
     sale.venditoreNome,
     sale.salonistaNome,
     sale.numeroOcf,
@@ -3835,7 +3846,9 @@ function buildValidatedPayload(
         ? 'DA_ORDINARE'
         : draft.disponibilitaVeicolo === 'VETTURA_VIRTUALE'
           ? 'VETTURA_VIRTUALE'
-          : 'STOCK'
+          : draft.disponibilitaVeicolo === 'VETTURA_ASSEGNATA'
+            ? 'VETTURA_ASSEGNATA'
+            : 'STOCK'
       : '';
 
   const hasPermuta = Boolean(draft.hasPermuta);
