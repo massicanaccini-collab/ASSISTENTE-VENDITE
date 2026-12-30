@@ -23,27 +23,27 @@ service cloud.firestore {
     }
 
     function isNullOrStrMax(v, max) {
-      return v == null || (v is string && v.size() <= max);
+      return v is string ? v.size() <= max : v == null;
     }
 
     function isOptStr(d, k, max) {
-      return !(k in d) || d[k] == null || (d[k] is string && d[k].size() <= max);
+      return !(k in d) || (d[k] is string ? d[k].size() <= max : d[k] == null);
     }
 
     function isOptNum(d, k) {
-      return !(k in d) || d[k] == null || d[k] is number;
+      return !(k in d) || d[k] is number || d[k] == null;
     }
 
     function isOptBool(d, k) {
-      return !(k in d) || d[k] == null || d[k] is bool;
+      return !(k in d) || d[k] is bool || d[k] == null;
     }
 
     function isOptList(d, k, max) {
-      return !(k in d) || d[k] == null || (d[k] is list && d[k].size() <= max);
+      return !(k in d) || (d[k] is list ? d[k].size() <= max : d[k] == null);
     }
 
     function isOptEnum(d, k, vals) {
-      return !(k in d) || d[k] == null || (d[k] is string && d[k] in vals);
+      return !(k in d) || (d[k] is string ? d[k] in vals : d[k] == null);
     }
 
     function isValidRoleInviteId(id) {
@@ -3378,7 +3378,7 @@ service cloud.firestore {
           && d.get('fiMargineNettoPratica', 0) == 0
           && d.get('fiServizi', '') == ''
           && d.get('fiLiquidazioneNote', '') == ''
-          && d.get('fiServiziDettaglio', []).size() == 0;
+          && (!('fiServiziDettaglio' in d) || (d.fiServiziDettaglio is list ? d.fiServiziDettaglio.size() == 0 : d.fiServiziDettaglio == null));
       }
 
       function isValidBackOfficeFiLiquidazioneFields(d) {
@@ -3434,6 +3434,9 @@ service cloud.firestore {
           && isOptStr(d, 'dataOcf', 10)
           && isOptStr(d, 'numeroOcf', 60)
           && isOptNum(d, 'importoFatturaAcquisto')
+          && isOptBool(d, 'permutaIntestatarioDiverso')
+          && isOptStr(d, 'permutaGradoParentela', 80)
+          && isOptStr(d, 'permutaIntestatarioNome', 140)
           && isOptStr(d, 'noteBackOffice', 2000)
           && d.updatedByUid == request.auth.uid
           && isStrRange(d.updatedByName, 1, 120)
@@ -3657,10 +3660,11 @@ service cloud.firestore {
 
       function evaluateBackOfficeSaleCreate(d, id) {
         let isBootAdmin = isBootstrappedAdmin();
-        let u = isBootAdmin ? null : (hasUserDoc() ? getUserDoc() : null);
-        let isPlatform1Mgr = u != null && userCanManagePlatform1Company(u, d.company);
+        let hasU = !isBootAdmin && hasUserDoc();
+        let u = hasU ? getUserDoc() : {};
+        let isPlatform1Mgr = hasU && userCanManagePlatform1Company(u, d.company);
         let isAdm = isBootAdmin
-          || (u != null && userDocHasRole(u, ['admin']))
+          || (hasU && userDocHasRole(u, ['admin']))
           || (!isPlatform1Mgr && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
         let rawMov = d.get('tipoMovimento', '');
         let mov = rawMov is string ? rawMov : '';
@@ -3703,8 +3707,9 @@ service cloud.firestore {
 
       function evaluateBackOfficeSaleUserUpdate(d, e) {
         let diff = d.diff(e).affectedKeys();
-        let u = hasUserDoc() ? getUserDoc() : null;
-        let isPlatform1Mgr = u != null && userCanManagePlatform1Company(u, e.company);
+        let hasU = hasUserDoc();
+        let u = hasU ? getUserDoc() : {};
+        let isPlatform1Mgr = hasU && userCanManagePlatform1Company(u, e.company);
         let isLiqOnly = hasBoFiLiquidazioneKeys(diff) && isBoFiLiquidazioneOnlyDiff(diff);
         return isBackOfficeSaleImmutablePreserved(d, e)
           && (
@@ -3717,7 +3722,7 @@ service cloud.firestore {
             || (
               !isPlatform1Mgr
               && (
-                (u != null && userDocHasRole(u, ['admin']))
+                (hasU && userDocHasRole(u, ['admin']))
                 || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
               )
               && d.company in ['PALMUCCI SPA', 'NUOVA 4M SRL']

@@ -3846,10 +3846,10 @@ function buildValidatedPayload(
     : '';
   const permutaIntestatarioDiverso = hasPermuta && Boolean(draft.permutaIntestatarioDiverso);
   const permutaGradoParentela = permutaIntestatarioDiverso
-    ? draft.permutaGradoParentela.trim().slice(0, 80)
+    ? (draft.permutaGradoParentela || '').trim().slice(0, 80)
     : '';
   const permutaIntestatarioNome = permutaIntestatarioDiverso
-    ? draft.permutaIntestatarioNome.trim().slice(0, 140)
+    ? (draft.permutaIntestatarioNome || '').trim().slice(0, 140)
     : '';
 
   if (permutaIntestatarioDiverso && (!permutaGradoParentela || !permutaIntestatarioNome)) {
